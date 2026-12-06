@@ -32,10 +32,25 @@ export default async function MembersPage() {
 
   return (
     <main>
-      <h1>롤부기 회원 관리</h1>
-      <p style={{ color: 'var(--muted)' }}>
-        총 {members.length}명
-      </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <div>
+          <h1>롤부기 회원 관리</h1>
+          <p style={{ color: 'var(--muted)' }}>총 {members.length}명</p>
+        </div>
+        <a
+          href="/lolbugi/admin/members/new"
+          style={{
+            padding: '0.5rem 1rem',
+            background: 'var(--accent)',
+            color: '#000',
+            borderRadius: '6px',
+            fontWeight: 600,
+            textDecoration: 'none',
+          }}
+        >
+          + 신규 추가
+        </a>
+      </div>
 
       {error && (
         <div

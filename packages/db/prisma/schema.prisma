@@ -26,6 +26,10 @@ model Member {
   recruitChat   Boolean  @default(false) @map("recruit_chat") // 구인방
   mainChat      Boolean  @default(false) @map("main_chat") // 단톡방
 
+  address       String?  // 거주지
+  mbti          String?
+  intro         String?  // 한마디
+
   joinedAt      DateTime @default(now()) @map("joined_at")
   leftAt        DateTime? @map("left_at")
   status        String   @default("ACTIVE") // ACTIVE | LEFT

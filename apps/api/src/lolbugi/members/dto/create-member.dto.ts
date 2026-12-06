@@ -48,4 +48,16 @@ export class CreateMemberDto {
   @IsOptional()
   @IsBoolean()
   mainChat?: boolean;
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  mbti?: string;
+
+  @IsOptional()
+  @IsString()
+  intro?: string;
 }
