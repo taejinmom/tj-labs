@@ -31,7 +31,10 @@ services:
       dockerfile: apps/api/Dockerfile
     container_name: tj-labs-api
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
+      # env_file 보다 아래가 우선순위 높음 - 운영 전용 override
       - NODE_ENV=production
       - PORT=3001
       - DATABASE_URL=file:/data/dev.db
