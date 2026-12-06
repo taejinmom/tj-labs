@@ -5,7 +5,9 @@ import AdminsClient from './admins-client';
 type Admin = {
   id: number;
   username: string;
+  email: string | null;
   name: string | null;
+  avatarUrl: string | null;
   role: string;
   createdAt: string;
   lastLoginAt: string | null;
