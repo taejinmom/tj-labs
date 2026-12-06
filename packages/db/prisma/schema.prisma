@@ -1,0 +1,90 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 롤부기 (LoL Bugi) — 소모임 회비/티어 관리
+// ============================================================================
+
+model Member {
+  id            Int      @id @default(autoincrement())
+  name          String
+  birthYear     Int?     @map("birth_year")
+  lolId         String?  @map("lol_id") // 소환사명#tag
+  mainLane      String?  @map("main_lane") // TOP | JUNGLE | MID | BOT | SUPPORT
+  subLane       String?  @map("sub_lane")
+  peakTier      String?  @map("peak_tier")
+  currentTier   String?  @map("current_tier")
+
+  noticeChat    Boolean  @default(false) @map("notice_chat") // 공지방
+  recruitChat   Boolean  @default(false) @map("recruit_chat") // 구인방
+  mainChat      Boolean  @default(false) @map("main_chat") // 단톡방
+
+  joinedAt      DateTime @default(now()) @map("joined_at")
+  leftAt        DateTime? @map("left_at")
+  status        String   @default("ACTIVE") // ACTIVE | LEFT
+
+  fees          Fee[]
+  internalTier  InternalTier?
+  transactions  Transaction[]
+
+  @@map("members")
+}
+
+model Fee {
+  id        Int       @id @default(autoincrement())
+  memberId  Int       @map("member_id")
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  year      Int
+  quarter   Int       // 1~4 (1분기 = 12/1/2월, 커스텀 분기)
+  amount    Int       // 원 단위 (예: 5000, 3200)
+  status    String    @default("UNPAID") // PAID | UNPAID | LEFT (나감)
+  paidAt    DateTime? @map("paid_at")
+  note      String?
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@unique([memberId, year, quarter])
+  @@index([year, quarter])
+  @@map("fees")
+}
+
+model InternalTier {
+  id              Int      @id @default(autoincrement())
+  memberId        Int      @unique @map("member_id")
+  member          Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  internalTier    String   @map("internal_tier") // 소모임 내부 평가 티어
+  mainLaneSkill   String?  @map("main_lane_skill") // JSON string: {"TOP": "실버 상", ...}
+
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  updatedBy       String?  @map("updated_by")
+
+  @@map("internal_tiers")
+}
+
+model Transaction {
+  id          Int      @id @default(autoincrement())
+  type        String   // INCOME | EXPENSE
+  category    String   // QUARTERLY_FEE | TOURNAMENT_FEE | REFUND | EVENT_EXPENSE | ETC
+  amount      Int
+  description String?
+  occurredAt  DateTime @map("occurred_at")
+
+  memberId    Int?     @map("member_id")
+  member      Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  relatedTeam String?  @map("related_team") // "재홍팀", "재영팀" 등
+
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([occurredAt])
+  @@index([type, category])
+  @@map("transactions")
+}
