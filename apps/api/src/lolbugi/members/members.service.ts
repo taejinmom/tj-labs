@@ -25,13 +25,37 @@ export class MembersService {
     return member;
   }
 
-  create(dto: CreateMemberDto) {
-    return this.prisma.member.create({ data: dto });
+  async create(dto: CreateMemberDto) {
+    const { internalTier, ...memberData } = dto;
+    const member = await this.prisma.member.create({ data: memberData });
+    if (internalTier && internalTier.trim() !== '') {
+      await this.prisma.internalTier.create({
+        data: { memberId: member.id, internalTier: internalTier.trim() },
+      });
+    }
+    return this.findOne(member.id);
   }
 
   async update(id: number, dto: UpdateMemberDto) {
-    await this.findOne(id);
-    return this.prisma.member.update({ where: { id }, data: dto });
+    await this.findOne(id); // 존재 확인
+    const { internalTier, ...memberData } = dto;
+
+    await this.prisma.member.update({ where: { id }, data: memberData });
+
+    if (internalTier !== undefined) {
+      const trimmed = internalTier?.trim() ?? '';
+      if (trimmed === '') {
+        await this.prisma.internalTier.deleteMany({ where: { memberId: id } });
+      } else {
+        await this.prisma.internalTier.upsert({
+          where: { memberId: id },
+          create: { memberId: id, internalTier: trimmed },
+          update: { internalTier: trimmed },
+        });
+      }
+    }
+
+    return this.findOne(id);
   }
 
   async remove(id: number) {

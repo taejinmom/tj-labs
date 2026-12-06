@@ -1,0 +1,58 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { AccessRequestsService } from './access-requests.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
+
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('SUPER')
+@Controller('access-requests')
+export class AccessRequestsController {
+  constructor(private readonly svc: AccessRequestsService) {}
+
+  @Get()
+  findAll(@Query('status') status?: string) {
+    return this.svc.findAll({ status });
+  }
+
+  @Get('count-pending')
+  countPending() {
+    return this.svc.countPending().then((count) => ({ count }));
+  }
+
+  @Post(':id/approve')
+  approve(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { role?: string },
+    @CurrentAdmin() current: AdminJwtPayload,
+  ) {
+    return this.svc.approve(id, current.sub, body?.role ?? 'ADMIN');
+  }
+
+  @Post(':id/reject')
+  reject(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { note?: string },
+    @CurrentAdmin() current: AdminJwtPayload,
+  ) {
+    return this.svc.reject(id, current.sub, body?.note);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.svc.remove(id);
+  }
+}

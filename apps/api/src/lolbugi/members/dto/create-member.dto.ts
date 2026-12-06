@@ -60,4 +60,8 @@ export class CreateMemberDto {
   @IsOptional()
   @IsString()
   intro?: string;
+
+  @IsOptional()
+  @IsString()
+  internalTier?: string;
 }

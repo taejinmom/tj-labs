@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { join } from 'path';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { AuthModule } from './auth/auth.module';
+import { AdminsModule } from './admins/admins.module';
+import { AccessRequestsModule } from './access-requests/access-requests.module';
 import { LolbugiModule } from './lolbugi/lolbugi.module';
+import { JwtAuthGuard } from './auth/jwt-auth.guard';
 
 @Module({
   imports: [
@@ -14,7 +19,15 @@ import { LolbugiModule } from './lolbugi/lolbugi.module';
       ],
     }),
     PrismaModule,
+    AuthModule,
+    AdminsModule,
+    AccessRequestsModule,
     LolbugiModule,
+  ],
+  providers: [
+    // 전역 가드: 모든 라우트가 기본적으로 인증 필요.
+    // @Public() 데코레이터가 붙은 라우트만 예외 (예: POST /auth/login).
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })
 export class AppModule {}

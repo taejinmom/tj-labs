@@ -17,6 +17,7 @@ type FormState = {
   address: string;
   mbti: string;
   intro: string;
+  internalTier: string;
   noticeChat: boolean;
   recruitChat: boolean;
   mainChat: boolean;
@@ -33,6 +34,7 @@ const EMPTY_FORM: FormState = {
   address: '',
   mbti: '',
   intro: '',
+  internalTier: '',
   noticeChat: false,
   recruitChat: false,
   mainChat: false,
@@ -139,7 +141,7 @@ export default function NewMemberPage() {
 
       <div className="card">
         <h2 style={{ marginTop: 0 }}>소모임 템플릿 붙여넣기</h2>
-        <p style={{ color: 'var(--muted)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
+        <p style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
           소모임 앱 가입인사 템플릿을 그대로 붙여넣고 <b>파싱</b>을 누르세요. 아래 폼에서 수정 가능합니다.
         </p>
         <textarea
@@ -151,8 +153,8 @@ export default function NewMemberPage() {
             width: '100%',
             padding: '0.6rem',
             background: '#0d0e12',
-            color: 'var(--fg)',
-            border: '1px solid var(--border)',
+            color: 'var(--legacy-fg)',
+            border: '1px solid var(--legacy-border)',
             borderRadius: '6px',
             fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
             fontSize: '0.85rem',
@@ -169,12 +171,12 @@ export default function NewMemberPage() {
         </div>
 
         {unmatched.length > 0 && (
-          <div style={{ marginTop: '1rem', padding: '0.6rem', background: '#1a1a1f', border: '1px solid var(--border)', borderRadius: '6px' }}>
-            <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginBottom: '0.3rem' }}>
+          <div style={{ marginTop: '1rem', padding: '0.6rem', background: '#1a1a1f', border: '1px solid var(--legacy-border)', borderRadius: '6px' }}>
+            <div style={{ color: 'var(--legacy-muted)', fontSize: '0.8rem', marginBottom: '0.3rem' }}>
               매칭 실패 ({unmatched.length}) — 수동으로 참고
             </div>
             {unmatched.map((u, i) => (
-              <div key={i} style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
+              <div key={i} style={{ fontSize: '0.85rem', color: 'var(--legacy-muted)' }}>
                 <code>{u.key}</code>: {u.value}
               </div>
             ))}
@@ -194,6 +196,7 @@ export default function NewMemberPage() {
           <SelectField label="부라인" value={form.subLane} onChange={(v) => handleChange('subLane', v)} options={LANES} allowCustom />
           <Field label="탑티어" value={form.peakTier} onChange={(v) => handleChange('peakTier', v)} />
           <Field label="현티어" value={form.currentTier} onChange={(v) => handleChange('currentTier', v)} />
+          <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
           <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
         </div>
 
@@ -225,7 +228,7 @@ export default function NewMemberPage() {
               style={{
                 fontSize: '0.9rem',
                 color:
-                  messageType === 'error' ? '#f87171' : messageType === 'success' ? '#5eead4' : 'var(--muted)',
+                  messageType === 'error' ? '#f87171' : messageType === 'success' ? '#5eead4' : 'var(--legacy-muted)',
               }}
             >
               {message}
@@ -238,12 +241,12 @@ export default function NewMemberPage() {
 }
 
 // ------ style helpers ------
-const labelStyle: React.CSSProperties = { color: 'var(--muted)', fontSize: '0.8rem' };
+const labelStyle: React.CSSProperties = { color: 'var(--legacy-muted)', fontSize: '0.8rem' };
 const inputStyle: React.CSSProperties = {
   padding: '0.45rem 0.6rem',
   background: '#0d0e12',
-  color: 'var(--fg)',
-  border: '1px solid var(--border)',
+  color: 'var(--legacy-fg)',
+  border: '1px solid var(--legacy-border)',
   borderRadius: '6px',
   fontSize: '0.95rem',
 };
@@ -252,7 +255,7 @@ function btn(kind: 'primary' | 'ghost'): React.CSSProperties {
   if (kind === 'primary') {
     return {
       padding: '0.5rem 1.1rem',
-      background: 'var(--accent)',
+      background: 'var(--legacy-accent)',
       color: '#000',
       border: 'none',
       borderRadius: '6px',
@@ -263,8 +266,8 @@ function btn(kind: 'primary' | 'ghost'): React.CSSProperties {
   return {
     padding: '0.5rem 1.1rem',
     background: 'transparent',
-    color: 'var(--muted)',
-    border: '1px solid var(--border)',
+    color: 'var(--legacy-muted)',
+    border: '1px solid var(--legacy-border)',
     borderRadius: '6px',
     cursor: 'pointer',
   };

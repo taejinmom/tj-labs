@@ -8,12 +8,10 @@ type Member = {
   internalTier: { internalTier: string } | null;
 };
 
+import { serverFetch } from '@/lib/api';
+
 async function getMembers(): Promise<Member[]> {
-  const url =
-    process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-  const res = await fetch(`${url}/api/lolbugi/members`, {
-    cache: 'no-store',
-  });
+  const res = await serverFetch('/api/lolbugi/members');
   if (!res.ok) {
     throw new Error(`Failed to fetch members: ${res.status}`);
   }
@@ -35,13 +33,13 @@ export default async function MembersPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <div>
           <h1>롤부기 회원 관리</h1>
-          <p style={{ color: 'var(--muted)' }}>총 {members.length}명</p>
+          <p style={{ color: 'var(--legacy-muted)' }}>총 {members.length}명</p>
         </div>
         <a
           href="/lolbugi/admin/members/new"
           style={{
             padding: '0.5rem 1rem',
-            background: 'var(--accent)',
+            background: 'var(--legacy-accent)',
             color: '#000',
             borderRadius: '6px',
             fontWeight: 600,
@@ -71,6 +69,7 @@ export default async function MembersPage() {
             <th>주라인</th>
             <th>현티어</th>
             <th>내부티어</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -83,13 +82,16 @@ export default async function MembersPage() {
               <td>{m.mainLane ?? '-'}</td>
               <td>{m.currentTier ?? '-'}</td>
               <td>{m.internalTier?.internalTier ?? '-'}</td>
+              <td style={{ textAlign: 'right' }}>
+                <a href={`/lolbugi/admin/members/${m.id}`} style={{ fontSize: '0.85rem' }}>수정 →</a>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
 
       <div className="card" style={{ marginTop: '2rem' }}>
-        <p style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
+        <p style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>
           다음 단계: 신규 추가 폼 · 수정/삭제 · 회비 피벗 뷰 · 내부티어 관리
         </p>
       </div>

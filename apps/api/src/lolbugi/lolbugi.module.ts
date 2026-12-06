@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MembersModule } from './members/members.module';
+import { FeesModule } from './fees/fees.module';
+import { EventsModule } from './events/events.module';
+import { TransactionsModule } from './transactions/transactions.module';
 
 @Module({
-  imports: [MembersModule],
+  imports: [MembersModule, FeesModule, EventsModule, TransactionsModule],
 })
 export class LolbugiModule {}

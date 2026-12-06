@@ -9,6 +9,43 @@ datasource db {
 }
 
 // ============================================================================
+// Platform Admin — 관리자 인증
+// ============================================================================
+
+model Admin {
+  id            Int      @id @default(autoincrement())
+  username      String   @unique
+  email         String?  @unique                       // Google OAuth 연동용 (nullable)
+  passwordHash  String   @map("password_hash")
+  name          String?
+  avatarUrl     String?  @map("avatar_url")             // Google 프로필 사진 URL
+  role          String   @default("ADMIN") // ADMIN | SUPER
+
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  lastLoginAt   DateTime? @map("last_login_at")
+
+  @@map("admins")
+}
+
+// Google 로그인 시도 중 미등록 사용자의 접근 요청
+model AccessRequest {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique             // 중복 요청 방지
+  name         String?
+  avatarUrl    String?   @map("avatar_url")
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  note         String?                        // 승인/거절 사유 or 요청 메모
+
+  requestedAt  DateTime  @default(now())       @map("requested_at")
+  respondedAt  DateTime?                       @map("responded_at")
+  respondedBy  Int?                            @map("responded_by") // Admin.id
+
+  @@index([status])
+  @@map("access_requests")
+}
+
+// ============================================================================
 // 롤부기 (LoL Bugi) — 소모임 회비/티어 관리
 // ============================================================================
 
@@ -37,6 +74,7 @@ model Member {
   fees          Fee[]
   internalTier  InternalTier?
   transactions  Transaction[]
+  eventParticipations EventParticipation[]
 
   @@map("members")
 }
@@ -92,4 +130,48 @@ model Transaction {
   @@index([occurredAt])
   @@index([type, category])
   @@map("transactions")
+}
+
+// ============================================================================
+// 이벤트 (리그전, 토너먼트 등)
+// ============================================================================
+
+model Event {
+  id             Int      @id @default(autoincrement())
+  name           String                              // "재홍팀 토너먼트", "이벤트전 1차"
+  type           String   @default("TOURNAMENT")     // TOURNAMENT | SCRIM_LEAGUE | ETC
+  heldAt         DateTime @map("held_at")            // 개최일
+  feePerPerson   Int?     @map("fee_per_person")     // 1인당 참가비 (예: 15000)
+  totalFee       Int?     @map("total_fee")          // 총 금액 (팀 단위면)
+  description    String?
+
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  participations EventParticipation[]
+
+  @@index([heldAt])
+  @@map("events")
+}
+
+model EventParticipation {
+  id        Int      @id @default(autoincrement())
+  eventId   Int      @map("event_id")
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  memberId  Int      @map("member_id")
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  team      String?                                   // "재홍팀" 등 (옵션)
+  amount    Int                                       // 실제 납부 금액
+  status    String   @default("UNPAID")               // PAID | UNPAID
+  paidAt    DateTime? @map("paid_at")
+  note      String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([eventId, memberId])
+  @@index([eventId])
+  @@index([memberId])
+  @@map("event_participations")
 }
