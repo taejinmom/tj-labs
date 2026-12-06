@@ -1,5 +1,5 @@
 # ----- Stage 1: deps -----
-FROM node:20-alpine AS deps
+FROM node:20-slim AS deps
 RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 WORKDIR /repo
 
@@ -9,7 +9,7 @@ COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --prod=false
 
 # ----- Stage 2: build -----
-FROM node:20-alpine AS build
+FROM node:20-slim AS build
 RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 WORKDIR /repo
 
@@ -23,14 +23,13 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 RUN pnpm --filter @tj-labs/web build
 
 # ----- Stage 3: runtime (Next.js standalone) -----
-FROM node:20-alpine AS runtime
+FROM node:20-slim AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# Next.js standalone output
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /repo/apps/web/public ./apps/web/public
