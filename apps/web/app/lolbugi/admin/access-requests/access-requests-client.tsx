@@ -2,6 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check, X, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useTable } from '@/lib/use-table';
+import { SortableHeader } from '@/components/sortable-header';
+import { DataTableFooter } from '@/components/data-table-footer';
 
 type AccessRequest = {
   id: number;
@@ -20,10 +25,12 @@ const STATUS_LABEL: Record<string, string> = {
   REJECTED: '거절',
 };
 
+type Filter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
 export default function AccessRequestsClient({ requests }: { requests: AccessRequest[] }) {
   const router = useRouter();
   const [pending, setPending] = useState<Set<number>>(new Set());
-  const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
+  const [filter, setFilter] = useState<Filter>('PENDING');
 
   const markPending = (id: number, on: boolean) => {
     setPending((prev) => {
@@ -47,9 +54,10 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || res.statusText);
       }
+      toast.success(`${req.email} 승인됨`);
       router.refresh();
     } catch (err) {
-      alert(`승인 실패: ${(err as Error).message}`);
+      toast.error('승인 실패', { description: (err as Error).message });
     } finally {
       markPending(req.id, false);
     }
@@ -69,9 +77,10 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || res.statusText);
       }
+      toast.success(`${req.email} 거절됨`);
       router.refresh();
     } catch (err) {
-      alert(`거절 실패: ${(err as Error).message}`);
+      toast.error('거절 실패', { description: (err as Error).message });
     } finally {
       markPending(req.id, false);
     }
@@ -83,9 +92,10 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
     try {
       const res = await fetch(`/api/access-requests/${req.id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) throw new Error(res.statusText);
+      toast.success('삭제됨');
       router.refresh();
     } catch (err) {
-      alert(`삭제 실패: ${(err as Error).message}`);
+      toast.error('삭제 실패', { description: (err as Error).message });
     } finally {
       markPending(req.id, false);
     }
@@ -93,123 +103,143 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
 
   const filtered = filter === 'ALL' ? requests : requests.filter((r) => r.status === filter);
 
+  const {
+    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
+  } = useTable<AccessRequest>(filtered, { initialSort: { key: 'requestedAt', dir: 'desc' } });
+
   return (
     <>
-      <div style={{ display: 'flex', gap: '0.3rem', marginTop: '1rem' }}>
+      <div className="mt-4 flex gap-1.5">
         {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((s) => {
           const count = s === 'ALL' ? requests.length : requests.filter((r) => r.status === s).length;
+          const active = filter === s;
           return (
-            <FilterBtn
+            <button
               key={s}
-              label={`${STATUS_LABEL[s] ?? '전체'} (${count})`}
-              active={filter === s}
-              onClick={() => setFilter(s)}
-            />
+              type="button"
+              onClick={() => { setFilter(s); setPage(1); }}
+              className={
+                active
+                  ? 'rounded-md border border-[var(--legacy-accent)] bg-[var(--legacy-accent)] px-2.5 py-1.5 text-xs font-semibold text-black'
+                  : 'rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground'
+              }
+            >
+              {STATUS_LABEL[s] ?? '전체'} ({count})
+            </button>
           );
         })}
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="card" style={{ color: 'var(--legacy-muted)', fontSize: '0.9rem', textAlign: 'center' }}>
+      {totalItems === 0 ? (
+        <div className="mt-4 rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           {filter === 'PENDING' ? '대기 중인 요청이 없습니다.' : '해당 상태의 요청이 없습니다.'}
         </div>
       ) : (
-        <table style={{ marginTop: '1rem' }}>
-          <thead>
-            <tr>
-              <th></th>
-              <th>이메일</th>
-              <th>이름</th>
-              <th>상태</th>
-              <th>요청일</th>
-              <th style={{ textAlign: 'right' }}>작업</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((r) => {
-              const isPending = pending.has(r.id);
-              return (
-                <tr key={r.id} style={{ opacity: isPending ? 0.5 : 1 }}>
-                  <td style={{ width: 40 }}>
-                    {r.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.avatarUrl} alt="" style={{ width: 28, height: 28, borderRadius: '50%' }} />
-                    ) : (
-                      <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--legacy-border)' }} />
-                    )}
-                  </td>
-                  <td style={{ fontSize: '0.9rem' }}>{r.email}</td>
-                  <td>{r.name ?? '-'}</td>
-                  <td>
-                    <StatusBadge status={r.status} />
-                  </td>
-                  <td style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>
-                    {new Date(r.requestedAt).toLocaleString('ko-KR')}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    {r.status === 'PENDING' ? (
-                      <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
-                        <button onClick={() => handleApprove(r)} disabled={isPending} style={btn('approve')}>
-                          승인
-                        </button>
-                        <button onClick={() => handleReject(r)} disabled={isPending} style={btn('reject')}>
-                          거절
-                        </button>
-                      </div>
-                    ) : (
-                      <button onClick={() => handleDelete(r)} disabled={isPending} style={btn('ghost')}>
-                        삭제
-                      </button>
-                    )}
-                  </td>
+        <>
+          <div className="mt-4 overflow-x-auto rounded-md border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left"></th>
+                  <SortableHeader<AccessRequest> sortKey="email" currentSort={sort} onSort={toggleSort}>이메일</SortableHeader>
+                  <SortableHeader<AccessRequest> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
+                  <SortableHeader<AccessRequest> sortKey="status" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
+                  <SortableHeader<AccessRequest> sortKey="requestedAt" currentSort={sort} onSort={toggleSort}>요청일</SortableHeader>
+                  <th className="px-3 py-2 text-right">작업</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {data.map((r) => {
+                  const isPending = pending.has(r.id);
+                  return (
+                    <tr
+                      key={r.id}
+                      className="border-t border-border hover:bg-muted/20"
+                      style={{ opacity: isPending ? 0.5 : 1 }}
+                    >
+                      <td className="px-3 py-2" style={{ width: 48 }}>
+                        {r.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={r.avatarUrl} alt="" className="h-7 w-7 rounded-full" />
+                        ) : (
+                          <div className="h-7 w-7 rounded-full bg-border" />
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs">{r.email}</td>
+                      <td className="px-3 py-2">{r.name ?? '-'}</td>
+                      <td className="px-3 py-2">
+                        <StatusBadge status={r.status} />
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        {new Date(r.requestedAt).toLocaleString('ko-KR')}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {r.status === 'PENDING' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleApprove(r)}
+                                disabled={isPending}
+                                className="inline-flex items-center gap-1 rounded border border-[#5eead4]/60 bg-[#5eead4]/15 px-2 py-1 text-xs font-semibold text-[#5eead4] hover:bg-[#5eead4]/25 disabled:opacity-50"
+                                title="승인"
+                              >
+                                <Check className="h-3 w-3" /> 승인
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleReject(r)}
+                                disabled={isPending}
+                                className="inline-flex items-center gap-1 rounded border border-destructive/60 bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
+                                title="거절"
+                              >
+                                <X className="h-3 w-3" /> 거절
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(r)}
+                              disabled={isPending}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                              title="삭제"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <DataTableFooter
+            page={page}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            setPage={setPage}
+            setPageSize={setPageSize}
+          />
+        </>
       )}
     </>
   );
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { bg: string; color: string; border: string }> = {
-    PENDING: { bg: 'rgba(251, 191, 36, 0.15)', color: '#fbbf24', border: '#fbbf24' },
-    APPROVED: { bg: 'rgba(94, 234, 212, 0.15)', color: '#5eead4', border: '#5eead4' },
-    REJECTED: { bg: 'rgba(239, 68, 68, 0.1)', color: '#f87171', border: '#ef4444' },
+  const map: Record<string, string> = {
+    PENDING: 'border-amber-400/60 bg-amber-400/15 text-amber-400',
+    APPROVED: 'border-[#5eead4]/60 bg-[#5eead4]/15 text-[#5eead4]',
+    REJECTED: 'border-destructive/60 bg-destructive/10 text-destructive',
   };
-  const s = map[status] ?? { bg: 'transparent', color: 'var(--legacy-muted)', border: 'var(--legacy-border)' };
+  const cls = map[status] ?? 'border-border text-muted-foreground';
   return (
-    <span style={{ padding: '0.1rem 0.5rem', background: s.bg, color: s.color, border: `1px solid ${s.border}`, borderRadius: 4, fontSize: '0.75rem', fontWeight: 600 }}>
+    <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${cls}`}>
       {STATUS_LABEL[status] ?? status}
     </span>
   );
-}
-
-function FilterBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={{
-        padding: '0.35rem 0.7rem',
-        background: active ? 'var(--legacy-accent)' : 'transparent',
-        color: active ? '#000' : 'var(--legacy-muted)',
-        border: '1px solid ' + (active ? 'var(--legacy-accent)' : 'var(--legacy-border)'),
-        borderRadius: 6,
-        cursor: 'pointer',
-        fontSize: '0.8rem',
-        fontWeight: active ? 600 : 400,
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
-function btn(kind: 'approve' | 'reject' | 'ghost'): React.CSSProperties {
-  const base = { padding: '0.3rem 0.7rem', border: '1px solid transparent', borderRadius: 4, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 };
-  if (kind === 'approve') return { ...base, background: 'rgba(94, 234, 212, 0.15)', borderColor: '#5eead4', color: '#5eead4' };
-  if (kind === 'reject') return { ...base, background: 'rgba(239, 68, 68, 0.1)', borderColor: '#ef4444', color: '#f87171' };
-  return { ...base, background: 'transparent', borderColor: 'var(--legacy-border)', color: 'var(--legacy-muted)' };
 }

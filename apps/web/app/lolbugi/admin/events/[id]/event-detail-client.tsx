@@ -1,7 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { Trash2 } from 'lucide-react';
+import { useTable } from '@/lib/use-table';
+import { SortableHeader } from '@/components/sortable-header';
+import { DataTableFooter } from '@/components/data-table-footer';
 
 type Participation = {
   id: number;
@@ -33,18 +37,21 @@ const TYPE_LABEL: Record<string, string> = {
   ETC: '기타',
 };
 
+type Row = Participation & { _memberName: string };
+
 export default function EventDetailClient({
   event: initialEvent,
   members,
+  returnUrl,
 }: {
   event: Event;
   members: MemberLite[];
+  returnUrl: string;
 }) {
   const router = useRouter();
   const [event, setEvent] = useState<Event>(initialEvent);
   const [adding, setAdding] = useState(false);
 
-  // 참가자 추가 폼 상태
   const [newMemberId, setNewMemberId] = useState<string>('');
   const [newAmount, setNewAmount] = useState<string>(
     event.feePerPerson != null ? String(event.feePerPerson) : '',
@@ -52,9 +59,17 @@ export default function EventDetailClient({
   const [newTeam, setNewTeam] = useState<string>('');
   const [addMessage, setAddMessage] = useState<string | null>(null);
 
-  // 이미 참가 중인 멤버 제외
   const alreadyParticipating = new Set(event.participations.map((p) => p.memberId));
   const availableMembers = members.filter((m) => !alreadyParticipating.has(m.id));
+
+  const rows: Row[] = useMemo(
+    () => event.participations.map((p) => ({ ...p, _memberName: p.member.name })),
+    [event.participations],
+  );
+
+  const {
+    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
+  } = useTable<Row>(rows, { initialSort: { key: '_memberName', dir: 'asc' }, initialPageSize: 20 });
 
   const refresh = async () => {
     const res = await fetch(`/api/lolbugi/events/${event.id}`);
@@ -134,7 +149,7 @@ export default function EventDetailClient({
     if (!confirm(`정말 "${event.name}" 이벤트를 삭제하시겠어요? 참가자 기록도 모두 삭제됩니다.`)) return;
     const res = await fetch(`/api/lolbugi/events/${event.id}`, { method: 'DELETE' });
     if (res.ok || res.status === 204) {
-      router.push('/lolbugi/admin/events');
+      router.push(returnUrl);
       router.refresh();
     }
   };
@@ -145,115 +160,160 @@ export default function EventDetailClient({
 
   return (
     <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.5rem' }}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h1>{event.name}</h1>
-          <p style={{ color: 'var(--legacy-muted)', fontSize: '0.9rem' }}>
+          <h1 className="text-2xl font-semibold tracking-tight">{event.name}</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
             {TYPE_LABEL[event.type] ?? event.type} · {new Date(event.heldAt).toLocaleDateString('ko-KR')}
             {event.feePerPerson != null && ` · 1인당 ₩${event.feePerPerson.toLocaleString()}`}
             {event.totalFee != null && ` · 총액 ₩${event.totalFee.toLocaleString()}`}
           </p>
-          {event.description && <p style={{ fontSize: '0.9rem', marginTop: '0.3rem' }}>{event.description}</p>}
+          {event.description && <p className="mt-1 text-sm">{event.description}</p>}
         </div>
-        <button onClick={handleDeleteEvent} style={{ ...btn('danger'), fontSize: '0.85rem' }}>
-          이벤트 삭제
+        <button
+          type="button"
+          onClick={handleDeleteEvent}
+          className="inline-flex items-center gap-1 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/20"
+        >
+          <Trash2 className="h-3.5 w-3.5" /> 이벤트 삭제
         </button>
       </div>
 
       {/* 요약 */}
-      <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', marginTop: '1rem' }}>
-        <SummaryCard label="참가자" value={`${total}명`} color="#93c5fd" />
-        <SummaryCard label="납부 완료" value={`${paid}/${total}`} color="#5eead4" />
-        <SummaryCard label="수금액" value={`₩${paidAmount.toLocaleString()}`} color="#5eead4" />
+      <div className="mt-4 grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
+        <SummaryCard label="참가자" value={`${total}명`} color="text-sky-400" />
+        <SummaryCard label="납부 완료" value={`${paid}/${total}`} color="text-emerald-400" />
+        <SummaryCard label="수금액" value={`₩${paidAmount.toLocaleString()}`} color="text-emerald-400" />
       </div>
 
       {/* 참가자 추가 */}
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>참가자 추가</h2>
+      <div className="mt-6 rounded-md border border-border bg-card p-4">
+        <h2 className="mt-0 text-sm font-semibold">참가자 추가</h2>
         {availableMembers.length === 0 ? (
-          <p style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem', margin: 0 }}>추가 가능한 회원이 없습니다.</p>
+          <p className="mt-2 text-xs text-muted-foreground">추가 가능한 회원이 없습니다.</p>
         ) : (
-          <form onSubmit={handleAddParticipation} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: '1 1 150px' }}>
-              <span style={labelStyle}>회원</span>
-              <select value={newMemberId} onChange={(e) => setNewMemberId(e.target.value)} required style={inputStyle}>
+          <form onSubmit={handleAddParticipation} className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="flex flex-1 flex-col gap-1" style={{ minWidth: 150 }}>
+              <span className="text-xs text-muted-foreground">회원</span>
+              <select
+                value={newMemberId}
+                onChange={(e) => setNewMemberId(e.target.value)}
+                required
+                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+              >
                 <option value="">선택</option>
                 {availableMembers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: '0 0 120px' }}>
-              <span style={labelStyle}>금액</span>
-              <input type="number" value={newAmount} onChange={(e) => setNewAmount(e.target.value)} placeholder="0" style={inputStyle} />
+            <label className="flex flex-col gap-1" style={{ flex: '0 0 120px' }}>
+              <span className="text-xs text-muted-foreground">금액</span>
+              <input
+                type="number"
+                value={newAmount}
+                onChange={(e) => setNewAmount(e.target.value)}
+                placeholder="0"
+                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+              />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: '0 0 120px' }}>
-              <span style={labelStyle}>팀 (선택)</span>
-              <input type="text" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} placeholder="재홍팀 등" style={inputStyle} />
+            <label className="flex flex-col gap-1" style={{ flex: '0 0 120px' }}>
+              <span className="text-xs text-muted-foreground">팀 (선택)</span>
+              <input
+                type="text"
+                value={newTeam}
+                onChange={(e) => setNewTeam(e.target.value)}
+                placeholder="재홍팀 등"
+                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+              />
             </label>
-            <button type="submit" disabled={adding} style={btn('primary')}>
-              {adding ? '추가 중...' : '추가'}
+            <button type="submit" disabled={adding} className="btn-primary">
+              {adding ? '추가 중...' : '+ 추가'}
             </button>
           </form>
         )}
-        {addMessage && <p style={{ color: '#f87171', fontSize: '0.85rem', marginTop: '0.4rem' }}>{addMessage}</p>}
+        {addMessage && <p className="mt-2 text-xs text-destructive">{addMessage}</p>}
       </div>
 
       {/* 참가자 목록 */}
-      {event.participations.length > 0 && (
-        <div style={{ marginTop: '1rem' }}>
-          <table>
-            <thead>
-              <tr>
-                <th>회원</th>
-                <th>팀</th>
-                <th>금액</th>
-                <th>상태</th>
-                <th>납부일</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {event.participations.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.member.name}</td>
-                  <td>
-                    <input
-                      type="text"
-                      defaultValue={p.team ?? ''}
-                      onBlur={(e) => {
-                        if (e.target.value !== (p.team ?? '')) handleUpdateTeam(p, e.target.value);
-                      }}
-                      style={{ ...inputStyle, width: 100, padding: '0.25rem 0.4rem', fontSize: '0.85rem' }}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      defaultValue={p.amount}
-                      onBlur={(e) => {
-                        const n = parseInt(e.target.value, 10);
-                        if (!isNaN(n) && n !== p.amount) handleUpdateAmount(p, n);
-                      }}
-                      style={{ ...inputStyle, width: 90, padding: '0.25rem 0.4rem', fontSize: '0.85rem' }}
-                    />
-                  </td>
-                  <td>
-                    <button onClick={() => handleToggleStatus(p)} style={statusBtnStyle(p.status)}>
-                      {p.status === 'PAID' ? '납부' : '미납'}
-                    </button>
-                  </td>
-                  <td style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>
-                    {p.paidAt ? new Date(p.paidAt).toLocaleDateString('ko-KR') : '-'}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button onClick={() => handleRemoveParticipation(p)} style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.85rem' }}>
-                      제외
-                    </button>
-                  </td>
+      {totalItems > 0 && (
+        <>
+          <div className="mt-4 overflow-x-auto rounded-md border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+                <tr>
+                  <SortableHeader<Row> sortKey="_memberName" currentSort={sort} onSort={toggleSort}>회원</SortableHeader>
+                  <SortableHeader<Row> sortKey="team" currentSort={sort} onSort={toggleSort}>팀</SortableHeader>
+                  <SortableHeader<Row> sortKey="amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
+                  <SortableHeader<Row> sortKey="status" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
+                  <SortableHeader<Row> sortKey="paidAt" currentSort={sort} onSort={toggleSort}>납부일</SortableHeader>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {data.map((p) => (
+                  <tr key={p.id} className="border-t border-border hover:bg-muted/20">
+                    <td className="px-3 py-2 font-medium">{p.member.name}</td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        defaultValue={p.team ?? ''}
+                        onBlur={(e) => {
+                          if (e.target.value !== (p.team ?? '')) handleUpdateTeam(p, e.target.value);
+                        }}
+                        className="w-24 rounded border border-border bg-background px-2 py-1 text-xs"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        defaultValue={p.amount}
+                        onBlur={(e) => {
+                          const n = parseInt(e.target.value, 10);
+                          if (!isNaN(n) && n !== p.amount) handleUpdateAmount(p, n);
+                        }}
+                        className="w-24 rounded border border-border bg-background px-2 py-1 text-xs"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(p)}
+                        className={
+                          p.status === 'PAID'
+                            ? 'inline-flex rounded border border-emerald-400/60 bg-emerald-400/15 px-2 py-0.5 text-xs font-semibold text-emerald-400 hover:bg-emerald-400/25'
+                            : 'inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive hover:bg-destructive/20'
+                        }
+                      >
+                        {p.status === 'PAID' ? '납부' : '미납'}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">
+                      {p.paidAt ? new Date(p.paidAt).toLocaleDateString('ko-KR') : '-'}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveParticipation(p)}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
+                        title="제외"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <DataTableFooter
+            page={page}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            setPage={setPage}
+            setPageSize={setPageSize}
+          />
+        </>
       )}
     </>
   );
@@ -261,50 +321,9 @@ export default function EventDetailClient({
 
 function SummaryCard({ label, value, color }: { label: string; value: string; color: string }) {
   return (
-    <div className="card" style={{ margin: 0 }}>
-      <div style={{ color: 'var(--legacy-muted)', fontSize: '0.75rem' }}>{label}</div>
-      <div style={{ color, fontSize: '1.3rem', fontWeight: 700, marginTop: '0.25rem' }}>{value}</div>
+    <div className="rounded-md border border-border bg-card p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
     </div>
   );
-}
-
-const labelStyle: React.CSSProperties = { color: 'var(--legacy-muted)', fontSize: '0.75rem' };
-const inputStyle: React.CSSProperties = {
-  padding: '0.45rem 0.6rem',
-  background: '#0d0e12',
-  color: 'var(--legacy-fg)',
-  border: '1px solid var(--legacy-border)',
-  borderRadius: '6px',
-  fontSize: '0.9rem',
-};
-
-function btn(kind: 'primary' | 'danger'): React.CSSProperties {
-  const base = { padding: '0.5rem 1rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 };
-  if (kind === 'primary') return { ...base, background: 'var(--legacy-accent)', color: '#000' };
-  return { ...base, background: '#ef4444', color: '#fff' };
-}
-
-function statusBtnStyle(status: string): React.CSSProperties {
-  if (status === 'PAID') {
-    return {
-      background: 'transparent',
-      border: '1px solid #5eead4',
-      color: '#5eead4',
-      padding: '0.25rem 0.6rem',
-      borderRadius: 4,
-      cursor: 'pointer',
-      fontSize: '0.8rem',
-      fontWeight: 600,
-    };
-  }
-  return {
-    background: 'transparent',
-    border: '1px solid #ef4444',
-    color: '#f87171',
-    padding: '0.25rem 0.6rem',
-    borderRadius: 4,
-    cursor: 'pointer',
-    fontSize: '0.8rem',
-    fontWeight: 600,
-  };
 }

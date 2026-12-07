@@ -1,0 +1,128 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { Trash2, Pencil } from 'lucide-react';
+import { toast } from 'sonner';
+import { useTable, useCurrentUrl } from '@/lib/use-table';
+import { SortableHeader } from '@/components/sortable-header';
+import { DataTableFooter } from '@/components/data-table-footer';
+import { tierRank, laneRank, laneLabel, normalizeTier } from '@/lib/lol';
+
+export type Member = {
+  id: number;
+  name: string;
+  birthYear: number | null;
+  lolId: string | null;
+  mainLane: string | null;
+  currentTier: string | null;
+  internalTier: { internalTier: string } | null;
+};
+
+type Row = Member & {
+  _mainLaneRank: number;
+  _currentTierRank: number;
+  _internalTierRank: number;
+  _internalTierText: string | null;
+};
+
+export default function MembersTable({ members }: { members: Member[] }) {
+  const router = useRouter();
+  const currentUrl = useCurrentUrl();
+
+  // 정렬 보조 필드 미리 계산
+  const rows: Row[] = members.map((m) => ({
+    ...m,
+    _mainLaneRank: laneRank(m.mainLane),
+    _currentTierRank: tierRank(m.currentTier),
+    _internalTierRank: tierRank(m.internalTier?.internalTier),
+    _internalTierText: m.internalTier?.internalTier ?? null,
+  }));
+
+  const {
+    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
+  } = useTable<Row>(rows, { initialSort: { key: 'id', dir: 'asc' }, urlKey: 'm' });
+
+  const handleDelete = async (m: Row) => {
+    if (!confirm(`'${m.name}' 회원을 삭제할까요?\n\n관련 회비/이벤트 기록도 모두 삭제됩니다.`)) return;
+    try {
+      const r = await fetch(`/api/lolbugi/members/${m.id}`, { method: 'DELETE' });
+      if (!r.ok && r.status !== 204) throw new Error(`HTTP ${r.status}`);
+      toast.success(`${m.name} 삭제됨`);
+      router.refresh();
+    } catch (e) {
+      toast.error('삭제 실패', { description: (e as Error).message });
+    }
+  };
+
+  if (totalItems === 0) {
+    return (
+      <div className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+        등록된 회원이 없습니다.
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="overflow-x-auto rounded-md border border-border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+            <tr>
+              <SortableHeader<Row> sortKey="id" currentSort={sort} onSort={toggleSort}>
+                <span className="px-3">#</span>
+              </SortableHeader>
+              <SortableHeader<Row> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
+              <SortableHeader<Row> sortKey="birthYear" currentSort={sort} onSort={toggleSort}>년생</SortableHeader>
+              <SortableHeader<Row> sortKey="lolId" currentSort={sort} onSort={toggleSort}>소환사명</SortableHeader>
+              <SortableHeader<Row> sortKey="_mainLaneRank" currentSort={sort} onSort={toggleSort}>주라인</SortableHeader>
+              <SortableHeader<Row> sortKey="_currentTierRank" currentSort={sort} onSort={toggleSort}>현티어</SortableHeader>
+              <SortableHeader<Row> sortKey="_internalTierRank" currentSort={sort} onSort={toggleSort}>내부티어</SortableHeader>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((m) => (
+              <tr key={m.id} className="border-t border-border hover:bg-muted/20">
+                <td className="px-3 py-2 text-muted-foreground">{m.id}</td>
+                <td className="px-3 py-2 font-medium">{m.name}</td>
+                <td className="px-3 py-2">{m.birthYear ?? '-'}</td>
+                <td className="px-3 py-2 text-xs text-muted-foreground">{m.lolId ?? '-'}</td>
+                <td className="px-3 py-2">{laneLabel(m.mainLane)}</td>
+                <td className="px-3 py-2">{normalizeTier(m.currentTier) ?? '-'}</td>
+                <td className="px-3 py-2">{normalizeTier(m._internalTierText) ?? '-'}</td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center justify-end gap-2">
+                    <a
+                      href={`/lolbugi/admin/members/${m.id}?return=${encodeURIComponent(currentUrl)}`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+                      title="수정"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(m)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
+                      title="삭제"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <DataTableFooter
+        page={page}
+        totalPages={totalPages}
+        totalItems={totalItems}
+        pageSize={pageSize}
+        setPage={setPage}
+        setPageSize={setPageSize}
+      />
+    </>
+  );
+}

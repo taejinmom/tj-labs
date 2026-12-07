@@ -2,6 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTable } from '@/lib/use-table';
+import { SortableHeader } from '@/components/sortable-header';
+import { DataTableFooter } from '@/components/data-table-footer';
 
 type Admin = {
   id: number;
@@ -203,22 +206,47 @@ export default function AdminsClient({
         )}
       </div>
 
-      {admins.length > 0 && (
-        <div style={{ marginTop: '1rem', overflowX: 'auto' }}>
+      <AdminsList
+        admins={admins}
+        meId={meId}
+        onEdit={openEdit}
+        onDelete={handleDelete}
+      />
+    </>
+  );
+}
+
+function AdminsList({
+  admins, meId, onEdit, onDelete,
+}: {
+  admins: Admin[];
+  meId: number | null;
+  onEdit: (a: Admin) => void;
+  onDelete: (a: Admin) => void;
+}) {
+  const {
+    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
+  } = useTable<Admin>(admins, { initialSort: { key: 'id', dir: 'asc' } });
+
+  if (totalItems === 0) return null;
+
+  return (
+    <div style={{ marginTop: '1rem' }}>
+        <div style={{ overflowX: 'auto' }}>
           <table>
             <thead>
               <tr>
-                <th>#</th>
-                <th>아이디</th>
-                <th>Google 이메일</th>
-                <th>이름</th>
-                <th>역할</th>
-                <th>마지막 로그인</th>
+                <SortableHeader<Admin> sortKey="id" currentSort={sort} onSort={toggleSort}>#</SortableHeader>
+                <SortableHeader<Admin> sortKey="username" currentSort={sort} onSort={toggleSort}>아이디</SortableHeader>
+                <SortableHeader<Admin> sortKey="email" currentSort={sort} onSort={toggleSort}>Google 이메일</SortableHeader>
+                <SortableHeader<Admin> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
+                <SortableHeader<Admin> sortKey="role" currentSort={sort} onSort={toggleSort}>역할</SortableHeader>
+                <SortableHeader<Admin> sortKey="lastLoginAt" currentSort={sort} onSort={toggleSort}>마지막 로그인</SortableHeader>
                 <th style={{ textAlign: 'right' }}>작업</th>
               </tr>
             </thead>
             <tbody>
-              {admins.map((a) => {
+              {data.map((a) => {
                 const isMe = meId === a.id;
                 return (
                   <tr key={a.id}>
@@ -244,14 +272,14 @@ export default function AdminsClient({
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
                         <button
-                          onClick={() => openEdit(a)}
+                          onClick={() => onEdit(a)}
                           style={{ background: 'none', border: 'none', color: 'var(--legacy-accent)', cursor: 'pointer', fontSize: '0.85rem' }}
                         >
                           수정
                         </button>
                         {!isMe && (
                           <button
-                            onClick={() => handleDelete(a)}
+                            onClick={() => onDelete(a)}
                             style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.85rem' }}
                           >
                             삭제
@@ -265,8 +293,15 @@ export default function AdminsClient({
             </tbody>
           </table>
         </div>
-      )}
-    </>
+        <DataTableFooter
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          setPage={setPage}
+          setPageSize={setPageSize}
+        />
+    </div>
   );
 }
 

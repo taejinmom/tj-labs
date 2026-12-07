@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Trash2, Save } from 'lucide-react';
+import { toast } from 'sonner';
 
 const LANES = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'];
 
@@ -59,13 +61,11 @@ function toFormState(m: Member): FormState {
   };
 }
 
-export default function EditForm({ member }: { member: Member }) {
+export default function EditForm({ member, returnUrl }: { member: Member; returnUrl: string }) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(toFormState(member));
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [messageType, setMessageType] = useState<'info' | 'error' | 'success'>('info');
 
   const handleChange = <K extends keyof FormState>(field: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -74,8 +74,8 @@ export default function EditForm({ member }: { member: Member }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setMessage(null);
 
+    const { normalizeTier } = await import('@/lib/lol');
     const payload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(form)) {
       if (k === 'birthYear') {
@@ -84,6 +84,8 @@ export default function EditForm({ member }: { member: Member }) {
         if (!isNaN(n)) payload[k] = n;
       } else if (typeof v === 'boolean') {
         payload[k] = v;
+      } else if (k === 'peakTier' || k === 'currentTier' || k === 'internalTier') {
+        payload[k] = v === '' ? null : normalizeTier(v as string);
       } else {
         payload[k] = v === '' ? null : v;
       }
@@ -99,13 +101,11 @@ export default function EditForm({ member }: { member: Member }) {
       if (!res.ok) {
         throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText);
       }
-      setMessage('수정 완료');
-      setMessageType('success');
+      toast.success(`${member.name} 수정 완료`);
+      router.push(returnUrl);
       router.refresh();
     } catch (err) {
-      setMessage(`에러: ${(err as Error).message}`);
-      setMessageType('error');
-    } finally {
+      toast.error('수정 실패', { description: (err as Error).message });
       setSubmitting(false);
     }
   };
@@ -113,27 +113,26 @@ export default function EditForm({ member }: { member: Member }) {
   const handleDelete = async () => {
     if (!confirm(`정말 "${member.name}" 님을 삭제하시겠어요? 관련 회비 기록도 모두 삭제됩니다.`)) return;
     setDeleting(true);
-    setMessage(null);
     try {
       const res = await fetch(`/api/lolbugi/members/${member.id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) {
         const data = await res.json();
         throw new Error(data.message || res.statusText);
       }
-      router.push('/lolbugi/admin/members');
+      toast.success(`${member.name} 삭제됨`);
+      router.push(returnUrl);
       router.refresh();
     } catch (err) {
-      setMessage(`에러: ${(err as Error).message}`);
-      setMessageType('error');
+      toast.error('삭제 실패', { description: (err as Error).message });
       setDeleting(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="card">
-      <h2 style={{ marginTop: 0 }}>회원 정보</h2>
+    <form onSubmit={handleSubmit} className="mt-6 rounded-md border border-border bg-card p-5">
+      <h2 className="text-sm font-semibold">회원 정보</h2>
 
-      <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+      <div className="mt-3 grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
         <Field label="이름 *" value={form.name} onChange={(v) => handleChange('name', v)} required />
         <Field label="년생 (예: 95)" value={form.birthYear} onChange={(v) => handleChange('birthYear', v)} type="number" />
         <Field label="소환사명#tag" value={form.lolId} onChange={(v) => handleChange('lolId', v)} />
@@ -146,37 +145,40 @@ export default function EditForm({ member }: { member: Member }) {
         <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
       </div>
 
-      <div style={{ marginTop: '0.75rem' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-          <span style={labelStyle}>한마디</span>
+      <div className="mt-3">
+        <label className="flex flex-col gap-1">
+          <span className="form-label">한마디</span>
           <textarea
             value={form.intro}
             onChange={(e) => handleChange('intro', e.target.value)}
             rows={2}
-            style={inputStyle}
+            className="form-input"
           />
         </label>
       </div>
 
-      <h2 style={{ marginTop: '1.5rem' }}>단톡방 참여</h2>
-      <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
+      <h2 className="mt-6 text-sm font-semibold">단톡방 참여</h2>
+      <div className="mt-2 flex flex-wrap gap-5">
         <Checkbox label="공지방" checked={form.noticeChat} onChange={(v) => handleChange('noticeChat', v)} />
         <Checkbox label="구인방" checked={form.recruitChat} onChange={(v) => handleChange('recruitChat', v)} />
         <Checkbox label="메인 단톡방" checked={form.mainChat} onChange={(v) => handleChange('mainChat', v)} />
       </div>
 
-      <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <button type="submit" disabled={submitting} style={btn('primary')}>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <button type="submit" disabled={submitting || deleting} className="btn-primary">
+            <Save className="h-3.5 w-3.5" />
             {submitting ? '저장 중...' : '수정 저장'}
           </button>
-          {message && (
-            <span style={{ fontSize: '0.9rem', color: messageType === 'error' ? '#f87171' : messageType === 'success' ? '#5eead4' : 'var(--legacy-muted)' }}>
-              {message}
-            </span>
-          )}
+          <a href={returnUrl} className="btn-ghost">취소</a>
         </div>
-        <button type="button" onClick={handleDelete} disabled={deleting} style={btn('danger')}>
+        <button
+          type="button"
+          onClick={handleDelete}
+          disabled={deleting || submitting}
+          className="btn-danger"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
           {deleting ? '삭제 중...' : '회원 삭제'}
         </button>
       </div>
@@ -184,52 +186,75 @@ export default function EditForm({ member }: { member: Member }) {
   );
 }
 
-const labelStyle: React.CSSProperties = { color: 'var(--legacy-muted)', fontSize: '0.8rem' };
-const inputStyle: React.CSSProperties = {
-  padding: '0.45rem 0.6rem',
-  background: '#0d0e12',
-  color: 'var(--legacy-fg)',
-  border: '1px solid var(--legacy-border)',
-  borderRadius: '6px',
-  fontSize: '0.95rem',
-};
-
-function btn(kind: 'primary' | 'ghost' | 'danger'): React.CSSProperties {
-  const base = { padding: '0.5rem 1.1rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 };
-  if (kind === 'primary') return { ...base, background: 'var(--legacy-accent)', color: '#000' };
-  if (kind === 'danger') return { ...base, background: '#ef4444', color: '#fff' };
-  return { ...base, background: 'transparent', color: 'var(--legacy-muted)', border: '1px solid var(--legacy-border)' };
-}
-
-function Field({ label, value, onChange, type = 'text', required = false }: { label: string; value: string; onChange: (v: string) => void; type?: string; required?: boolean }) {
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  required?: boolean;
+}) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} style={inputStyle} />
+    <label className="flex flex-col gap-1">
+      <span className="form-label">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required={required}
+        className="form-input"
+      />
     </label>
   );
 }
 
-function SelectField({ label, value, onChange, options, allowCustom = false }: { label: string; value: string; onChange: (v: string) => void; options: string[]; allowCustom?: boolean }) {
+function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+  allowCustom = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+  allowCustom?: boolean;
+}) {
   const isCustom = allowCustom && value !== '' && !options.includes(value);
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <div style={{ display: 'flex', gap: '0.3rem' }}>
+    <label className="flex flex-col gap-1">
+      <span className="form-label">{label}</span>
+      <div className="flex gap-1.5">
         <select
           value={isCustom ? '__custom__' : value}
           onChange={(e) => {
             if (e.target.value === '__custom__') return;
             onChange(e.target.value);
           }}
-          style={{ ...inputStyle, flex: '0 0 auto' }}
+          className="form-input"
+          style={{ flex: '0 0 auto', width: 'auto' }}
         >
           <option value="">—</option>
-          {options.map((o) => <option key={o} value={o}>{o}</option>)}
-          {allowCustom && <option value="__custom__">(수동)</option>}
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
         </select>
         {isCustom && (
-          <input type="text" value={value} onChange={(e) => onChange(e.target.value)} style={{ ...inputStyle, flex: 1 }} />
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="form-input"
+            style={{ flex: '1 1 0', minWidth: 0 }}
+          />
         )}
       </div>
     </label>
@@ -238,8 +263,13 @@ function SelectField({ label, value, onChange, options, allowCustom = false }: {
 
 function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className="flex cursor-pointer items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4"
+      />
       <span>{label}</span>
     </label>
   );

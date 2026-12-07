@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import EventDetailClient from './event-detail-client';
 
 type Participation = {
@@ -42,18 +43,25 @@ async function getMembers(): Promise<MemberLite[]> {
 
 export default async function EventDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams: { return?: string };
 }) {
   const [event, members] = await Promise.all([getEvent(params.id), getMembers()]);
   if (!event) notFound();
 
+  const returnUrl = searchParams.return || '/lolbugi/admin/events';
+
   return (
-    <main>
-      <p style={{ marginBottom: '0.5rem' }}>
-        <a href="/lolbugi/admin/events">← 목록으로</a>
-      </p>
-      <EventDetailClient event={event} members={members} />
+    <main className="mx-auto max-w-5xl px-6 py-8">
+      <a
+        href={returnUrl}
+        className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-3 w-3" /> 목록으로
+      </a>
+      <EventDetailClient event={event} members={members} returnUrl={returnUrl} />
     </main>
   );
 }

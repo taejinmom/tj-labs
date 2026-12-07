@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Save } from 'lucide-react';
+import { toast } from 'sonner';
 
 const TYPES = [
   { value: 'TOURNAMENT', label: '토너먼트' },
@@ -11,6 +13,9 @@ const TYPES = [
 
 export default function NewEventPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const returnUrl = searchParams.get('return') || '/lolbugi/admin/events';
+
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
     name: '',
@@ -20,8 +25,6 @@ export default function NewEventPage() {
     description: '',
   });
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [messageType, setMessageType] = useState<'info' | 'error' | 'success'>('info');
 
   const handleChange = (field: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -30,7 +33,6 @@ export default function NewEventPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setMessage(null);
 
     const payload: Record<string, unknown> = {
       name: form.name,
@@ -50,29 +52,28 @@ export default function NewEventPage() {
       if (!res.ok) {
         throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText);
       }
-      setMessage(`생성 완료 (id=${data.id})`);
-      setMessageType('success');
-      setTimeout(() => {
-        router.push(`/lolbugi/admin/events/${data.id}`);
-        router.refresh();
-      }, 500);
+      toast.success(`${form.name} 생성 완료`);
+      // 생성 후엔 상세 페이지로 이동 (list 복귀 URL은 상세에 전달)
+      router.push(`/lolbugi/admin/events/${data.id}?return=${encodeURIComponent(returnUrl)}`);
+      router.refresh();
     } catch (err) {
-      setMessage(`에러: ${(err as Error).message}`);
-      setMessageType('error');
-    } finally {
+      toast.error('생성 실패', { description: (err as Error).message });
       setSubmitting(false);
     }
   };
 
   return (
-    <main>
-      <h1>이벤트 생성</h1>
-      <p style={{ marginBottom: '1rem' }}>
-        <a href="/lolbugi/admin/events">← 목록으로</a>
-      </p>
+    <main className="mx-auto max-w-4xl px-6 py-8">
+      <a
+        href={returnUrl}
+        className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-3 w-3" /> 목록으로
+      </a>
+      <h1 className="text-2xl font-semibold tracking-tight">이벤트 생성</h1>
 
-      <form onSubmit={handleSubmit} className="card">
-        <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+      <form onSubmit={handleSubmit} className="mt-6 rounded-md border border-border bg-card p-5">
+        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
           <Field label="이벤트 이름 *" value={form.name} onChange={(v) => handleChange('name', v)} required />
           <SelectField
             label="유형"
@@ -84,62 +85,77 @@ export default function NewEventPage() {
           <Field label="1인당 참가비 (원)" value={form.feePerPerson} onChange={(v) => handleChange('feePerPerson', v)} type="number" />
         </div>
 
-        <div style={{ marginTop: '0.75rem' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-            <span style={labelStyle}>설명</span>
+        <div className="mt-3">
+          <label className="flex flex-col gap-1">
+            <span className="form-label">설명</span>
             <textarea
               value={form.description}
               onChange={(e) => handleChange('description', e.target.value)}
               rows={3}
-              style={inputStyle}
+              className="form-input"
             />
           </label>
         </div>
 
-        <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <button type="submit" disabled={submitting} style={btn('primary')}>
+        <div className="mt-6 flex items-center gap-2">
+          <button type="submit" disabled={submitting} className="btn-primary">
+            <Save className="h-3.5 w-3.5" />
             {submitting ? '생성 중...' : '생성'}
           </button>
-          {message && (
-            <span style={{ fontSize: '0.9rem', color: messageType === 'error' ? '#f87171' : messageType === 'success' ? '#5eead4' : 'var(--legacy-muted)' }}>
-              {message}
-            </span>
-          )}
+          <a href={returnUrl} className="btn-ghost">취소</a>
         </div>
       </form>
     </main>
   );
 }
 
-const labelStyle: React.CSSProperties = { color: 'var(--legacy-muted)', fontSize: '0.8rem' };
-const inputStyle: React.CSSProperties = {
-  padding: '0.45rem 0.6rem',
-  background: '#0d0e12',
-  color: 'var(--legacy-fg)',
-  border: '1px solid var(--legacy-border)',
-  borderRadius: '6px',
-  fontSize: '0.95rem',
-};
-
-function btn(kind: 'primary'): React.CSSProperties {
-  return { padding: '0.5rem 1.1rem', background: 'var(--legacy-accent)', color: '#000', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 };
-}
-
-function Field({ label, value, onChange, type = 'text', required = false }: { label: string; value: string; onChange: (v: string) => void; type?: string; required?: boolean }) {
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  required?: boolean;
+}) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} style={inputStyle} />
+    <label className="flex flex-col gap-1">
+      <span className="form-label">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required={required}
+        className="form-input"
+      />
     </label>
   );
 }
 
-function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }> }) {
+function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Array<{ value: string; label: string }>;
+}) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} style={inputStyle}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    <label className="flex flex-col gap-1">
+      <span className="form-label">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="form-input">
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
       </select>
     </label>
   );

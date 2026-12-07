@@ -1,10 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { Check, X, UserMinus, Pencil, Wallet } from 'lucide-react';
+import { toast } from 'sonner';
 import type { Period } from '@/lib/periods';
 import { periodLabel, suggestAmount, DEFAULT_QUARTER_FEE } from '@/lib/periods';
+import { useTable } from '@/lib/use-table';
+import { SortableHeader } from '@/components/sortable-header';
+import { DataTableFooter } from '@/components/data-table-footer';
 
 type Cell = {
   id: number;
@@ -49,6 +54,16 @@ function next(p: Period): Period {
   return p.quarter === 4 ? { year: p.year + 1, quarter: 1 } : { year: p.year, quarter: p.quarter + 1 };
 }
 
+// 정렬용: 납부 > 미납 > 나감 > NONE
+const STATUS_RANK: Record<string, number> = {
+  PAID: 0,
+  UNPAID: 1,
+  LEFT: 2,
+  NONE: 3,
+};
+
+type TableRow = Row & { _status: string; _statusRank: number; _amount: number };
+
 export default function FeesClient({ data }: { data: Data }) {
   const router = useRouter();
   const [pending, setPending] = useState<Set<number>>(new Set());
@@ -80,6 +95,7 @@ export default function FeesClient({ data }: { data: Data }) {
           status: 'PAID',
         }),
       });
+      toast.success(`${row.name} 납부 기록됨`);
       router.refresh();
     } finally {
       markPending(row.memberId, false);
@@ -119,9 +135,11 @@ export default function FeesClient({ data }: { data: Data }) {
 
   const handleDelete = async (row: Row) => {
     if (!row.cell) return;
+    if (!confirm(`${row.name} 의 ${period.year} ${period.quarter}분기 회비 기록을 삭제할까요?`)) return;
     markPending(row.memberId, true);
     try {
       await fetch(`/api/lolbugi/fees/${row.cell.id}`, { method: 'DELETE' });
+      toast.success('삭제됨');
       router.refresh();
     } finally {
       markPending(row.memberId, false);
@@ -134,7 +152,7 @@ export default function FeesClient({ data }: { data: Data }) {
     if (input === null) return;
     const n = parseInt(input, 10);
     if (isNaN(n) || n < 0) {
-      alert('0 이상의 숫자를 입력하세요');
+      toast.error('0 이상의 숫자를 입력하세요');
       return;
     }
     markPending(row.memberId, true);
@@ -144,147 +162,167 @@ export default function FeesClient({ data }: { data: Data }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: n, status: n > 0 ? 'PAID' : 'UNPAID' }),
       });
+      toast.success('수정됨');
       router.refresh();
     } finally {
       markPending(row.memberId, false);
     }
   };
 
+  const tableRows: TableRow[] = useMemo(
+    () =>
+      rows.map((r) => {
+        const status = r.cell?.status ?? 'NONE';
+        return {
+          ...r,
+          _status: status,
+          _statusRank: STATUS_RANK[status] ?? 4,
+          _amount: r.cell?.amount ?? 0,
+        };
+      }),
+    [rows],
+  );
+
+  const {
+    data: pagedRows, page, setPage, pageSize, setPageSize,
+    sort, toggleSort, totalPages, totalItems,
+  } = useTable<TableRow>(tableRows, {
+    initialSort: { key: '_statusRank', dir: 'asc' },
+    initialPageSize: 20,
+    urlKey: 'f',
+  });
+
   const p = period;
   const pPrev = prev(p);
   const pNext = next(p);
 
   return (
-    <main>
-      <h1>회비 관리</h1>
-      <p style={{ color: 'var(--legacy-muted)', fontSize: '0.9rem' }}>
-        분기별 회비 납부 현황 · 분기 정액 <b>₩{summary.quarterFee.toLocaleString()}</b> · 월할{' '}
-        <b>₩1,600/월</b>
-      </p>
+    <main className="mx-auto max-w-5xl px-6 py-8">
+      <div className="flex items-center gap-3">
+        <Wallet className="h-6 w-6 text-emerald-400" />
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">회비 관리</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            분기별 회비 납부 현황 · 분기 정액 <b className="text-foreground">₩{summary.quarterFee.toLocaleString()}</b> · 월할{' '}
+            <b className="text-foreground">₩1,600/월</b>
+          </p>
+        </div>
+      </div>
 
       {/* 분기 네비 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          marginTop: '1rem',
-        }}
-      >
-        <Link href={`/lolbugi/admin/fees?year=${pPrev.year}&quarter=${pPrev.quarter}`} style={navBtn}>
+      <div className="mt-6 flex items-center gap-2">
+        <Link
+          href={`/lolbugi/admin/fees?year=${pPrev.year}&quarter=${pPrev.quarter}`}
+          className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
           ← {pPrev.year} {pPrev.quarter}분기
         </Link>
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            padding: '0.5rem 1rem',
-            background: '#111318',
-            border: '1px solid var(--legacy-accent)',
-            borderRadius: 8,
-          }}
-        >
-          <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>
-            {periodLabel(p)}
-          </div>
-          <div style={{ color: 'var(--legacy-muted)', fontSize: '0.75rem', marginTop: '0.1rem' }}>
-            {PERIOD_STRUCT[p.quarter]}
-          </div>
+        <div className="flex-1 rounded-md border border-[var(--legacy-accent)] bg-card px-4 py-2 text-center">
+          <div className="text-base font-bold">{periodLabel(p)}</div>
+          <div className="text-[11px] text-muted-foreground">{PERIOD_STRUCT[p.quarter]}</div>
         </div>
-        <Link href={`/lolbugi/admin/fees?year=${pNext.year}&quarter=${pNext.quarter}`} style={navBtn}>
+        <Link
+          href={`/lolbugi/admin/fees?year=${pNext.year}&quarter=${pNext.quarter}`}
+          className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
           {pNext.year} {pNext.quarter}분기 →
         </Link>
       </div>
 
       {/* 요약 카드 */}
       <div
-        style={{
-          display: 'grid',
-          gap: '0.75rem',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-          marginTop: '1rem',
-        }}
+        className="mt-4 grid gap-3"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
       >
-        <SummaryCard label="납부 완료" value={`${summary.paidCount}명`} sub={`₩${summary.paidAmount.toLocaleString()}`} color="#5eead4" />
-        <SummaryCard label="미납" value={`${summary.unpaidCount}명`} color="#f87171" />
-        <SummaryCard label="나감" value={`${summary.leftCount}명`} color="var(--legacy-muted)" />
-        <SummaryCard label="총 회원" value={`${summary.totalMembers}명`} color="#93c5fd" />
+        <SummaryCard label="납부 완료" value={`${summary.paidCount}명`} sub={`₩${summary.paidAmount.toLocaleString()}`} color="text-emerald-400" />
+        <SummaryCard label="미납" value={`${summary.unpaidCount}명`} color="text-rose-400" />
+        <SummaryCard label="나감" value={`${summary.leftCount}명`} color="text-muted-foreground" />
+        <SummaryCard label="총 회원" value={`${summary.totalMembers}명`} color="text-sky-400" />
       </div>
 
-      {/* 회원별 상태 */}
-      <table style={{ marginTop: '1rem' }}>
-        <thead>
-          <tr>
-            <th>회원</th>
-            <th>상태</th>
-            <th>금액</th>
-            <th style={{ textAlign: 'right' }}>작업</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const cell = row.cell;
-            const status = cell?.status ?? 'NONE';
-            const isPending = pending.has(row.memberId);
-            return (
-              <tr key={row.memberId} style={{ opacity: isPending ? 0.5 : 1 }}>
-                <td>
-                  <a
-                    href={`/lolbugi/admin/members/${row.memberId}`}
-                    style={{ color: 'inherit', textDecoration: 'none' }}
-                  >
+      {/* 회원별 상태 테이블 */}
+      <div className="mt-4 overflow-x-auto rounded-md border border-border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+            <tr>
+              <SortableHeader<TableRow> sortKey="name" currentSort={sort} onSort={toggleSort}>회원</SortableHeader>
+              <SortableHeader<TableRow> sortKey="_statusRank" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
+              <SortableHeader<TableRow> sortKey="_amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
+              <th className="px-3 py-2 text-right">작업</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pagedRows.map((row) => {
+              const cell = row.cell;
+              const status = cell?.status ?? 'NONE';
+              const isPending = pending.has(row.memberId);
+              return (
+                <tr
+                  key={row.memberId}
+                  className="border-t border-border hover:bg-muted/20"
+                  style={{ opacity: isPending ? 0.5 : 1 }}
+                >
+                  <td className="px-3 py-2 font-medium">
                     {row.name}
-                  </a>
-                  {row.memberStatus === 'LEFT' && (
-                    <span style={{ fontSize: '0.7rem', color: 'var(--legacy-muted)', marginLeft: '0.3rem' }}>
-                      (탈퇴회원)
-                    </span>
-                  )}
-                </td>
-                <td>
-                  <StatusBadge status={status} />
-                </td>
-                <td>
-                  {cell && cell.status === 'PAID' ? (
-                    <span
-                      style={{ color: '#5eead4', fontWeight: 600, cursor: 'pointer' }}
-                      onClick={() => handleEditAmount(row)}
-                      title="클릭하여 금액 수정"
-                    >
-                      ₩{cell.amount.toLocaleString()}
-                    </span>
-                  ) : (
-                    <span style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>—</span>
-                  )}
-                </td>
-                <td style={{ textAlign: 'right' }}>
-                  <ActionButtons
-                    row={row}
-                    quarter={p.quarter}
-                    onPay={() => handlePay(row, false)}
-                    onPayMonthly={() => handlePay(row, true)}
-                    onUnpay={() => handleSetStatus(row, 'UNPAID')}
-                    onLeave={() => handleSetStatus(row, 'LEFT')}
-                    onDelete={() => handleDelete(row)}
-                    onEdit={() => handleEditAmount(row)}
-                    disabled={isPending}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                    {row.memberStatus === 'LEFT' && (
+                      <span className="ml-1 text-[10px] text-muted-foreground">(탈퇴)</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <StatusBadge status={status} />
+                  </td>
+                  <td className="px-3 py-2">
+                    {cell && cell.status === 'PAID' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleEditAmount(row)}
+                        className="text-left font-semibold text-emerald-400 hover:underline"
+                        title="클릭하여 금액 수정"
+                      >
+                        ₩{cell.amount.toLocaleString()}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <ActionButtons
+                      row={row}
+                      quarter={p.quarter}
+                      onPay={() => handlePay(row, false)}
+                      onPayMonthly={() => handlePay(row, true)}
+                      onUnpay={() => handleSetStatus(row, 'UNPAID')}
+                      onLeave={() => handleSetStatus(row, 'LEFT')}
+                      onDelete={() => handleDelete(row)}
+                      onEdit={() => handleEditAmount(row)}
+                      disabled={isPending}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <DataTableFooter
+        page={page}
+        totalPages={totalPages}
+        totalItems={totalItems}
+        pageSize={pageSize}
+        setPage={setPage}
+        setPageSize={setPageSize}
+      />
     </main>
   );
 }
 
 function SummaryCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color: string }) {
   return (
-    <div className="card" style={{ margin: 0 }}>
-      <div style={{ color: 'var(--legacy-muted)', fontSize: '0.75rem' }}>{label}</div>
-      <div style={{ color, fontSize: '1.3rem', fontWeight: 700, marginTop: '0.25rem' }}>{value}</div>
-      {sub && <div style={{ color: 'var(--legacy-muted)', fontSize: '0.75rem', marginTop: '0.15rem' }}>{sub}</div>}
+    <div className="rounded-md border border-border bg-card p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
+      {sub && <div className="mt-0.5 text-[11px] text-muted-foreground">{sub}</div>}
     </div>
   );
 }
@@ -292,28 +330,26 @@ function SummaryCard({ label, value, sub, color }: { label: string; value: strin
 function StatusBadge({ status }: { status: string }) {
   if (status === 'PAID') {
     return (
-      <span style={{ padding: '0.1rem 0.5rem', background: 'rgba(94,234,212,0.15)', color: '#5eead4', border: '1px solid #5eead4', borderRadius: 4, fontSize: '0.75rem', fontWeight: 600 }}>
-        납부
+      <span className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-400/15 px-2 py-0.5 text-xs font-semibold text-emerald-400">
+        <Check className="h-3 w-3" /> 납부
       </span>
     );
   }
   if (status === 'UNPAID') {
     return (
-      <span style={{ padding: '0.1rem 0.5rem', color: '#f87171', border: '1px solid #ef4444', borderRadius: 4, fontSize: '0.75rem', fontWeight: 600 }}>
+      <span className="inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
         미납
       </span>
     );
   }
   if (status === 'LEFT') {
     return (
-      <span style={{ padding: '0.1rem 0.5rem', color: 'var(--legacy-muted)', border: '1px dashed var(--legacy-border)', borderRadius: 4, fontSize: '0.75rem' }}>
+      <span className="inline-flex rounded border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground">
         나감
       </span>
     );
   }
-  return (
-    <span style={{ color: 'var(--legacy-muted)', fontSize: '0.75rem' }}>—</span>
-  );
+  return <span className="text-xs text-muted-foreground">—</span>;
 }
 
 function ActionButtons({
@@ -342,67 +378,70 @@ function ActionButtons({
   const status = row.cell?.status ?? 'NONE';
 
   return (
-    <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+    <div className="flex flex-wrap justify-end gap-1">
       {status !== 'PAID' && (
-        <button onClick={onPay} disabled={disabled} style={actionBtn('paid')} title={`납부 (₩${DEFAULT_QUARTER_FEE.toLocaleString()})`}>
-          납부
+        <button
+          type="button"
+          onClick={onPay}
+          disabled={disabled}
+          className="inline-flex items-center gap-0.5 rounded border border-emerald-400/60 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-400 hover:bg-emerald-400/20 disabled:opacity-40"
+          title={`납부 (₩${DEFAULT_QUARTER_FEE.toLocaleString()})`}
+        >
+          <Check className="h-3 w-3" /> 납부
         </button>
       )}
       {status !== 'PAID' && showMonthly && (
-        <button onClick={onPayMonthly} disabled={disabled} style={actionBtn('paid')} title={`월할 납부 (₩${monthly.toLocaleString()})`}>
+        <button
+          type="button"
+          onClick={onPayMonthly}
+          disabled={disabled}
+          className="inline-flex rounded border border-emerald-400/60 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-400 hover:bg-emerald-400/20 disabled:opacity-40"
+          title={`월할 납부 (₩${monthly.toLocaleString()})`}
+        >
           월할 ₩{monthly.toLocaleString()}
         </button>
       )}
       {status === 'PAID' && (
         <>
-          <button onClick={onEdit} disabled={disabled} style={actionBtn('ghost')}>
-            금액 수정
+          <button
+            type="button"
+            onClick={onEdit}
+            disabled={disabled}
+            className="inline-flex items-center gap-0.5 rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            <Pencil className="h-3 w-3" /> 수정
           </button>
-          <button onClick={onUnpay} disabled={disabled} style={actionBtn('ghost')}>
+          <button
+            type="button"
+            onClick={onUnpay}
+            disabled={disabled}
+            className="inline-flex rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
             미납 처리
           </button>
         </>
       )}
       {status !== 'LEFT' && status !== 'NONE' && (
-        <button onClick={onLeave} disabled={disabled} style={actionBtn('ghost')}>
-          나감
+        <button
+          type="button"
+          onClick={onLeave}
+          disabled={disabled}
+          className="inline-flex items-center gap-0.5 rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+        >
+          <UserMinus className="h-3 w-3" /> 나감
         </button>
       )}
       {status !== 'NONE' && (
-        <button onClick={onDelete} disabled={disabled} style={actionBtn('danger')} title="납부 기록 삭제">
-          ✕
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={disabled}
+          className="inline-flex h-6 w-6 items-center justify-center rounded border border-destructive/60 text-destructive hover:bg-destructive/10 disabled:opacity-40"
+          title="기록 삭제"
+        >
+          <X className="h-3 w-3" />
         </button>
       )}
     </div>
   );
-}
-
-const navBtn: React.CSSProperties = {
-  padding: '0.4rem 0.8rem',
-  background: 'transparent',
-  border: '1px solid var(--legacy-border)',
-  borderRadius: 6,
-  color: 'var(--legacy-muted)',
-  textDecoration: 'none',
-  fontSize: '0.85rem',
-  whiteSpace: 'nowrap',
-};
-
-function actionBtn(kind: 'paid' | 'ghost' | 'danger'): React.CSSProperties {
-  const base: React.CSSProperties = {
-    padding: '0.3rem 0.6rem',
-    borderRadius: 4,
-    cursor: 'pointer',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    border: '1px solid transparent',
-    background: 'transparent',
-  };
-  if (kind === 'paid') {
-    return { ...base, borderColor: '#5eead4', color: '#5eead4' };
-  }
-  if (kind === 'danger') {
-    return { ...base, borderColor: '#ef4444', color: '#f87171', padding: '0.3rem 0.5rem' };
-  }
-  return { ...base, borderColor: 'var(--legacy-border)', color: 'var(--legacy-muted)' };
 }
