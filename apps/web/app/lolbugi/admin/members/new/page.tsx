@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Save, Wand2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -61,6 +61,14 @@ MBTI :enfp
 한마디 :안녕하세요`;
 
 export default function NewMemberPage() {
+  return (
+    <Suspense>
+      <NewMemberForm />
+    </Suspense>
+  );
+}
+
+function NewMemberForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnUrl = searchParams.get('return') || '/lolbugi/admin/members';
