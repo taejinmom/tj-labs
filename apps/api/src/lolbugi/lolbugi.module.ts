@@ -3,8 +3,9 @@ import { MembersModule } from './members/members.module';
 import { FeesModule } from './fees/fees.module';
 import { EventsModule } from './events/events.module';
 import { TransactionsModule } from './transactions/transactions.module';
+import { ScrimStatsModule } from './scrim-stats/scrim-stats.module';
 
 @Module({
-  imports: [MembersModule, FeesModule, EventsModule, TransactionsModule],
+  imports: [MembersModule, FeesModule, EventsModule, TransactionsModule, ScrimStatsModule],
 })
 export class LolbugiModule {}

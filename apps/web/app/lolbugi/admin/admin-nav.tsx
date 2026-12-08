@@ -139,6 +139,7 @@ function Crumb({ pathname }: { pathname: string }) {
     events: '이벤트 회비',
     ledger: '장부',
     scrim: '내전 팀짜기',
+    stats: '내전 통계',
     admins: '관리자',
     'access-requests': '접근 요청',
   } as Record<string, string>)[section] ?? section;
