@@ -11,12 +11,17 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomBytes, timingSafeEqual } from 'crypto';
 import { Request, Response } from 'express';
 import { AuthService, GoogleProfile } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
 import { AUTH_COOKIE, JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentAdmin, AdminJwtPayload } from './current-admin.decorator';
+
+const OAUTH_STATE_COOKIE = 'tj_oauth_state';
+const OAUTH_STATE_PATH = '/api/auth/google';
+const DEFAULT_NEXT = '/lolbugi/admin';
 
 @Controller('auth')
 export class AuthController {
@@ -78,6 +83,18 @@ export class AuthController {
       res.status(500).send('Google OAuth is not configured on the server.');
       return;
     }
+    // state = nonce.base64url(next) — nonce 는 브라우저 쿠키와 대조해 로그인 CSRF 를 막는다.
+    const nonce = randomBytes(16).toString('hex');
+    res.cookie(OAUTH_STATE_COOKIE, nonce, {
+      httpOnly: true,
+      secure: this.isProd(),
+      sameSite: 'lax',
+      maxAge: 10 * 60 * 1000,
+      path: OAUTH_STATE_PATH,
+    });
+    const safeNext = this.sanitizeNext(next);
+    const state = `${nonce}.${Buffer.from(safeNext).toString('base64url')}`;
+
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -85,7 +102,7 @@ export class AuthController {
       scope: 'openid email profile',
       access_type: 'online',
       prompt: 'select_account',
-      ...(next ? { state: next } : {}),
+      state,
     });
     res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   }
@@ -96,11 +113,26 @@ export class AuthController {
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
     @Query('error') error: string | undefined,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const webUrl = this.config.get<string>('WEB_URL') ?? 'http://localhost:3000';
+    const expectedNonce = (req as any).cookies?.[OAUTH_STATE_COOKIE] as string | undefined;
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_PATH });
+
     if (error || !code) {
       return res.redirect(`${webUrl}/login?error=google_cancelled`);
+    }
+
+    const [nonce, encodedNext] = (state ?? '').split('.');
+    if (!expectedNonce || !nonce || !this.safeEqual(nonce, expectedNonce)) {
+      return res.redirect(`${webUrl}/login?error=google_state_mismatch`);
+    }
+    let next = DEFAULT_NEXT;
+    try {
+      next = this.sanitizeNext(Buffer.from(encodedNext ?? '', 'base64url').toString());
+    } catch {
+      next = DEFAULT_NEXT;
     }
 
     const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
@@ -159,7 +191,6 @@ export class AuthController {
       if (result.kind === 'LOGGED_IN') {
         const token = await this.authService.signToken(result.admin);
         this.setAuthCookie(res, token);
-        const next = state && state.startsWith('/') ? state : '/lolbugi/admin';
         return res.redirect(`${webUrl}${next}`);
       }
 
@@ -175,11 +206,28 @@ export class AuthController {
 
   // ========== helpers ==========
 
+  private isProd(): boolean {
+    return this.config.get<string>('NODE_ENV') === 'production';
+  }
+
+  // 같은 사이트 안의 경로만 허용 ('//host' · '/\host' 같은 프로토콜 상대 주소 차단)
+  private sanitizeNext(next: string | undefined): string {
+    if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) {
+      return DEFAULT_NEXT;
+    }
+    return next;
+  }
+
+  private safeEqual(a: string, b: string): boolean {
+    const ba = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ba.length === bb.length && timingSafeEqual(ba, bb);
+  }
+
   private setAuthCookie(res: Response, token: string) {
-    const isProd = this.config.get<string>('NODE_ENV') === 'production';
     res.cookie(AUTH_COOKIE, token, {
       httpOnly: true,
-      secure: isProd,
+      secure: this.isProd(),
       sameSite: 'lax',
       maxAge: this.authService.getCookieMaxAgeMs(),
       path: '/',

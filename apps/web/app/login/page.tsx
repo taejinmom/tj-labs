@@ -27,6 +27,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   no_email: 'Google 계정에서 이메일 정보를 받지 못했습니다.',
   google_not_configured: 'Google OAuth가 서버에 설정되지 않았습니다.',
   google_callback_error: 'Google 로그인 처리 중 오류가 발생했습니다.',
+  google_state_mismatch: '로그인 요청이 만료됐거나 올바르지 않습니다. 다시 시도해 주세요.',
 };
 
 function LoginFormInner() {
