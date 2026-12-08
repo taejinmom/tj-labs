@@ -104,7 +104,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     const group = await client.groupMembers(code);
     // 증분 기준: 딥롤 그룹 통계의 개인별 내전 판수가 지난번보다 늘어난 계정만 훑는다
     const before = new Map(
-      (await this.prisma.lolAccount.findMany({ where: { inGroup: true }, select: { puuid: true, groupGames: true, scanDone: true } }))
+      (await this.prisma.lolAccount.findMany({ where: { inGroup: true }, select: { puuid: true, groupGames: true, scanDone: true, soloTierAt: true } }))
         .map((a) => [a.puuid, a]),
     );
     const targets = new Set<string>();
@@ -120,13 +120,30 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
           soloTier: g.tier || null, groupGames: g.cnt, groupWins: g.win,
         },
         // 판수(groupGames)는 그 계정을 다 훑은 뒤에 갱신한다 — 중간에 실패하면 다음 수집에서 다시 훑도록
-        update: { riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true, soloTier: g.tier || null },
+        // 솔랭 티어는 LP 까지 받아오는 아래 단계가 채운다 (그룹 정보에는 LP 가 없음)
+        update: { riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true },
       });
     }
     await this.autoLinkMembers();
 
+    // 솔랭 티어·LP: 내전을 새로 한 계정 + 아직 한 번도 안 받아온 계정만
+    const rankTargets = group.filter((g) => targets.has(g.puu_id) || !before.get(g.puu_id)?.soloTierAt);
+    for (const [i, g] of rankTargets.entries()) {
+      this.progress = `솔랭 티어 ${i + 1}/${rankTargets.length} ${g.riot_name}#${g.riot_tag}`;
+      try {
+        const r = await client.soloRank(g.puu_id);
+        const roman = ['', 'I', 'II', 'III', 'IV'][r?.division ?? 4] ?? 'IV';
+        await this.prisma.lolAccount.update({
+          where: { puuid: g.puu_id },
+          data: { soloTier: r ? `${r.tier} ${roman}` : null, soloLp: r?.lp ?? null, soloTierAt: new Date() },
+        });
+      } catch (e) {
+        this.logger.warn(`솔랭 티어 조회 실패 ${g.riot_name}#${g.riot_tag}: ${(e as Error).message}`);
+      }
+    }
+
     if (targets.size === 0) {
-      return { newMatches: 0, message: '새 내전 없음 — 건너뜀' };
+      return { newMatches: 0, message: rankTargets.length ? `새 내전 없음 — 솔랭 티어 ${rankTargets.length}개만 갱신` : '새 내전 없음 — 건너뜀' };
     }
 
     // 2) 판수 많은 계정부터 경기 목록 훑기 — 앞 계정에서 찾은 경기가 뒷 계정 몫도 채워준다

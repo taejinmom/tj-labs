@@ -36,7 +36,8 @@ export function tierScore(raw: string | null | undefined, lp?: number | null): n
     const kr = EN[en[1]];
     if (SPECIAL[kr] !== undefined) return lp != null && lp > 0 ? MASTER + lp / 100 : SPECIAL[kr];
     const div = en[2] ? (ROMAN[en[2]] ?? parseInt(en[2], 10)) : 4;
-    return BASES.indexOf(kr as (typeof BASES)[number]) * 4 + (4 - div);
+    // 다이아 이하는 LP 를 한 단계 안의 위치로 더한다 (다이아2 75LP = 다이아2 와 다이아1 사이 3/4 지점)
+    return BASES.indexOf(kr as (typeof BASES)[number]) * 4 + (4 - div) + (lp != null ? Math.min(Math.max(lp, 0), 99) / 100 : 0);
   }
 
   // 한글 표기
@@ -54,6 +55,7 @@ export function tierScore(raw: string | null | undefined, lp?: number | null): n
 export function tierName(score: number): string {
   // 마스터 0점에 실제로 닿아야 마스터 — 반올림으로 다이아1 상위가 '마스터 0점'이 되지 않게
   if (score >= MASTER) return `마스터 ${Math.round((score - MASTER) * 100)}점`;
-  const s = Math.max(0, Math.min(MASTER - 1, Math.round(score)));
+  // 롤처럼 다음 단계 0LP 에 닿아야 승급 — 반올림하지 않고 내림
+  const s = Math.max(0, Math.min(MASTER - 1, Math.floor(score + 1e-6)));
   return `${BASES[Math.floor(s / 4)]}${4 - (s % 4)}`;
 }

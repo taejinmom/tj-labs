@@ -119,6 +119,17 @@ export class DeeplolClient {
     return data.tournament_stats?.tournament_stats_all_list ?? [];
   }
 
+  /** 계정의 현재 솔랭 티어·LP (딥롤 전적 화면과 같은 값). 랭크가 없으면 null */
+  async soloRank(puuid: string): Promise<{ tier: string; division: number; lp: number } | null> {
+    const url = `${CDN}/summoner/summoner-realtime?platform_id=KR&summoner_id=&puu_id=${encodeURIComponent(puuid)}`;
+    const data = await this.request<{
+      season_tier_info_dict?: { ranked_solo_5x5?: { tier?: string; division?: number; league_points?: number } };
+    }>(url, { method: 'GET' }, 'https://www.deeplol.gg/');
+    const solo = data.season_tier_info_dict?.ranked_solo_5x5;
+    if (!solo?.tier || /UNRANK|NONE/i.test(solo.tier)) return null;
+    return { tier: solo.tier, division: solo.division ?? 4, lp: solo.league_points ?? 0 };
+  }
+
   /** 계정의 경기 ID 목록 (최신순, 20개씩) */
   async matchIds(puuid: string, offset: number): Promise<{ match_id: string; match_creation_time: number }[]> {
     const url =

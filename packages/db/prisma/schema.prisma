@@ -189,7 +189,9 @@ model LolAccount {
   memberId     Int?      @map("member_id")
   member       Member?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
   inGroup      Boolean   @default(false) @map("in_group")      // 딥롤 그룹 통계에 잡힌 계정
-  soloTier     String?   @map("solo_tier")                     // 딥롤 기준 현재 티어 (예: DIAMOND IV)
+  soloTier     String?   @map("solo_tier")                     // 딥롤 기준 현재 솔랭 티어 (예: DIAMOND IV, MASTER I)
+  soloLp       Int?      @map("solo_lp")                       // 솔랭 LP (전적 화면과 같은 값)
+  soloTierAt   DateTime? @map("solo_tier_at")                  // 솔랭 티어·LP 를 마지막으로 받아온 때
   groupGames   Int?      @map("group_games")                   // 딥롤 그룹 통계상 내전 판수 (수집 완료 판단용)
   groupWins    Int?      @map("group_wins")
   scanCursorAt DateTime? @map("scan_cursor_at")                // 이 계정 경기목록을 여기까지 훑음(가장 최신)

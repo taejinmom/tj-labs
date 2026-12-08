@@ -447,7 +447,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
         })}
       </Table>
       <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
-        <li>모든 티어는 같은 출발점(회원 현재 티어 → 없으면 딥롤 솔랭 티어)에서 시작해 무엇을 보느냐만 다릅니다</li>
+        <li>모든 티어는 같은 출발점(딥롤 솔랭 티어·LP, 매일 갱신 → 솔랭 기록이 없으면 회원 현재 티어)에서 시작해 무엇을 보느냐만 다릅니다</li>
         <li><b>추천 내부티어</b> = 팀 승패. 양 팀 평균 티어로 이길 확률을 먼저 보고, 예상보다 잘하면 오르고 못하면 내려감</li>
         <li><b>퍼포먼스 체감</b> = 승패와 무관하게, 같은 판 나머지 9명과 딥롤 AI 점수를 1:1로 비교</li>
         <li><b>라인전 체감</b> = 라인 구분 없이 맞라인 상대와의 15분 라인전 결과 (라인전 3판 이상)</li>

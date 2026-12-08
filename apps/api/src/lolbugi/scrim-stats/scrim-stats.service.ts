@@ -66,11 +66,11 @@ export class ScrimStatsService {
       const member = a.memberId ? memberById.get(a.memberId) : undefined;
       const p = players.get(key) ?? {
         key, name: member?.name ?? a.riotName, memberId: a.memberId ?? null, accounts: [], inGroup: false,
-        // 출발점은 현재 티어. 내부티어는 이 계산의 '결과'를 적용해 두는 칸이라 출발점으로 쓰지 않는다 (이중 반영 방지)
+        // 내부티어는 이 계산의 '결과'를 적용해 두는 칸이라 출발점으로 쓰지 않는다 (이중 반영 방지)
         soloScore: null, memberScore: tierScore(member?.currentTier),
       };
       p.accounts.push(`${a.riotName}#${a.riotTag}`);
-      const solo = tierScore(a.soloTier);
+      const solo = tierScore(a.soloTier, a.soloLp);
       if (solo != null && (p.soloScore == null || solo > p.soloScore)) p.soloScore = solo;
       p.inGroup = p.inGroup || a.inGroup || !!a.memberId;
       players.set(key, p);
@@ -107,14 +107,14 @@ export class ScrimStatsService {
     const synergy = new Map<string, { a: string; b: string; games: number; wins: number }>();
     const rivals = new Map<string, { a: string; b: string; games: number; aWins: number }>();
 
-    // 시작 티어: 회원 정보의 현재티어 → 딥롤 솔랭 티어 → 마지막 경기 당시 티어 → 골드1
+    // 시작 티어: 딥롤 솔랭 티어(LP 포함, 매일 갱신) → 회원 정보의 현재 티어 → 마지막 경기 당시 티어 → 골드1
     const lastRowTier = new Map<string, number>();
     for (const m of matches) for (const p of m.players) {
       const sc = tierScore(p.tier);
       if (sc != null) lastRowTier.set(keyOf(p.puuid), sc);
     }
     const baseScore = (k: string) =>
-      players.get(k)?.memberScore ?? players.get(k)?.soloScore ?? lastRowTier.get(k) ?? DEFAULT_TIER_SCORE;
+      players.get(k)?.soloScore ?? players.get(k)?.memberScore ?? lastRowTier.get(k) ?? DEFAULT_TIER_SCORE;
 
     // 레이팅 (경기 순서대로)
     const rating = new Map<string, number>();
