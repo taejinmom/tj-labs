@@ -1,6 +1,10 @@
 import { headers } from 'next/headers';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// 서버에서만 쓰는 내부 주소(API_INTERNAL_URL)가 있으면 우선 사용 — 운영에선 Docker 망의 api:3001
+const API_BASE =
+  process.env.API_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:3001';
 
 /**
  * 서버 컴포넌트에서 API 호출 시 사용.

@@ -22,3 +22,6 @@ Thumbs.db
 
 # Prisma generated (optional, keep out of repo for clean diffs)
 packages/db/src/generated
+
+# Deploy runtime data
+deploy/backups/

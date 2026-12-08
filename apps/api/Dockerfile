@@ -31,4 +31,5 @@ COPY --from=build /repo /app
 WORKDIR /app/apps/api
 EXPOSE 3001
 
-CMD ["node", "dist/main.js"]
+# 기동 시 미적용 마이그레이션을 먼저 반영한 뒤 서버를 띄운다 (실패하면 기동하지 않음)
+CMD ["sh", "-c", "../../packages/db/node_modules/.bin/prisma migrate deploy --schema ../../packages/db/prisma/schema.prisma && exec node dist/main.js"]

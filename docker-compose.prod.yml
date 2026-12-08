@@ -57,10 +57,35 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - NEXT_PUBLIC_API_URL=https://tj-labs.dev
+      # 서버 컴포넌트의 API 호출은 외부 도메인을 돌지 않고 내부 망으로 직접
+      - API_INTERNAL_URL=http://api:3001
+    depends_on:
+      - api
     networks:
       - tj-labs-net
     expose:
       - "3000"
+
+  # SQLite 일일 백업 — 운영 중에도 안전한 .backup 사용, 14일 보관
+  # 서버 디스크 안의 백업이므로 서버 장애 대비로는 deploy/backups 를 주기적으로 밖으로 복사할 것
+  db-backup:
+    image: alpine:3.20
+    container_name: tj-labs-db-backup
+    restart: unless-stopped
+    volumes:
+      # :ro 금지 — 쓰기 중 남은 저널이 있으면 sqlite 가 읽기 전용 마운트에선 열지 못함
+      - ./deploy/data:/data
+      - ./deploy/backups:/backups
+    command: >
+      sh -c "apk add --no-cache sqlite >/dev/null &&
+             while true; do
+               if [ -f /data/dev.db ]; then
+                 ts=$$(date +%Y%m%d_%H%M%S);
+                 sqlite3 /data/dev.db \".backup /backups/dev_$$ts.db\" && echo \"backup ok: dev_$$ts.db\";
+                 find /backups -name 'dev_*.db' -mtime +14 -delete;
+               fi;
+               sleep 86400;
+             done"
 
 networks:
   tj-labs-net:

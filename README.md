@@ -7,12 +7,12 @@ Multi-service personal platform (NestJS + Next.js + Prisma + SQLite, pnpm monore
 - **Frontend**: Next.js 14 (App Router)
 - **Database**: SQLite (dev) → PostgreSQL (future)
 - **Infra**: Docker Compose + Nginx + Let's Encrypt
-- **CI/CD**: GitHub Actions
+- **CI/CD**: 수동 배포 (`docker compose -f docker-compose.prod.yml up -d --build`)
 
 ## Services
-- `/lolbugi/admin` — LoL 소모임 회비 관리
-- `/lolbugi/tiers` — 내부 티어 관리
-- `/lolbugi/scrim` — 내전 팀짜기 (planned)
+- `/lolbugi/admin` — 롤부기 관리자 (대시보드 · 회원 · 회비 · 이벤트 · 장부 · 관리자/접근요청)
+- `/lolbugi/admin/scrim` — 내전 팀짜기
+- 내부 티어 관리 — 스키마(`InternalTier`)만 있음, 화면 예정
 
 ## Local Dev
 
@@ -36,3 +36,8 @@ pnpm dev
 
 ## Prod Deploy
 Docker Compose on Oracle Cloud E2 instance behind Nginx reverse proxy.
+
+- API 컨테이너는 기동 시 `prisma migrate deploy` 를 먼저 실행한다 (실패하면 기동 안 함).
+- `db-backup` 컨테이너가 하루 한 번 `deploy/backups/dev_YYYYMMDD_HHMMSS.db` 로 SQLite 백업 (14일 보관).
+  서버 자체 장애 대비로는 이 폴더를 주기적으로 서버 밖으로 복사할 것.
+- 운영에서 `JWT_SECRET` 이 비어 있거나 `change-me` 로 시작하면 API 가 기동하지 않는다.
