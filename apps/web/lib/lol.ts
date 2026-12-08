@@ -78,6 +78,22 @@ export function tierRank(raw: string | null | undefined): number {
   return base * 4 + (4 - parseInt(m[2], 10));
 }
 
+/**
+ * 딥롤 영문 티어("DIAMOND II", "MASTER I") + LP → 화면 표기("다이아2", "마스터 507점").
+ * 소모임은 그마·챌린저를 쓰지 않으므로 마스터 이상은 모두 '마스터 N점'.
+ */
+export function deeplolTierLabel(tier: string | null | undefined, lp?: number | null): string | null {
+  if (!tier) return null;
+  const m = tier.trim().toUpperCase().match(/^([A-Z]+)\s*([IV]+)?$/);
+  if (!m) return tier;
+  if (['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(m[1])) return `마스터 ${lp ?? 0}점`;
+  const kr: Record<string, string> = {
+    IRON: '아이언', BRONZE: '브론즈', SILVER: '실버', GOLD: '골드', PLATINUM: '플래티넘', EMERALD: '에메랄드', DIAMOND: '다이아',
+  };
+  const div: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4 };
+  return kr[m[1]] ? `${kr[m[1]]}${div[m[2] ?? 'IV'] ?? 4}` : tier;
+}
+
 // =========================================================================
 // 라인
 // =========================================================================

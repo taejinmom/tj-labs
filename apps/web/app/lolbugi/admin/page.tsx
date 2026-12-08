@@ -18,7 +18,7 @@ const MENU: Menu[] = [
   { href: '/lolbugi/admin/fees',    title: '회비 관리',   description: '분기별 회비 납부 현황',  Icon: Wallet,   accent: 'text-emerald-400' },
   { href: '/lolbugi/admin/events',  title: '이벤트',      description: '토너먼트 · 리그전 참가비', Icon: Trophy,   accent: 'text-amber-400' },
   { href: '/lolbugi/admin/scrim',   title: '내전 팀 짜기', description: '티어 · 전적 기반 밸런싱',  Icon: Swords,   accent: 'text-rose-400' },
-  { href: '/lolbugi/admin/stats',   title: '내전 통계',   description: '라인 · 매치업 · 궁합 · 레이팅', Icon: BarChart3, accent: 'text-violet-400' },
+  { href: '/lolbugi/admin/stats',   title: '내전 통계',   description: '추천 내부티어 · 맞라인 · 궁합 · 상대 전적', Icon: BarChart3, accent: 'text-violet-400' },
   { href: '/lolbugi/admin/ledger',  title: '장부',        description: '수입 · 지출 · 잔액',    Icon: BookOpen, accent: 'text-purple-400' },
 ];
 

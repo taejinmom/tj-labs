@@ -20,6 +20,9 @@ const MIN_LANE_GAMES_FOR_TIER = 3;
 const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
 const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
 const DAY = 86400_000;
+// 티어 차이 → 이길 확률 기울기. 200 이면 1단계 차 57%, 1티어(4단계) 차 76%, 10단계 차(마스터 500점 vs 에메랄드1) 95%
+// (일반 Elo 의 400 은 10단계 차가 81% 에 그쳐, 혼자 티어가 높은 사람이 약한 상대에게 지는 판을 너무 가볍게 봤다)
+const ELO_SCALE = 200;
 
 type Row = {
   matchId: string; playedAt: Date; side: string; position: string; win: boolean; championId: number;
@@ -131,7 +134,7 @@ export class ScrimStatsService {
     const PF = (k: string) => perfRating.get(k) ?? toRating(baseScore(k));
     const LA = (k: string) => laneAllRating.get(k) ?? toRating(baseScore(k));
     const PG = (k: string) => posGameRating.get(k) ?? toRating(baseScore(k.split('|')[0]));
-    const elo = (mine: number, opp: number) => 1 / (1 + 10 ** ((opp - mine) / 400));
+    const elo = (mine: number, opp: number) => 1 / (1 + 10 ** ((opp - mine) / ELO_SCALE));
     // 근거: 판마다 우리 팀·상대 팀 평균(그 판 당시)
     const basis = new Map<string, { team: number[]; opp: number[] }>();
     const laneOppBasis = new Map<string, number[]>(); // 판마다 맞라인 상대의 그 판 당시 티어
@@ -215,7 +218,7 @@ export class ScrimStatsService {
 
       // 종합 레이팅: 팀 평균 레이팅 기준 Elo
       const avgR = (t: Row[]) => t.reduce((s, r) => s + R(r.key), 0) / Math.max(t.length, 1);
-      const eBlue = 1 / (1 + 10 ** ((avgR(red) - avgR(blue)) / 400));
+      const eBlue = 1 / (1 + 10 ** ((avgR(red) - avgR(blue)) / ELO_SCALE));
       const blueWon = g.blueWin ? 1 : 0;
       const deltas = g.rows.map((r) => {
         const e = r.side === 'BLUE' ? eBlue : 1 - eBlue;
@@ -254,7 +257,7 @@ export class ScrimStatsService {
       // 라인 레이팅: 맞라인 1:1 라인전 결과 기준 Elo
       for (const { x, y, o } of laneResults) {
         const kx = `${x.key}|${x.position}`, ky = `${y.key}|${y.position}`;
-        const ex = 1 / (1 + 10 ** ((LR(ky) - LR(kx)) / 400));
+        const ex = 1 / (1 + 10 ** ((LR(ky) - LR(kx)) / ELO_SCALE));
         laneRating.set(kx, LR(kx) + 16 * (o - ex));
         laneRating.set(ky, LR(ky) + 16 * ((1 - o) - (1 - ex)));
         const ax = elo(LA(x.key), LA(y.key));
@@ -428,7 +431,7 @@ export class ScrimStatsService {
     // 내전 기록이 없으면 회원 정보의 티어로 계산
     const ratingOf = (id: number) => byMember.get(id)?.rating ?? toRating(memberTier.get(id) ?? DEFAULT_TIER_SCORE);
     const avgR = (t: { memberId: number }[]) => t.reduce((x, m) => x + ratingOf(m.memberId), 0) / Math.max(t.length, 1);
-    const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / 400));
+    const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / ELO_SCALE));
     const keyOf = (id: number) => `m:${id}`;
     const notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[] = [];
 

@@ -7,6 +7,7 @@ import {
   History, Link2, CalendarDays, Activity, Crown, Flame, Snowflake,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { deeplolTierLabel } from '@/lib/lol';
 
 // ============================================================================
 // 타입 (API 응답)
@@ -62,7 +63,7 @@ export type Champions = { version: string; champions: Record<string, { name: str
 
 export type Account = {
   puuid: string; riotName: string; riotTag: string; memberId: number | null; inGroup: boolean;
-  soloTier: string | null; groupGames: number | null; groupWins: number | null; scanDone: boolean;
+  soloTier: string | null; soloLp: number | null; groupGames: number | null; groupWins: number | null; scanDone: boolean;
   member: { id: number; name: string } | null; _count: { players: number };
 };
 
@@ -76,14 +77,14 @@ const POS = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'] as const;
 const POS_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 
 const TABS = [
-  { id: 'overview', label: '개요', Icon: Activity },
-  { id: 'ranking', label: '선수 랭킹', Icon: Trophy },
-  { id: 'lanes', label: '라인별', Icon: Crosshair },
-  { id: 'matchups', label: '맞라인 상대', Icon: Swords },
+  { id: 'overview', label: '한눈에 보기', Icon: Activity },
+  { id: 'ranking', label: '티어 · 랭킹', Icon: Trophy },
+  { id: 'lanes', label: '라인별 순위', Icon: Crosshair },
+  { id: 'matchups', label: '맞라인 1:1', Icon: Swords },
   { id: 'synergy', label: '팀원 궁합', Icon: Handshake },
   { id: 'rivals', label: '상대 전적', Icon: Users },
-  { id: 'player', label: '선수 상세', Icon: UserRound },
-  { id: 'recent', label: '최근 경기', Icon: History },
+  { id: 'player', label: '선수 카드', Icon: UserRound },
+  { id: 'recent', label: '경기 기록', Icon: History },
   { id: 'accounts', label: '계정 연결', Icon: Link2 },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -172,6 +173,21 @@ function Table({ head, children }: { head: React.ReactNode[]; children: React.Re
 
 const td = 'whitespace-nowrap px-2 py-1.5';
 
+/** 긴 목록은 처음에 일부만 보여주고 「더 보기」로 늘린다 */
+function useLimit<T>(rows: T[], step: number, resetKey: unknown) {
+  const [n, setN] = useState(step);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) { setKey(resetKey); setN(step); }
+  const more = rows.length > n ? (
+    <div className="mt-3 flex items-center justify-center gap-3 text-xs text-muted-foreground">
+      <span>{n} / {rows.length}개 표시</span>
+      <button type="button" onClick={() => setN(n + step)} className="btn-ghost">{Math.min(step, rows.length - n)}개 더 보기</button>
+      <button type="button" onClick={() => setN(rows.length)} className="btn-ghost">전부 보기</button>
+    </div>
+  ) : null;
+  return [rows.slice(0, n), more] as const;
+}
+
 // ============================================================================
 // 본체
 // ============================================================================
@@ -227,7 +243,7 @@ export default function StatsClient({
             <h1 className="text-2xl font-semibold tracking-tight">내전 통계</h1>
             <p className="mt-1 text-xs text-muted-foreground">
               딥롤 내전 {summary.totals.matches}판 · {fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}
-              {summary.lastSync && ` · 마지막 수집 ${new Date(summary.lastSync.startedAt).toLocaleString('ko-KR')}`}
+              {summary.lastSync && ` · 마지막 수집 ${new Date(summary.lastSync.startedAt).toLocaleString('ko-KR')}`} · 매일 새벽 자동 수집
             </p>
           </div>
         </div>
@@ -288,7 +304,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title={month ? `${month.month} 월간 리포트` : '월간 리포트'} Icon={Crown}>
+      <Card title={month ? `${month.month} 이달의 기록` : '이달의 기록'} Icon={Crown}>
         {month ? (
           <ul className="space-y-2 text-sm">
             <li>🎮 내전 <b>{month.games}판</b> · 참가 {month.players}명</li>
@@ -315,7 +331,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         )}
       </Card>
 
-      <Card title="연승 · 연패" Icon={Flame}>
+      <Card title="지금 연승 · 연패 중" Icon={Flame}>
         <div className="grid grid-cols-2 gap-3 text-xs">
           <div>
             <div className="mb-1 flex items-center gap-1 text-emerald-400"><Flame className="h-3.5 w-3.5" /> 연승 중</div>
@@ -328,7 +344,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         </div>
       </Card>
 
-      <Card title="활동 현황 (최근 30일)" Icon={CalendarDays}>
+      <Card title="회원 활동 (최근 30일)" Icon={CalendarDays}>
         {summary.activity.length === 0 ? (
           <p className="text-xs text-muted-foreground">회원이 없습니다.</p>
         ) : (
@@ -351,7 +367,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         )}
       </Card>
 
-      <Card title="최근 30일 출전 순위" Icon={Activity}>
+      <Card title="출전 많은 순 (최근 30일)" Icon={Activity}>
         <Table head={['선수', '30일', '전체', '승률', '최근 10판']}>
           {[...summary.players].filter((p) => p.inGroup && p.games30d > 0).sort((a, b) => b.games30d - a.games30d).slice(0, 15).map((p) => (
             <tr key={p.key}>
@@ -369,7 +385,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
 }
 
 // ============================================================================
-// 탭: 선수 랭킹 (종합 레이팅 · 추천 내부티어)
+// 탭: 티어 · 랭킹 (추천 내부티어 · 체감 티어)
 // ============================================================================
 
 type SortKey = 'rating' | 'winRate' | 'games' | 'kda' | 'avgAi' | 'tierDelta';
@@ -399,38 +415,34 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
     <button type="button" onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-foreground' : ''}>{label}{sort === k ? ' ▼' : ''}</button>
   );
   return (
-    <Card title="선수 랭킹" Icon={Trophy}
+    <Card title="티어 · 랭킹" Icon={Trophy}
       right={
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-muted-foreground">5판 이상부터 표시 · 다이아1 위는 마스터 점수(100점 = 1단계)</span>
+          <span className="text-[11px] text-muted-foreground">티어는 5판 이상부터 · 행에 마우스를 올리면 근거</span>
           <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="btn-primary whitespace-nowrap disabled:opacity-40">
             추천 티어 일괄 적용 ({pending.length}명)
           </button>
         </div>
       }>
-      <Table head={['#', '선수', '솔랭 티어', '현재 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, <SortBtn key="d" k="tierDelta" label="변화" />, '근거 (평균 팀 티어)', '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
-        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, 'MVP', '주 라인', '최근 10판', '']}>
+      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, <SortBtn key="d" k="tierDelta" label="변화" />, '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
+        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, '주 라인', '최근 10판', '']}>
         {list.map((p, i) => {
           const mainPos = Object.entries(p.positions).sort((a, b) => b[1].games - a[1].games)[0];
           return (
-            <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}>
+            <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}
+              title={p.teamAvgTier ? `근거 — ${p.games}판 ${p.wins}승 · 우리 팀 평균 ${p.teamAvgTier} · 상대 팀 평균 ${p.oppAvgTier} · 맞라인 상대 평균 ${p.laneOppAvgTier ?? '-'}` : undefined}>
               <td className={td}>{i + 1}</td>
               <td className={`${td} font-medium`}>{p.name}</td>
-              <td className={td}><TierBadge tier={p.soloTier} /></td>
-              <td className={td}><TierBadge tier={p.currentTier} /></td>
+              <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-muted-foreground">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
               <td className={td}><TierBadge tier={p.internalTier} /></td>
               <td className={td}><TierBadge tier={p.suggestedTier} /></td>
               <td className={td}><Delta d={p.tierDeltaExact} /></td>
-              <td className={`${td} whitespace-nowrap text-[11px] text-muted-foreground`}>
-                {p.teamAvgTier ? `우리 ${p.teamAvgTier} · 상대 ${p.oppAvgTier} · 맞라인 ${p.laneOppAvgTier ?? '-'}` : '-'}
-              </td>
               <td className={td}><TierBadge tier={p.perfTier} /></td>
               <td className={td}><TierBadge tier={p.laneTierAll} /></td>
               <td className={td}>{p.games}</td>
               <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
               <td className={`${td} tabular-nums`}>{p.kda}</td>
               <td className={`${td} tabular-nums`}>{p.avgAi}</td>
-              <td className={td}>{p.mvp}</td>
               <td className={td}>{mainPos ? `${POS_KR[mainPos[0]]} ${mainPos[1].games}` : '-'}</td>
               <td className={td}><Form form={p.recentForm} /></td>
               <td className={td}>
@@ -446,13 +458,17 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
           );
         })}
       </Table>
-      <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
+      <details className="mt-3 rounded-md border border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+        <summary className="cursor-pointer select-none font-medium text-foreground/80">티어 보는 법</summary>
+      <ul className="mt-2 space-y-0.5">
+        <li>다이아1 위는 「마스터 N점」 (롤 LP 와 같은 눈금, 100점 = 1단계). 그마·챌린저는 쓰지 않습니다</li>
         <li>모든 티어는 같은 출발점(딥롤 솔랭 티어·LP, 매일 갱신 → 솔랭 기록이 없으면 회원 현재 티어)에서 시작해 무엇을 보느냐만 다릅니다</li>
         <li><b>추천 내부티어</b> = 팀 승패. 양 팀 평균 티어로 이길 확률을 먼저 보고, 예상보다 잘하면 오르고 못하면 내려감</li>
         <li><b>퍼포먼스 체감</b> = 승패와 무관하게, 같은 판 나머지 9명과 딥롤 AI 점수를 1:1로 비교</li>
         <li><b>라인전 체감</b> = 라인 구분 없이 맞라인 상대와의 15분 라인전 결과 (라인전 3판 이상)</li>
         <li>근거 = 그 선수가 뛴 판들의 우리 팀 · 상대 팀 평균 티어 · 「적용」은 회원과 연결된 선수만, 몇 번 적용해도 결과가 같습니다</li>
       </ul>
+      </details>
     </Card>
   );
 }
@@ -466,7 +482,7 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
   const groupKeys = new Set(summary.players.filter((p) => p.inGroup).map((p) => p.key));
   const list = (summary.positions[pos] ?? []).filter((x) => groupKeys.has(x.key) && x.games >= minGames);
   return (
-    <Card title="라인별 라이너 성적" Icon={Crosshair}
+    <Card title="라인별 순위" Icon={Crosshair}
       right={
         <div className="flex gap-1">
           {POS.map((p) => (
@@ -478,7 +494,7 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
         </div>
       }>
       <p className="mb-2 text-[11px] text-muted-foreground">
-        라인전 승리 = 15분 시점 딥롤 라인 점수가 맞라인 상대보다 높음 · CS 차 = 라인전 구간 상대 대비 · 라인전 체감 티어 = 이 라인에서 맞라인 1:1 라인전 결과로 오르내린 결과 · 경기 체감 티어 = 이 라인으로 섰을 때의 팀 승패로 오르내린 결과 (3판 이상)
+        라인전 승리 = 15분 딥롤 라인 점수가 맞라인보다 높음 · 라인전 체감 = 이 라인 1:1 라인전 결과 · 경기 체감 = 이 라인으로 섰을 때 팀 승패 (각 3판 이상)
       </p>
       <Table head={['#', '선수', '라인전 체감 티어', '경기 체감 티어', '판', '승률', '라인전 승률', '평균 CS 차', '15분 라인점수', 'KDA', 'AI 점수']}>
         {list.map((x, i) => (
@@ -532,9 +548,10 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
       return m;
     })
     .sort((a, b) => b.games - a.games);
+  const [shown, more] = useLimit(rows, 30, `${focus}|${pos}|${minGames}`);
 
   return (
-    <Card title="맞라인 상대 전적" Icon={Swords}
+    <Card title="맞라인 1:1 전적" Icon={Swords}
       right={
         <div className="flex items-center gap-2">
           <PlayerSelect players={players} value={focus} onChange={setFocus} />
@@ -546,7 +563,7 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
       }>
       <p className="mb-2 text-[11px] text-muted-foreground">같은 라인에서 서로 맞붙은 경기만 · 왼쪽 선수 기준 · 라인전 = 15분 라인 점수 비교 · 킬−데스 차 = 라인전 구간 (킬−데스) 차이</p>
       <Table head={['라인', '선수', '상대', '판', '경기 승률', '라인전 승률', 'CS 차', '킬−데스 차']}>
-        {rows.map((m) => (
+        {shown.map((m) => (
           <tr key={`${m.pos}|${m.a}|${m.b}`}>
             <td className={td}>{POS_KR[m.pos] ?? m.pos}</td>
             <td className={`${td} font-medium`}>{m.aName}</td>
@@ -559,6 +576,7 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
           </tr>
         ))}
       </Table>
+      {more}
       {rows.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">조건에 맞는 매치업이 없습니다 (최소 판수를 낮춰 보세요)</p>}
     </Card>
   );
@@ -587,9 +605,10 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
     order === 'games' ? b.games - a.games
       : order === 'best' ? b.w / b.games - a.w / a.games || b.games - a.games
         : a.w / a.games - b.w / b.games || b.games - a.games);
+  const [shown, more] = useLimit(rows, 30, `${kind}|${focus}|${order}|${minGames}`);
 
   return (
-    <Card title={kind === 'synergy' ? '팀원 궁합 (같은 팀일 때)' : '상대 전적 (서로 다른 팀일 때)'} Icon={kind === 'synergy' ? Handshake : Users}
+    <Card title={kind === 'synergy' ? '팀원 궁합 — 같은 팀일 때 승률' : '상대 전적 — 다른 팀일 때 승률'} Icon={kind === 'synergy' ? Handshake : Users}
       right={
         <div className="flex items-center gap-2">
           <PlayerSelect players={players} value={focus} onChange={setFocus} />
@@ -600,8 +619,11 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
           </select>
         </div>
       }>
+      <p className="mb-2 text-[11px] text-muted-foreground">
+        {kind === 'synergy' ? '두 사람이 같은 팀이었던 판의 승률' : '두 사람이 다른 팀이었던 판에서 왼쪽 선수의 승률 (라인 무관)'} · 선수를 고르면 그 선수 기준으로 보여 줍니다
+      </p>
       <Table head={kind === 'synergy' ? ['선수', '팀원', '함께 한 판', '승률'] : ['선수', '상대', '맞붙은 판', '왼쪽 선수 승률']}>
-        {rows.map((x) => (
+        {shown.map((x) => (
           <tr key={`${x.a}|${x.b}`}>
             <td className={`${td} font-medium`}>{x.aName}</td>
             <td className={td}>{x.bName}</td>
@@ -610,6 +632,7 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
           </tr>
         ))}
       </Table>
+      {more}
       {rows.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">조건에 맞는 기록이 없습니다</p>}
     </Card>
   );
@@ -649,9 +672,9 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          ['추천 내부티어 (팀 승패)', p.suggestedTier ?? '판수 부족', `시작 ${p.baseTier}${p.tierDeltaExact != null ? ` → ${p.tierDeltaExact > 0 ? '▲' + p.tierDeltaExact : p.tierDeltaExact < 0 ? '▼' + -p.tierDeltaExact : '유지'}단계` : ''} · 우리 팀 평균 ${p.teamAvgTier ?? '-'} · 상대 평균 ${p.oppAvgTier ?? '-'} · 맞라인 평균 ${p.laneOppAvgTier ?? '-'}`],
-          ['퍼포먼스 체감 (AI 점수)', p.perfTier ?? '판수 부족', '같은 판 9명과 AI 점수 1:1 비교'],
-          ['라인전 체감 (전 라인)', p.laneTierAll ?? '판수 부족', `솔랭 ${p.soloTier ?? '-'} · 현재 티어 ${p.currentTier ?? '-'} · 내부티어 ${p.internalTier ?? '-'}`],
+          ['추천 내부티어 (팀 승패)', p.suggestedTier ?? '판수 부족', `출발 ${p.baseTier}${p.tierDeltaExact != null ? ` → ${p.tierDeltaExact > 0 ? '▲' + p.tierDeltaExact : p.tierDeltaExact < 0 ? '▼' + -p.tierDeltaExact : '유지'}단계` : ''}\n현재 내부티어 ${p.internalTier ?? '-'}`],
+          ['퍼포먼스 체감 (AI 점수)', p.perfTier ?? '판수 부족', '같은 판 9명과\nAI 점수 1:1 비교'],
+          ['라인전 체감 (전 라인)', p.laneTierAll ?? '판수 부족', `맞라인 상대 평균\n${p.laneOppAvgTier ?? '-'}`],
           ['승률', `${p.winRate}%`, `${p.games}전 ${p.wins}승`],
           ['KDA', `${p.kda}`, `${p.kills}/${p.deaths}/${p.assists}`],
           ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace} · 킬관여 ${p.avgKp}%`],
@@ -659,14 +682,19 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
           <div key={label} className="rounded-md border border-border bg-card p-3">
             <div className="text-[11px] text-muted-foreground">{label}</div>
             <div className="text-xl font-semibold tabular-nums">{value}</div>
-            <div className="text-[11px] text-muted-foreground">{sub}</div>
+            <div className="whitespace-pre-line text-[11px] text-muted-foreground">{sub}</div>
           </div>
         ))}
       </div>
+      {p.teamAvgTier && (
+        <p className="text-[11px] text-muted-foreground">
+          근거 — 이 선수가 뛴 {p.games}판의 우리 팀 평균 {p.teamAvgTier} · 상대 팀 평균 {p.oppAvgTier} · 맞라인 상대 평균 {p.laneOppAvgTier ?? '-'} (판마다 그 당시 티어로 계산)
+        </p>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="라인별 성적" Icon={Crosshair}>
-          <Table head={['라인', '판', '승률', '라인전', 'CS 차', '라인전 체감', '경기 체감']}>
+          <Table head={['라인', '판', '승률', '라인전', '라인전 체감', '경기 체감']}>
             {POS.filter((pos) => p.positions[pos]).map((pos) => {
               const s = p.positions[pos];
               return (
@@ -675,7 +703,6 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
                   <td className={td}>{s.games}</td>
                   <td className={td}><Rate w={s.wins} n={s.games} min={minGames} /></td>
                   <td className={td}><Rate w={s.laneWins} n={s.laneGames} min={minGames} /></td>
-                  <td className={`${td} tabular-nums`}>{signed(s.avgCsDiff)}</td>
                   <td className={td}><TierBadge tier={s.laneTier} /></td>
                   <td className={td}><TierBadge tier={s.gameTier} /></td>
                 </tr>
@@ -684,7 +711,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
           </Table>
         </Card>
 
-        <Card title="챔피언" Icon={Trophy}>
+        <Card title="많이 한 챔피언" Icon={Trophy}>
           <Table head={['챔피언', '판', '승률', 'KDA']}>
             {p.champions.slice(0, 10).map((c) => (
               <tr key={c.championId}>
@@ -702,22 +729,26 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
           </Table>
         </Card>
 
-        <Card title="궁합 좋은 팀원 / 안 맞는 팀원" Icon={Handshake}>
+        <Card title="팀원 궁합" Icon={Handshake}>
           <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="text-[11px] text-muted-foreground">잘 맞는 팀원</div>
+            <div className="text-[11px] text-muted-foreground">안 맞는 팀원</div>
             <div>{byRate(mates, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
             <div>{byRate(mates, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
         </Card>
 
-        <Card title="강한 상대 / 천적" Icon={Users}>
+        <Card title="상대 전적 (다른 팀일 때)" Icon={Users}>
           <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="text-[11px] text-muted-foreground">내가 잘 이기는 상대</div>
+            <div className="text-[11px] text-muted-foreground">천적 (내가 자주 지는 상대)</div>
             <div>{byRate(foes, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
             <div>{byRate(foes, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
         </Card>
       </div>
 
-      <Card title="맞라인 상대별" Icon={Swords}>
+      <Card title="맞라인 1:1 상대별" Icon={Swords}>
         <Table head={['라인', '상대', '판', '경기 승률', '라인전 승률', 'CS 차']}>
           {lanes.map((l) => (
             <tr key={`${l.pos}|${l.name}`}>
@@ -742,9 +773,10 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 function Recent({ summary, champ, nameOf }: {
   summary: Summary; champ: (id: number) => { name: string; icon: string } | undefined; nameOf: Map<string, string>;
 }) {
+  const [shown, more] = useLimit(summary.recent, 10, 'recent');
   return (
     <div className="space-y-3">
-      {summary.recent.map((g) => (
+      {shown.map((g) => (
         <div key={g.id} className="rounded-md border border-border bg-card p-3">
           <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
             <span>{new Date(g.playedAt).toLocaleString('ko-KR')} · {g.name ?? '내전'} · {Math.floor(g.durationSec / 60)}분</span>
@@ -775,6 +807,7 @@ function Recent({ summary, champ, nameOf }: {
           </div>
         </div>
       ))}
+      {more}
     </div>
   );
 }
@@ -802,7 +835,7 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
   };
 
   return (
-    <Card title="딥롤 계정 ↔ 회원 연결" Icon={Link2}
+    <Card title="딥롤 계정 ↔ 회원 연결 (부계정 묶기)" Icon={Link2}
       right={
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -814,11 +847,11 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
       <p className="mb-2 text-[11px] text-muted-foreground">
         회원의 「롤 아이디(소환사명#태그)」가 딥롤 계정과 같으면 수집할 때 자동으로 연결됩니다. 부계정은 여기서 같은 회원으로 묶어 주면 통계가 합쳐집니다.
       </p>
-      <Table head={['딥롤 계정', '딥롤 티어', '딥롤 집계', '수집된 판', '과거 수집', '회원']}>
+      <Table head={['딥롤 계정', '솔랭 티어', '딥롤 내전 기록', '수집된 판', '과거 수집', '회원']}>
         {list.map((a) => (
           <tr key={a.puuid}>
             <td className={`${td} font-medium`}>{a.riotName}<span className="text-muted-foreground">#{a.riotTag}</span>{!a.inGroup && <span className="ml-1 text-[10px] text-muted-foreground">(그룹 밖)</span>}</td>
-            <td className={td}>{a.soloTier ?? '-'}</td>
+            <td className={td}><TierBadge tier={deeplolTierLabel(a.soloTier, a.soloLp)} /></td>
             <td className={td}>{a.groupGames != null ? `${a.groupGames}전 ${a.groupWins}승` : '-'}</td>
             <td className={td}>{a._count.players}</td>
             <td className={td}>{a.inGroup ? (a.scanDone ? '완료' : <span className="text-amber-400">진행 중</span>) : '-'}</td>
