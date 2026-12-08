@@ -164,7 +164,6 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   const [query, setQuery] = useState('');
   const [lineups, setLineups] = useState<Lineup[]>([]);
   const [recruitText, setRecruitText] = useState('');
-  const [parsePanelOpen, setParsePanelOpen] = useState(false);
   const [unmatchedNames, setUnmatchedNames] = useState<string[]>([]);
   const [draggingMember, setDraggingMember] = useState<Scored | null>(null);
 
@@ -277,31 +276,31 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         </div>
       </div>
 
-      {/* 구인공고 파싱 패널 */}
-      <div className="mb-4 rounded-md border border-border bg-card">
-        <button
-          type="button"
-          onClick={() => setParsePanelOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium hover:bg-muted/20"
-        >
-          <span className="flex items-center gap-2">
-            <ClipboardPaste className="h-4 w-4 text-sky-400" /> 구인공고 붙여넣기
-            <span className="text-xs text-muted-foreground">@이름 패턴 자동 매칭</span>
-          </span>
-          <span className="text-xs text-muted-foreground">{parsePanelOpen ? '접기' : '펼치기'}</span>
-        </button>
-        {parsePanelOpen && (
-          <div className="border-t border-border p-4">
+      <DndContext
+        sensors={sensors}
+        collisionDetection={pointerWithin}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setDraggingMember(null)}
+      >
+        {/* 상단: 공고 + 참가자 좌우 분할 */}
+        <div className="mb-4 grid gap-4 lg:grid-cols-2">
+          {/* 구인공고 */}
+          <section className="rounded-md border border-border bg-card p-4">
+            <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
+              <ClipboardPaste className="h-4 w-4 text-sky-400" /> 구인공고 붙여넣기
+              <span className="text-xs text-muted-foreground font-normal">@이름 자동 매칭</span>
+            </h2>
             <textarea
               value={recruitText}
               onChange={(e) => setRecruitText(e.target.value)}
-              rows={8}
-              placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n...`}
+              rows={9}
+              placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...\n...`}
               className="form-input font-mono text-xs"
               style={{ lineHeight: 1.5 }}
             />
             <div className="mt-2 flex items-center gap-2">
-              <button type="button" onClick={handleParseRecruit} className="btn-primary">
+              <button type="button" onClick={handleParseRecruit} className="btn-primary flex-1">
                 <ClipboardPaste className="h-3.5 w-3.5" /> 파싱 → 자동 선택
               </button>
               <button
@@ -311,8 +310,9 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                   setUnmatchedNames([]);
                 }}
                 className="btn-ghost"
+                title="입력 비우기"
               >
-                <RotateCcw className="h-3.5 w-3.5" /> 입력 비우기
+                <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
             {unmatchedNames.length > 0 && (
@@ -328,20 +328,10 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                 </div>
               </div>
             )}
-          </div>
-        )}
-      </div>
+          </section>
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={pointerWithin}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        onDragCancel={() => setDraggingMember(null)}
-      >
-        <div className="grid gap-4 lg:grid-cols-[320px,minmax(0,1fr)]">
           {/* 참가자 선택 */}
-          <section className="rounded-md border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
+          <section className="rounded-md border border-border bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                 <Users className="h-4 w-4 text-sky-400" /> 참가자
@@ -427,38 +417,38 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
               </button>
             </div>
           </section>
-
-          {/* 결과 (여러 안 세로 스택) */}
-          <section>
-            {lineups.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-border bg-card py-16 text-center text-sm text-muted-foreground">
-                <Swords className="h-8 w-8 opacity-40" />
-                <p>왼쪽에서 참가자를 선택하고 &quot;팀 짜기&quot; 버튼을 눌러주세요</p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {lineups.map((lineup, idx) => (
-                  <LineupPanel
-                    key={idx}
-                    variantIdx={idx}
-                    lineup={lineup}
-                    onReshuffle={() => handleReshuffleVariant(idx)}
-                    onRemove={lineups.length > 1 ? () => handleRemoveVariant(idx) : undefined}
-                    canReshuffle={canRun}
-                  />
-                ))}
-                <button
-                  type="button"
-                  onClick={handleAddVariant}
-                  disabled={!canRun}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-card/50 px-3 py-3 text-xs text-muted-foreground hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Plus className="h-3.5 w-3.5" /> {lineups.length + 1}안 추가
-                </button>
-              </div>
-            )}
-          </section>
         </div>
+
+        {/* 하단: 결과 (전체 폭) */}
+        <section>
+          {lineups.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-border bg-card py-16 text-center text-sm text-muted-foreground">
+              <Swords className="h-8 w-8 opacity-40" />
+              <p>위에서 참가자를 선택하고 &quot;팀 짜기&quot; 버튼을 눌러주세요</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {lineups.map((lineup, idx) => (
+                <LineupPanel
+                  key={idx}
+                  variantIdx={idx}
+                  lineup={lineup}
+                  onReshuffle={() => handleReshuffleVariant(idx)}
+                  onRemove={lineups.length > 1 ? () => handleRemoveVariant(idx) : undefined}
+                  canReshuffle={canRun}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={handleAddVariant}
+                disabled={!canRun}
+                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-card/50 px-3 py-3 text-xs text-muted-foreground hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" /> {lineups.length + 1}안 추가
+              </button>
+            </div>
+          )}
+        </section>
 
         <DragOverlay dropAnimation={null}>
           {draggingMember ? <DragCard member={draggingMember} /> : null}

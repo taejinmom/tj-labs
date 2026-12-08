@@ -28,6 +28,16 @@ model Admin {
   @@map("admins")
 }
 
+// 전역 앱 설정 (key-value). 메뉴 가시성 토글 등
+model AppSetting {
+  key       String   @id
+  value     String   // JSON stringified
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  @@map("app_settings")
+}
+
 // Google 로그인 시도 중 미등록 사용자의 접근 요청
 model AccessRequest {
   id           Int       @id @default(autoincrement())

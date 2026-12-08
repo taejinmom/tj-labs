@@ -31,10 +31,15 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
 
   onApplicationBootstrap() {
     // 매일 한 번, 한국시간 SCRIM_SYNC_DAILY_AT(기본 05:00)에 실행. off 면 자동 수집 안 함(화면 버튼만)
+    const hasCode = !!this.config.get('DEEPLOL_CLASH_CODE');
     const at = (this.config.get<string>('SCRIM_SYNC_DAILY_AT') ?? '05:00').trim();
     const m = at.match(/^(\d{1,2}):(\d{2})$/);
-    if (!this.config.get('DEEPLOL_CLASH_CODE') || !m) {
-      this.logger.log('내전 자동 수집 꺼짐 (DEEPLOL_CLASH_CODE 없음 또는 SCRIM_SYNC_DAILY_AT=off)');
+    if (!hasCode) {
+      this.logger.log('내전 자동 수집 꺼짐 — DEEPLOL_CLASH_CODE 가 .env에 없습니다 (수동 수집도 불가)');
+      return;
+    }
+    if (!m) {
+      this.logger.log(`내전 자동 수집 꺼짐 — SCRIM_SYNC_DAILY_AT=${at} (수동 수집은 화면 버튼으로 가능)`);
       return;
     }
     this.scheduleDaily(Number(m[1]), Number(m[2]));

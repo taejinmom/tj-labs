@@ -7,6 +7,8 @@ import { AuthModule } from './auth/auth.module';
 import { AdminsModule } from './admins/admins.module';
 import { AccessRequestsModule } from './access-requests/access-requests.module';
 import { LolbugiModule } from './lolbugi/lolbugi.module';
+import { LogsModule } from './logs/logs.module';
+import { SettingsModule } from './settings/settings.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 
 @Module({
@@ -18,6 +20,8 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
         join(process.cwd(), '..', '..', '.env'),
       ],
     }),
+    LogsModule,
+    SettingsModule,
     PrismaModule,
     AuthModule,
     AdminsModule,

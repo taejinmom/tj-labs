@@ -36,6 +36,12 @@ export class TransactionsController {
     return this.svc.getBalance();
   }
 
+  @Get('timeline')
+  timeline(@Query('type') type?: string) {
+    const t = type === 'INCOME' || type === 'EXPENSE' ? type : undefined;
+    return this.svc.getTimeline({ type: t });
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.svc.findOne(id);

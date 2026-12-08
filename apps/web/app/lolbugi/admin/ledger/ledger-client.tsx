@@ -9,15 +9,16 @@ import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
 
 type Tx = {
-  id: number;
+  id: string;             // "tx:1" | "fee:2" | "evt:3"
+  source: 'transaction' | 'fee' | 'event';
   type: string;
   category: string;
   amount: number;
   description: string | null;
   occurredAt: string;
-  memberId: number | null;
   member: { id: number; name: string } | null;
   relatedTeam: string | null;
+  txId: number | null;
 };
 
 type Balance = {
@@ -32,7 +33,7 @@ type Balance = {
     expenses: number;
     expensesCount: number;
   };
-  recent: Tx[];
+  recent: unknown[];
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -40,6 +41,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   EVENT_COST: '이벤트 운영비',
   MISC: '기타',
   OTHER_INCOME: '기타 수입',
+  FEE_INCOME: '회비 수금',
+  EVENT_INCOME: '이벤트 수금',
 };
 
 const EXPENSE_CATEGORIES = ['REFUND', 'EVENT_COST', 'MISC'];
@@ -58,7 +61,8 @@ export default function LedgerClient({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
+  type LedgerFilter = 'ALL' | 'FEE_INCOME' | 'EVENT_INCOME' | 'MISC_INCOME' | 'EXPENSE';
+  const [filter, setFilter] = useState<LedgerFilter>('ALL');
 
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
@@ -125,10 +129,15 @@ export default function LedgerClient({
     }
   };
 
-  const filteredTxs = useMemo(
-    () => (filter === 'ALL' ? txs : txs.filter((t) => t.type === filter)),
-    [filter, txs],
-  );
+  const filteredTxs = useMemo(() => {
+    if (filter === 'ALL') return txs;
+    if (filter === 'FEE_INCOME') return txs.filter((t) => t.category === 'FEE_INCOME');
+    if (filter === 'EVENT_INCOME') return txs.filter((t) => t.category === 'EVENT_INCOME');
+    if (filter === 'MISC_INCOME') {
+      return txs.filter((t) => t.type === 'INCOME' && (t.category === 'OTHER_INCOME' || t.category === 'MISC'));
+    }
+    return txs.filter((t) => t.type === 'EXPENSE');
+  }, [filter, txs]);
 
   const tableRows: Row[] = useMemo(
     () => filteredTxs.map((t) => ({ ...t, _date: t.occurredAt.slice(0, 10) })),
@@ -163,24 +172,51 @@ export default function LedgerClient({
         </div>
       </div>
 
-      {/* 세부 집계 */}
+      {/* 세부 집계 — 클릭하면 해당 항목만 필터 */}
       <div
         className="mt-4 grid gap-3"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}
       >
-        <SummaryCard label="회비 (수금)" value={`₩${breakdown.feesTotal.toLocaleString()}`} sub={`${breakdown.feesCount}건`} color="text-emerald-400" />
-        <SummaryCard label="이벤트 (수금)" value={`₩${breakdown.eventsTotal.toLocaleString()}`} sub={`${breakdown.eventsCount}건`} color="text-emerald-400" />
-        <SummaryCard label="기타 수입" value={`₩${breakdown.miscIncome.toLocaleString()}`} sub={`${breakdown.miscIncomeCount}건`} color="text-sky-400" />
-        <SummaryCard label="지출" value={`-₩${breakdown.expenses.toLocaleString()}`} sub={`${breakdown.expensesCount}건`} color="text-rose-400" />
+        <SummaryFilterCard
+          label="회비 (수금)"
+          value={`₩${breakdown.feesTotal.toLocaleString()}`}
+          sub={`${breakdown.feesCount}건`}
+          color="text-emerald-400"
+          borderActive="border-emerald-400"
+          active={filter === 'FEE_INCOME'}
+          onClick={() => setFilter((f) => (f === 'FEE_INCOME' ? 'ALL' : 'FEE_INCOME'))}
+        />
+        <SummaryFilterCard
+          label="이벤트 (수금)"
+          value={`₩${breakdown.eventsTotal.toLocaleString()}`}
+          sub={`${breakdown.eventsCount}건`}
+          color="text-emerald-400"
+          borderActive="border-emerald-400"
+          active={filter === 'EVENT_INCOME'}
+          onClick={() => setFilter((f) => (f === 'EVENT_INCOME' ? 'ALL' : 'EVENT_INCOME'))}
+        />
+        <SummaryFilterCard
+          label="기타 수입"
+          value={`₩${breakdown.miscIncome.toLocaleString()}`}
+          sub={`${breakdown.miscIncomeCount}건`}
+          color="text-sky-400"
+          borderActive="border-sky-400"
+          active={filter === 'MISC_INCOME'}
+          onClick={() => setFilter((f) => (f === 'MISC_INCOME' ? 'ALL' : 'MISC_INCOME'))}
+        />
+        <SummaryFilterCard
+          label="지출"
+          value={`-₩${breakdown.expenses.toLocaleString()}`}
+          sub={`${breakdown.expensesCount}건`}
+          color="text-rose-400"
+          borderActive="border-rose-400"
+          active={filter === 'EXPENSE'}
+          onClick={() => setFilter((f) => (f === 'EXPENSE' ? 'ALL' : 'EXPENSE'))}
+        />
       </div>
 
-      {/* 추가 폼 / 필터 */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1.5">
-          <FilterBtn label="전체" active={filter === 'ALL'} onClick={() => setFilter('ALL')} />
-          <FilterBtn label="수입" active={filter === 'INCOME'} onClick={() => setFilter('INCOME')} />
-          <FilterBtn label="지출" active={filter === 'EXPENSE'} onClick={() => setFilter('EXPENSE')} />
-        </div>
+      {/* 추가 버튼 */}
+      <div className="mt-6 flex items-center justify-end">
         <button type="button" onClick={() => setOpen((v) => !v)} className={open ? 'btn-ghost' : 'btn-primary'}>
           {open ? (<><X className="h-3.5 w-3.5" /> 취소</>) : (<><Plus className="h-3.5 w-3.5" /> 수입/지출 추가</>)}
         </button>
@@ -256,14 +292,20 @@ export default function LedgerClient({
                     <td className="px-3 py-2 text-xs">{t.member?.name ?? t.relatedTeam ?? '-'}</td>
                     <td className="px-3 py-2 text-xs">{t.description ?? '-'}</td>
                     <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(t.id)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
-                        title="삭제"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {t.source === 'transaction' && t.txId !== null ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(t.txId as number)}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
+                          title="삭제"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground" title={t.source === 'fee' ? '회비 페이지에서 관리' : '이벤트 상세 페이지에서 관리'}>
+                          {t.source === 'fee' ? '회비' : '이벤트'}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -284,13 +326,26 @@ export default function LedgerClient({
   );
 }
 
-function SummaryCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color: string }) {
+function SummaryFilterCard({
+  label, value, sub, color, borderActive, active, onClick,
+}: {
+  label: string; value: string; sub?: string; color: string;
+  borderActive: string; active: boolean; onClick: () => void;
+}) {
   return (
-    <div className="rounded-md border border-border bg-card p-3">
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        active
+          ? `rounded-md border-2 ${borderActive} bg-card p-3 text-left shadow-sm transition-all`
+          : 'rounded-md border border-border bg-card p-3 text-left transition-all hover:border-foreground/40'
+      }
+    >
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-muted-foreground">{sub}</div>}
-    </div>
+    </button>
   );
 }
 
@@ -306,22 +361,6 @@ function TypeBadge({ type }: { type: string }) {
     <span className="inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
       지출
     </span>
-  );
-}
-
-function FilterBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={
-        active
-          ? 'rounded-md border border-[var(--legacy-accent)] bg-[var(--legacy-accent)] px-2.5 py-1.5 text-xs font-semibold text-black'
-          : 'rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground'
-      }
-    >
-      {label}
-    </button>
   );
 }
 

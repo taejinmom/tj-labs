@@ -2,9 +2,16 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
+import { BufferLogger } from './logs/buffer-logger';
+import { LogBufferService } from './logs/log-buffer.service';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const logger = new BufferLogger();
+  const app = await NestFactory.create(AppModule, { logger });
+
+  // Nest가 LogBufferService 인스턴스를 만든 후 Logger와 바인딩
+  const buffer = app.get(LogBufferService);
+  logger.bind(buffer);
 
   app.setGlobalPrefix('api');
   app.use(cookieParser());

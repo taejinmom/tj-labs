@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Home, Shield, Inbox, LogOut } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -97,6 +97,22 @@ export default function AdminNav() {
                   </span>
                 )}
               </Link>
+              <Link
+                href="/lolbugi/admin/logs"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                title="실시간 로그"
+              >
+                <ScrollText className="h-3.5 w-3.5" />
+                <span>로그</span>
+              </Link>
+              <Link
+                href="/lolbugi/admin/settings"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                title="설정"
+              >
+                <SettingsIcon className="h-3.5 w-3.5" />
+                <span>설정</span>
+              </Link>
               <div className="h-5 w-px bg-border" />
             </>
           )}
@@ -142,6 +158,8 @@ function Crumb({ pathname }: { pathname: string }) {
     stats: '내전 통계',
     admins: '관리자',
     'access-requests': '접근 요청',
+    logs: '실시간 로그',
+    settings: '설정',
   } as Record<string, string>)[section] ?? section;
 
   const sub = parts[1];

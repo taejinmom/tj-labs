@@ -183,6 +183,10 @@ export default function FeesClient({ data }: { data: Data }) {
       };
     });
     if (statusFilter === 'ALL') return all;
+    // 미납 필터는 UNPAID + NONE(기록 없음) 포함 — summary의 unpaidCount와 일치시킴
+    if (statusFilter === 'UNPAID') {
+      return all.filter((r) => r._status === 'UNPAID' || r._status === 'NONE');
+    }
     return all.filter((r) => r._status === statusFilter);
   }, [rows, statusFilter]);
 
@@ -296,6 +300,7 @@ export default function FeesClient({ data }: { data: Data }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
             <tr>
+              <th className="px-3 py-2 text-left">#</th>
               <SortableHeader<TableRow> sortKey="name" currentSort={sort} onSort={toggleSort}>회원</SortableHeader>
               <SortableHeader<TableRow> sortKey="_statusRank" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
               <SortableHeader<TableRow> sortKey="_amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
@@ -303,7 +308,7 @@ export default function FeesClient({ data }: { data: Data }) {
             </tr>
           </thead>
           <tbody>
-            {pagedRows.map((row) => {
+            {pagedRows.map((row, i) => {
               const cell = row.cell;
               const status = cell?.status ?? 'NONE';
               const isPending = pending.has(row.memberId);
@@ -313,6 +318,9 @@ export default function FeesClient({ data }: { data: Data }) {
                   className="border-t border-border hover:bg-muted/20"
                   style={{ opacity: isPending ? 0.5 : 1 }}
                 >
+                  <td className="px-3 py-2 text-muted-foreground tabular-nums">
+                    {(page - 1) * pageSize + i + 1}
+                  </td>
                   <td className="px-3 py-2 font-medium">
                     {row.name}
                     {row.memberStatus === 'LEFT' && (

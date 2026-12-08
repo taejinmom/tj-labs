@@ -4,15 +4,16 @@ import LedgerClient from './ledger-client';
 type Member = { id: number; name: string } | null;
 
 type Tx = {
-  id: number;
+  id: string;             // "tx:1" | "fee:2" | "evt:3"
+  source: 'transaction' | 'fee' | 'event';
   type: string;
   category: string;
   amount: number;
   description: string | null;
   occurredAt: string;
-  memberId: number | null;
   member: Member;
   relatedTeam: string | null;
+  txId: number | null;    // Transaction만 삭제 가능
 };
 
 type Balance = {
@@ -37,7 +38,7 @@ async function getBalance(): Promise<Balance> {
 }
 
 async function getTransactions(): Promise<Tx[]> {
-  const res = await serverFetch('/api/lolbugi/transactions');
+  const res = await serverFetch('/api/lolbugi/transactions/timeline');
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json();
 }
