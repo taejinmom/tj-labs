@@ -110,8 +110,12 @@ function NewMemberForm() {
     for (const [k, v] of Object.entries(form)) {
       if (v === '' || v === null || v === undefined) continue;
       if (k === 'birthYear') {
-        const n = parseInt(v as string, 10);
-        if (!isNaN(n)) payload[k] = n;
+        // "95" 또는 "95.11.20" 전부 허용 — 앞 2자리를 year로
+        const first = String(v).trim().match(/^\d{1,2}/)?.[0];
+        if (first) {
+          const n = parseInt(first, 10);
+          if (!isNaN(n)) payload[k] = n;
+        }
       } else if (k === 'peakTier' || k === 'currentTier' || k === 'internalTier') {
         const normalized = normalizeTier(v as string);
         if (normalized) payload[k] = normalized;
@@ -194,7 +198,7 @@ function NewMemberForm() {
 
         <div className="mt-3 grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
           <Field label="이름 *" value={form.name} onChange={(v) => handleChange('name', v)} required />
-          <Field label="년생 (예: 95)" value={form.birthYear} onChange={(v) => handleChange('birthYear', v)} type="number" />
+          <Field label="생년 (예: 95 또는 95.11.20)" value={form.birthYear} onChange={(v) => handleChange('birthYear', v)} />
           <Field label="소환사명#tag" value={form.lolId} onChange={(v) => handleChange('lolId', v)} />
           <Field label="거주지" value={form.address} onChange={(v) => handleChange('address', v)} />
           <SelectField label="주라인" value={form.mainLane} onChange={(v) => handleChange('mainLane', v)} options={LANES} allowCustom />

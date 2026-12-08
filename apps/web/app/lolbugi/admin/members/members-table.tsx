@@ -40,7 +40,7 @@ export default function MembersTable({ members }: { members: Member[] }) {
 
   const {
     data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(rows, { initialSort: { key: 'id', dir: 'asc' }, urlKey: 'm' });
+  } = useTable<Row>(rows, { initialSort: { key: 'name', dir: 'asc' }, urlKey: 'm' });
 
   const handleDelete = async (m: Row) => {
     if (!confirm(`'${m.name}' 회원을 삭제할까요?\n\n관련 회비/이벤트 기록도 모두 삭제됩니다.`)) return;
@@ -68,9 +68,7 @@ export default function MembersTable({ members }: { members: Member[] }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
             <tr>
-              <SortableHeader<Row> sortKey="id" currentSort={sort} onSort={toggleSort}>
-                <span className="px-3">#</span>
-              </SortableHeader>
+              <th className="px-3 py-2 text-left">#</th>
               <SortableHeader<Row> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
               <SortableHeader<Row> sortKey="birthYear" currentSort={sort} onSort={toggleSort}>년생</SortableHeader>
               <SortableHeader<Row> sortKey="lolId" currentSort={sort} onSort={toggleSort}>소환사명</SortableHeader>
@@ -81,9 +79,11 @@ export default function MembersTable({ members }: { members: Member[] }) {
             </tr>
           </thead>
           <tbody>
-            {data.map((m) => (
+            {data.map((m, i) => (
               <tr key={m.id} className="border-t border-border hover:bg-muted/20">
-                <td className="px-3 py-2 text-muted-foreground">{m.id}</td>
+                <td className="px-3 py-2 text-muted-foreground tabular-nums">
+                  {(page - 1) * pageSize + i + 1}
+                </td>
                 <td className="px-3 py-2 font-medium">{m.name}</td>
                 <td className="px-3 py-2">{m.birthYear ?? '-'}</td>
                 <td className="px-3 py-2 text-xs text-muted-foreground">{m.lolId ?? '-'}</td>

@@ -80,8 +80,11 @@ export default function EditForm({ member, returnUrl }: { member: Member; return
     for (const [k, v] of Object.entries(form)) {
       if (k === 'birthYear') {
         if (v === '') { payload[k] = null; continue; }
-        const n = parseInt(v as string, 10);
-        if (!isNaN(n)) payload[k] = n;
+        const first = String(v).trim().match(/^\d{1,2}/)?.[0];
+        if (first) {
+          const n = parseInt(first, 10);
+          if (!isNaN(n)) payload[k] = n;
+        }
       } else if (typeof v === 'boolean') {
         payload[k] = v;
       } else if (k === 'peakTier' || k === 'currentTier' || k === 'internalTier') {
@@ -134,7 +137,7 @@ export default function EditForm({ member, returnUrl }: { member: Member; return
 
       <div className="mt-3 grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
         <Field label="이름 *" value={form.name} onChange={(v) => handleChange('name', v)} required />
-        <Field label="년생 (예: 95)" value={form.birthYear} onChange={(v) => handleChange('birthYear', v)} type="number" />
+        <Field label="생년 (예: 95 또는 95.11.20)" value={form.birthYear} onChange={(v) => handleChange('birthYear', v)} />
         <Field label="소환사명#tag" value={form.lolId} onChange={(v) => handleChange('lolId', v)} />
         <Field label="거주지" value={form.address} onChange={(v) => handleChange('address', v)} />
         <SelectField label="주라인" value={form.mainLane} onChange={(v) => handleChange('mainLane', v)} options={LANES} allowCustom />

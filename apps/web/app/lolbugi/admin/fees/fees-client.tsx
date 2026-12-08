@@ -64,9 +64,12 @@ const STATUS_RANK: Record<string, number> = {
 
 type TableRow = Row & { _status: string; _statusRank: number; _amount: number };
 
+type StatusFilter = 'ALL' | 'PAID' | 'UNPAID' | 'LEFT' | 'NONE';
+
 export default function FeesClient({ data }: { data: Data }) {
   const router = useRouter();
   const [pending, setPending] = useState<Set<number>>(new Set());
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const { period, rows, summary } = data;
 
   const markPending = (memberId: number, on: boolean) => {
@@ -169,19 +172,19 @@ export default function FeesClient({ data }: { data: Data }) {
     }
   };
 
-  const tableRows: TableRow[] = useMemo(
-    () =>
-      rows.map((r) => {
-        const status = r.cell?.status ?? 'NONE';
-        return {
-          ...r,
-          _status: status,
-          _statusRank: STATUS_RANK[status] ?? 4,
-          _amount: r.cell?.amount ?? 0,
-        };
-      }),
-    [rows],
-  );
+  const tableRows: TableRow[] = useMemo(() => {
+    const all = rows.map((r) => {
+      const status = r.cell?.status ?? 'NONE';
+      return {
+        ...r,
+        _status: status,
+        _statusRank: STATUS_RANK[status] ?? 4,
+        _amount: r.cell?.amount ?? 0,
+      };
+    });
+    if (statusFilter === 'ALL') return all;
+    return all.filter((r) => r._status === statusFilter);
+  }, [rows, statusFilter]);
 
   const {
     data: pagedRows, page, setPage, pageSize, setPageSize,
@@ -229,16 +232,64 @@ export default function FeesClient({ data }: { data: Data }) {
         </Link>
       </div>
 
-      {/* 요약 카드 */}
+      {/* 요약 카드 — 클릭하면 상태 필터 */}
       <div
         className="mt-4 grid gap-3"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
       >
-        <SummaryCard label="납부 완료" value={`${summary.paidCount}명`} sub={`₩${summary.paidAmount.toLocaleString()}`} color="text-emerald-400" />
-        <SummaryCard label="미납" value={`${summary.unpaidCount}명`} color="text-rose-400" />
-        <SummaryCard label="나감" value={`${summary.leftCount}명`} color="text-muted-foreground" />
-        <SummaryCard label="총 회원" value={`${summary.totalMembers}명`} color="text-sky-400" />
+        <FilterCard
+          label="납부 완료"
+          value={`${summary.paidCount}명`}
+          sub={`₩${summary.paidAmount.toLocaleString()}`}
+          color="text-emerald-400"
+          borderActive="border-emerald-400"
+          active={statusFilter === 'PAID'}
+          onClick={() => setStatusFilter((s) => (s === 'PAID' ? 'ALL' : 'PAID'))}
+        />
+        <FilterCard
+          label="미납"
+          value={`${summary.unpaidCount}명`}
+          color="text-rose-400"
+          borderActive="border-rose-400"
+          active={statusFilter === 'UNPAID'}
+          onClick={() => setStatusFilter((s) => (s === 'UNPAID' ? 'ALL' : 'UNPAID'))}
+        />
+        <FilterCard
+          label="나감"
+          value={`${summary.leftCount}명`}
+          color="text-muted-foreground"
+          borderActive="border-muted-foreground"
+          active={statusFilter === 'LEFT'}
+          onClick={() => setStatusFilter((s) => (s === 'LEFT' ? 'ALL' : 'LEFT'))}
+        />
+        <FilterCard
+          label="총 회원"
+          value={`${summary.totalMembers}명`}
+          color="text-sky-400"
+          borderActive="border-sky-400"
+          active={statusFilter === 'ALL'}
+          onClick={() => setStatusFilter('ALL')}
+        />
       </div>
+
+      {statusFilter !== 'ALL' && (
+        <div className="mt-3 flex items-center gap-2 rounded-md border border-[var(--legacy-accent)]/40 bg-[var(--legacy-accent)]/10 px-3 py-2 text-xs text-[var(--legacy-accent)]">
+          <span>
+            {statusFilter === 'PAID' && '납부 완료'}
+            {statusFilter === 'UNPAID' && '미납'}
+            {statusFilter === 'LEFT' && '나감'}
+            {statusFilter === 'NONE' && '기록 없음'}
+            {' '}상태만 표시 중
+          </span>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className="ml-auto text-muted-foreground hover:text-foreground"
+          >
+            필터 해제
+          </button>
+        </div>
+      )}
 
       {/* 회원별 상태 테이블 */}
       <div className="mt-4 overflow-x-auto rounded-md border border-border">
@@ -317,13 +368,31 @@ export default function FeesClient({ data }: { data: Data }) {
   );
 }
 
-function SummaryCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color: string }) {
+function FilterCard({
+  label, value, sub, color, borderActive, active, onClick,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  color: string;
+  borderActive: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
-    <div className="rounded-md border border-border bg-card p-3">
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        active
+          ? `rounded-md border-2 ${borderActive} bg-card p-3 text-left shadow-sm transition-all`
+          : 'rounded-md border border-border bg-card p-3 text-left transition-all hover:border-foreground/40'
+      }
+    >
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-muted-foreground">{sub}</div>}
-    </div>
+    </button>
   );
 }
 
