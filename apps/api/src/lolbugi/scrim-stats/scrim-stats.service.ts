@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { tierName, tierScore } from './tier';
 
 /**
  * 내전 통계 계산. 경기 수가 많아야 수천 판이라 DB 에서 한 번에 읽어 메모리에서 집계한다.
@@ -9,8 +10,15 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 export const POSITIONS = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'] as const;
 type Pos = (typeof POSITIONS)[number];
 
-const BASE_RATING = 1500;
+// 내부 레이팅은 롤 티어와 같은 눈금: 한 단계(디비전) = 25점, 아이언4 = 1000.
+// 각자 현재 티어에서 시작해 내전 승패로 오르내리고, 화면에는 다시 롤 티어로 바꿔 보여준다.
+const RATING_ZERO = 1000;
+const PER_DIVISION = 25;
+const DEFAULT_TIER_SCORE = 15; // 티어 정보가 전혀 없으면 골드1 로 본다
 const MIN_GAMES_FOR_TIER = 5;
+const MIN_LANE_GAMES_FOR_TIER = 3;
+const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
+const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
 const DAY = 86400_000;
 
 type Row = {
@@ -52,14 +60,18 @@ export class ScrimStatsService {
       return a?.memberId ? `m:${a.memberId}` : `p:${puuid}`;
     };
     // 선수 이름표
-    const players = new Map<string, { key: string; name: string; memberId: number | null; accounts: string[]; inGroup: boolean }>();
+    const players = new Map<string, { key: string; name: string; memberId: number | null; accounts: string[]; inGroup: boolean; soloScore: number | null; memberScore: number | null }>();
     for (const a of accounts) {
       const key = keyOf(a.puuid);
       const member = a.memberId ? memberById.get(a.memberId) : undefined;
       const p = players.get(key) ?? {
         key, name: member?.name ?? a.riotName, memberId: a.memberId ?? null, accounts: [], inGroup: false,
+        // 출발점은 현재 티어. 내부티어는 이 계산의 '결과'를 적용해 두는 칸이라 출발점으로 쓰지 않는다 (이중 반영 방지)
+        soloScore: null, memberScore: tierScore(member?.currentTier),
       };
       p.accounts.push(`${a.riotName}#${a.riotTag}`);
+      const solo = tierScore(a.soloTier);
+      if (solo != null && (p.soloScore == null || solo > p.soloScore)) p.soloScore = solo;
       p.inGroup = p.inGroup || a.inGroup || !!a.memberId;
       players.set(key, p);
     }
@@ -95,13 +107,23 @@ export class ScrimStatsService {
     const synergy = new Map<string, { a: string; b: string; games: number; wins: number }>();
     const rivals = new Map<string, { a: string; b: string; games: number; aWins: number }>();
 
+    // 시작 티어: 회원 정보의 현재티어 → 딥롤 솔랭 티어 → 마지막 경기 당시 티어 → 골드1
+    const lastRowTier = new Map<string, number>();
+    for (const m of matches) for (const p of m.players) {
+      const sc = tierScore(p.tier);
+      if (sc != null) lastRowTier.set(keyOf(p.puuid), sc);
+    }
+    const baseScore = (k: string) =>
+      players.get(k)?.memberScore ?? players.get(k)?.soloScore ?? lastRowTier.get(k) ?? DEFAULT_TIER_SCORE;
+
     // 레이팅 (경기 순서대로)
     const rating = new Map<string, number>();
     const laneRating = new Map<string, number>(); // `${key}|${pos}`
     const gamesSoFar = new Map<string, number>();
-    const R = (k: string) => rating.get(k) ?? BASE_RATING;
-    const LR = (k: string) => laneRating.get(k) ?? BASE_RATING;
-    const kFactor = (key: string) => ((gamesSoFar.get(key) ?? 0) < 10 ? 40 : 24);
+    const R = (k: string) => rating.get(k) ?? toRating(baseScore(k));
+    const LR = (k: string) => laneRating.get(k) ?? toRating(baseScore(k.split('|')[0]));
+    // 한 판 변동폭: 처음 5판은 32점(약 1.3단계), 이후 16점 — 운 좋은 연승 몇 번에 티어가 크게 튀지 않게
+    const kFactor = (key: string) => ((gamesSoFar.get(key) ?? 0) < 5 ? 32 : 16);
 
     const laneOutcome = (x: Row, y: Row): number | null => {
       if (x.laneScore15 != null && y.laneScore15 != null) {
@@ -190,20 +212,11 @@ export class ScrimStatsService {
       for (const { x, y, o } of laneResults) {
         const kx = `${x.key}|${x.position}`, ky = `${y.key}|${y.position}`;
         const ex = 1 / (1 + 10 ** ((LR(ky) - LR(kx)) / 400));
-        laneRating.set(kx, LR(kx) + 24 * (o - ex));
-        laneRating.set(ky, LR(ky) + 24 * ((1 - o) - (1 - ex)));
+        laneRating.set(kx, LR(kx) + 16 * (o - ex));
+        laneRating.set(ky, LR(ky) + 16 * ((1 - o) - (1 - ex)));
       }
     }
 
-    // 추천 내부 티어: 5판 이상 선수의 종합 레이팅 백분위
-    const ranked = [...per.entries()]
-      .filter(([, v]) => v.all.games >= MIN_GAMES_FOR_TIER)
-      .sort((a, b) => R(b[0]) - R(a[0]));
-    const suggested = new Map<string, string>();
-    ranked.forEach(([k], i) => {
-      const pct = (i + 0.5) / ranked.length;
-      suggested.set(k, pct <= 0.1 ? 'S' : pct <= 0.3 ? 'A' : pct <= 0.7 ? 'B' : pct <= 0.9 ? 'C' : 'D');
-    });
 
     const memberById = new Map(members.map((m) => [m.id, m]));
     const playerList = [...per.entries()].map(([key, v]) => {
@@ -230,7 +243,10 @@ export class ScrimStatsService {
         streak,
         recentForm: v.streak.slice(-10).map((w) => (w ? 'W' : 'L')).join(''),
         rating: Math.round(R(key)),
-        suggestedTier: suggested.get(key) ?? null,
+        baseTier: tierName(baseScore(key)),
+        soloTier: info?.soloScore != null ? tierName(info.soloScore) : null,
+        suggestedTier: v.all.games >= MIN_GAMES_FOR_TIER ? tierName(toScore(R(key))) : null,
+        tierDelta: v.all.games >= MIN_GAMES_FOR_TIER ? Math.round(toScore(R(key))) - Math.round(baseScore(key)) : null,
         internalTier: member?.internalTier?.internalTier ?? null,
         currentTier: member?.currentTier ?? null,
         positions: Object.fromEntries(
@@ -241,6 +257,7 @@ export class ScrimStatsService {
             avgCsDiff: avg(pp.csDiff), avgLaneScore15: avg(pp.score15), avgAi: avg(pp.ai),
             kda: Math.round(((pp.k + pp.a) / Math.max(pp.d, 1)) * 100) / 100,
             laneRating: Math.round(LR(`${key}|${pos}`)),
+            laneTier: pp.laneGames >= MIN_LANE_GAMES_FOR_TIER ? tierName(toScore(LR(`${key}|${pos}`))) : null,
           }]),
         ),
         champions: [...v.champs.entries()]
@@ -348,7 +365,12 @@ export class ScrimStatsService {
   async predict(teamA: { memberId: number; lane?: string }[], teamB: { memberId: number; lane?: string }[]) {
     const s = await this.summary();
     const byMember = new Map(s.players.filter((p) => p.memberId).map((p) => [p.memberId!, p]));
-    const ratingOf = (id: number) => byMember.get(id)?.rating ?? BASE_RATING;
+    const memberTier = new Map(
+      (await this.prisma.member.findMany({ select: { id: true, currentTier: true, internalTier: { select: { internalTier: true } } } }))
+        .map((m) => [m.id, tierScore(m.internalTier?.internalTier) ?? tierScore(m.currentTier) ?? DEFAULT_TIER_SCORE]),
+    );
+    // 내전 기록이 없으면 회원 정보의 티어로 계산
+    const ratingOf = (id: number) => byMember.get(id)?.rating ?? toRating(memberTier.get(id) ?? DEFAULT_TIER_SCORE);
     const avgR = (t: { memberId: number }[]) => t.reduce((x, m) => x + ratingOf(m.memberId), 0) / Math.max(t.length, 1);
     const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / 400));
     const keyOf = (id: number) => `m:${id}`;
@@ -386,9 +408,28 @@ export class ScrimStatsService {
     }
     return {
       probA: Math.round(probA * 1000) / 10,
-      ratingA: Math.round(avgR(teamA)),
-      ratingB: Math.round(avgR(teamB)),
+      tierA: tierName(toScore(avgR(teamA))),
+      tierB: tierName(toScore(avgR(teamB))),
       notes,
+    };
+  }
+
+  /** 추천 내부티어를 회원의 내부티어로 저장. memberIds 없으면 5판 이상 + 값이 다른 회원 전체 */
+  async applySuggestedTiers(memberIds: number[] | undefined, adminName: string) {
+    const s = await this.summary();
+    const targets = s.players.filter(
+      (p) => p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier &&
+        (!memberIds || memberIds.includes(p.memberId)),
+    );
+    for (const p of targets) {
+      await this.prisma.internalTier.upsert({
+        where: { memberId: p.memberId! },
+        create: { memberId: p.memberId!, internalTier: p.suggestedTier!, updatedBy: adminName },
+        update: { internalTier: p.suggestedTier!, updatedBy: adminName },
+      });
+    }
+    return {
+      applied: targets.map((p) => ({ memberId: p.memberId, name: p.name, from: p.internalTier, to: p.suggestedTier })),
     };
   }
 

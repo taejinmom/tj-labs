@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ScrimStatsService } from './scrim-stats.service';
 import { ScrimSyncService } from './scrim-sync.service';
+import { AdminJwtPayload, CurrentAdmin } from '../../auth/current-admin.decorator';
 
 class TeamSlotDto {
   @IsInt() memberId!: number;
@@ -12,6 +13,9 @@ class TeamSlotDto {
 class PredictDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => TeamSlotDto) teamA!: TeamSlotDto[];
   @IsArray() @ValidateNested({ each: true }) @Type(() => TeamSlotDto) teamB!: TeamSlotDto[];
+}
+class ApplyTiersDto {
+  @IsOptional() @IsArray() @IsInt({ each: true }) memberIds?: number[];
 }
 class LinkDto {
   @IsOptional() @IsInt() memberId!: number | null;
@@ -34,6 +38,12 @@ export class ScrimStatsController {
   @HttpCode(200)
   predict(@Body() dto: PredictDto) {
     return this.stats.predict(dto.teamA, dto.teamB);
+  }
+
+  @Post('apply-tiers')
+  @HttpCode(200)
+  applyTiers(@Body() dto: ApplyTiersDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.stats.applySuggestedTiers(dto.memberIds, admin.name ?? admin.username);
   }
 
   @Get('champions')

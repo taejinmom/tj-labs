@@ -663,7 +663,7 @@ function DragCard({ member }: { member: Scored }) {
 
 // 내전 기록 기반 예상 승률 + 같은 팀 궁합 · 맞라인 전적
 type PredictResult = {
-  probA: number; ratingA: number; ratingB: number;
+  probA: number; tierA: string; tierB: string;
   notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[];
 };
 
@@ -693,9 +693,11 @@ function Prediction({ lineup }: { lineup: Lineup }) {
         <BarChart3 className="h-3.5 w-3.5 text-violet-400" />
         <span className="text-muted-foreground">내전 기록 기준 예상 승률</span>
         <span className="font-semibold text-sky-400">A {result.probA}%</span>
+        <span className="text-[10px] text-muted-foreground">({result.tierA})</span>
         <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-rose-400/50">
           <div className="absolute inset-y-0 left-0 bg-sky-400" style={{ width: `${result.probA}%` }} />
         </div>
+        <span className="text-[10px] text-muted-foreground">({result.tierB})</span>
         <span className="font-semibold text-rose-400">B {probB}%</span>
         {skew >= 15 && <span className="rounded border border-amber-400/40 px-1.5 text-[10px] text-amber-400">한쪽 우세 · 재추첨 추천</span>}
       </div>

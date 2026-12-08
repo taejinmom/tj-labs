@@ -30,19 +30,32 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
   ) {}
 
   onApplicationBootstrap() {
-    const hours = Number(this.config.get('SCRIM_SYNC_INTERVAL_HOURS') ?? 24);
-    if (!this.config.get('DEEPLOL_CLASH_CODE') || !(hours > 0)) {
-      this.logger.log('내전 자동 수집 꺼짐 (DEEPLOL_CLASH_CODE 없음 또는 주기 0)');
+    // 매일 한 번, 한국시간 SCRIM_SYNC_DAILY_AT(기본 05:00)에 실행. off 면 자동 수집 안 함(화면 버튼만)
+    const at = (this.config.get<string>('SCRIM_SYNC_DAILY_AT') ?? '05:00').trim();
+    const m = at.match(/^(\d{1,2}):(\d{2})$/);
+    if (!this.config.get('DEEPLOL_CLASH_CODE') || !m) {
+      this.logger.log('내전 자동 수집 꺼짐 (DEEPLOL_CLASH_CODE 없음 또는 SCRIM_SYNC_DAILY_AT=off)');
       return;
     }
-    // 기동 1분 뒤 첫 실행, 이후 주기마다
-    setTimeout(() => this.runSafe(), 60_000);
-    this.timer = setInterval(() => this.runSafe(), hours * 3600_000);
-    this.logger.log(`내전 자동 수집 켜짐 — ${hours}시간마다`);
+    this.scheduleDaily(Number(m[1]), Number(m[2]));
+    this.logger.log(`내전 자동 수집 켜짐 — 매일 ${at} (한국시간)`);
+  }
+
+  private scheduleDaily(hour: number, minute: number) {
+    const KST = 9 * 3600_000;
+    const nowKst = new Date(Date.now() + KST);
+    const next = new Date(nowKst);
+    next.setUTCHours(hour, minute, 0, 0);
+    if (next <= nowKst) next.setUTCDate(next.getUTCDate() + 1);
+    const wait = next.getTime() - nowKst.getTime();
+    this.timer = setTimeout(async () => {
+      await this.runSafe();
+      this.scheduleDaily(hour, minute);
+    }, wait);
   }
 
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
   }
 
   isRunning() {
@@ -63,10 +76,11 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     const client = new DeeplolClient(Number(this.config.get('SCRIM_SYNC_DELAY_MS') ?? 1200));
     let newMatches = 0;
     try {
-      newMatches = await this.run(client);
+      const r = await this.run(client);
+      newMatches = r.newMatches;
       await this.prisma.scrimSyncLog.update({
         where: { id: log.id },
-        data: { status: 'DONE', finishedAt: new Date(), newMatches, requests: client.requests },
+        data: { status: 'DONE', finishedAt: new Date(), newMatches, requests: client.requests, message: r.message },
       });
       this.logger.log(`내전 수집 완료 — 새 경기 ${newMatches}판, 요청 ${client.requests}회`);
     } catch (e: any) {
@@ -81,13 +95,23 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     }
   }
 
-  private async run(client: DeeplolClient): Promise<number> {
+  private async run(client: DeeplolClient): Promise<{ newMatches: number; message: string }> {
     const code = this.config.get<string>('DEEPLOL_CLASH_CODE');
     if (!code) throw new Error('DEEPLOL_CLASH_CODE 가 설정되지 않았습니다');
 
     // 1) 그룹 멤버 갱신
     this.progress = '딥롤 그룹 멤버 조회';
     const group = await client.groupMembers(code);
+    // 증분 기준: 딥롤 그룹 통계의 개인별 내전 판수가 지난번보다 늘어난 계정만 훑는다
+    const before = new Map(
+      (await this.prisma.lolAccount.findMany({ where: { inGroup: true }, select: { puuid: true, groupGames: true, scanDone: true } }))
+        .map((a) => [a.puuid, a]),
+    );
+    const targets = new Set<string>();
+    for (const g of group) {
+      const prev = before.get(g.puu_id);
+      if (!prev || !prev.scanDone || prev.groupGames !== g.cnt) targets.add(g.puu_id);
+    }
     for (const g of group) {
       await this.prisma.lolAccount.upsert({
         where: { puuid: g.puu_id },
@@ -95,25 +119,33 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
           puuid: g.puu_id, riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true,
           soloTier: g.tier || null, groupGames: g.cnt, groupWins: g.win,
         },
-        update: {
-          riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true,
-          soloTier: g.tier || null, groupGames: g.cnt, groupWins: g.win,
-        },
+        // 판수(groupGames)는 그 계정을 다 훑은 뒤에 갱신한다 — 중간에 실패하면 다음 수집에서 다시 훑도록
+        update: { riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true, soloTier: g.tier || null },
       });
     }
     await this.autoLinkMembers();
 
+    if (targets.size === 0) {
+      return { newMatches: 0, message: '새 내전 없음 — 건너뜀' };
+    }
+
     // 2) 판수 많은 계정부터 경기 목록 훑기 — 앞 계정에서 찾은 경기가 뒷 계정 몫도 채워준다
     const accounts = await this.prisma.lolAccount.findMany({
-      where: { inGroup: true },
+      where: { inGroup: true, puuid: { in: [...targets] } },
       orderBy: { groupGames: 'desc' },
     });
+    const groupByPuuid = new Map(group.map((g) => [g.puu_id, g]));
     let newMatches = 0;
     for (const [i, acc] of accounts.entries()) {
       this.progress = `${i + 1}/${accounts.length} ${acc.riotName}#${acc.riotTag}`;
-      newMatches += await this.scanAccount(client, acc);
+      const g = groupByPuuid.get(acc.puuid)!;
+      newMatches += await this.scanAccount(client, { ...acc, groupGames: g.cnt });
+      await this.prisma.lolAccount.update({
+        where: { puuid: acc.puuid },
+        data: { groupGames: g.cnt, groupWins: g.win },
+      });
     }
-    return newMatches;
+    return { newMatches, message: `판수가 늘어난 계정 ${accounts.length}개 확인` };
   }
 
   private async scanAccount(

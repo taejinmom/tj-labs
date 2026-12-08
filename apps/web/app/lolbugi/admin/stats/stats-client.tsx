@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 type PosStat = {
   games: number; wins: number; winRate: number;
   laneGames: number; laneWins: number; laneWinRate: number;
-  avgCsDiff: number; avgLaneScore15: number; avgAi: number; kda: number; laneRating: number;
+  avgCsDiff: number; avgLaneScore15: number; avgAi: number; kda: number; laneRating: number; laneTier: string | null;
 };
 
 export type Player = {
@@ -23,7 +23,8 @@ export type Player = {
   games: number; wins: number; winRate: number; kills: number; deaths: number; assists: number;
   kda: number; avgAi: number; avgKp: number; mvp: number; ace: number;
   lastPlayedAt: string | null; games30d: number; streak: number; recentForm: string;
-  rating: number; suggestedTier: string | null; internalTier: string | null; currentTier: string | null;
+  rating: number; baseTier: string; soloTier: string | null; suggestedTier: string | null; tierDelta: number | null;
+  internalTier: string | null; currentTier: string | null;
   positions: Record<string, PosStat>;
   champions: { championId: number; games: number; wins: number; winRate: number; kda: number }[];
 };
@@ -107,16 +108,26 @@ function Rate({ w, n, min }: { w: number; n: number; min: number }) {
   );
 }
 
+const TIER_COLOR: [string, string][] = [
+  ['챌린저', 'text-yellow-300 border-yellow-300/50'], ['그랜드마스터', 'text-red-400 border-red-400/50'],
+  ['마스터', 'text-fuchsia-400 border-fuchsia-400/50'], ['다이아', 'text-sky-300 border-sky-300/50'],
+  ['에메랄드', 'text-emerald-400 border-emerald-400/50'], ['플래티넘', 'text-teal-300 border-teal-300/50'],
+  ['골드', 'text-amber-300 border-amber-300/50'], ['실버', 'text-zinc-300 border-zinc-300/50'],
+  ['브론즈', 'text-orange-400 border-orange-400/50'], ['아이언', 'text-stone-400 border-stone-400/50'],
+];
+
 function TierBadge({ tier }: { tier: string | null }) {
   if (!tier) return <span className="text-muted-foreground">-</span>;
-  const color: Record<string, string> = {
-    S: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-    A: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/40',
-    B: 'bg-sky-400/15 text-sky-300 border-sky-400/40',
-    C: 'bg-zinc-400/15 text-zinc-300 border-zinc-400/40',
-    D: 'bg-rose-400/15 text-rose-300 border-rose-400/40',
-  };
-  return <span className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${color[tier] ?? ''}`}>{tier}</span>;
+  const color = TIER_COLOR.find(([k]) => tier.startsWith(k))?.[1] ?? 'border-border';
+  return <span className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold ${color}`}>{tier}</span>;
+}
+
+function Delta({ d }: { d: number | null }) {
+  if (d == null) return <span className="text-[11px] text-muted-foreground">판수 부족</span>;
+  if (d === 0) return <span className="text-[11px] text-muted-foreground">유지</span>;
+  return d > 0
+    ? <span className="text-[11px] font-semibold text-emerald-400">▲{d}단계</span>
+    : <span className="text-[11px] font-semibold text-rose-400">▼{-d}단계</span>;
 }
 
 function Form({ form }: { form: string }) {
@@ -360,28 +371,54 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
 // 탭: 선수 랭킹 (종합 레이팅 · 추천 내부티어)
 // ============================================================================
 
-type SortKey = 'rating' | 'winRate' | 'games' | 'kda' | 'avgAi';
+type SortKey = 'rating' | 'winRate' | 'games' | 'kda' | 'avgAi' | 'tierDelta';
 
 function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: number; onPick: (k: string) => void }) {
+  const router = useRouter();
   const [sort, setSort] = useState<SortKey>('rating');
-  const list = players.filter((p) => p.games >= minGames).sort((a, b) => (b[sort] as number) - (a[sort] as number));
+  const [busy, setBusy] = useState(false);
+  const pending = players.filter((p) => p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier);
+
+  const apply = async (memberIds?: number[]) => {
+    const n = memberIds ? memberIds.length : pending.length;
+    if (!memberIds && !window.confirm(`추천 내부티어를 ${n}명의 내부티어로 저장할까요?`)) return;
+    setBusy(true);
+    const r = await fetch('/api/lolbugi/scrim-stats/apply-tiers', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(memberIds ? { memberIds } : {}),
+    });
+    setBusy(false);
+    if (!r.ok) { toast.error('저장하지 못했습니다'); return; }
+    const d = await r.json();
+    toast.success(`${d.applied.length}명의 내부티어를 저장했습니다`);
+    router.refresh();
+  };
+  const list = players.filter((p) => p.games >= minGames).sort((a, b) => ((b[sort] ?? -99) as number) - ((a[sort] ?? -99) as number));
   const SortBtn = ({ k, label }: { k: SortKey; label: string }) => (
     <button type="button" onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-foreground' : ''}>{label}{sort === k ? ' ▼' : ''}</button>
   );
   return (
     <Card title="선수 랭킹" Icon={Trophy}
-      right={<span className="text-[11px] text-muted-foreground">레이팅 = 내전 승패로 오르내리는 점수(시작 1500) · 추천 티어 = 레이팅 상위 10% S / 20% A / 40% B / 20% C / 10% D</span>}>
-      <Table head={['#', '선수', <SortBtn key="r" k="rating" label="레이팅" />, '추천 티어', '현재 내부티어', <SortBtn key="g" k="games" label="판" />,
-        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, 'MVP', '주 라인', '최근 10판']}>
+      right={
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-muted-foreground">추천 내부티어 = 현재 티어에서 시작해, 내전에서 이기면 오르고 지면 내려간 결과 (5판 이상)</span>
+          <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="btn-primary whitespace-nowrap disabled:opacity-40">
+            추천 티어 일괄 적용 ({pending.length}명)
+          </button>
+        </div>
+      }>
+      <Table head={['#', '선수', '솔랭 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, <SortBtn key="d" k="tierDelta" label="변화" />, <SortBtn key="g" k="games" label="판" />,
+        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, 'MVP', '주 라인', '최근 10판', '']}>
         {list.map((p, i) => {
           const mainPos = Object.entries(p.positions).sort((a, b) => b[1].games - a[1].games)[0];
           return (
             <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}>
               <td className={td}>{i + 1}</td>
               <td className={`${td} font-medium`}>{p.name}</td>
-              <td className={`${td} tabular-nums font-semibold`}>{p.rating}</td>
+              <td className={td}><TierBadge tier={p.soloTier} /></td>
+              <td className={td}><TierBadge tier={p.internalTier} /></td>
               <td className={td}><TierBadge tier={p.suggestedTier} /></td>
-              <td className={td}>{p.internalTier ?? '-'}</td>
+              <td className={td}><Delta d={p.tierDelta} /></td>
               <td className={td}>{p.games}</td>
               <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
               <td className={`${td} tabular-nums`}>{p.kda}</td>
@@ -389,10 +426,22 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
               <td className={td}>{p.mvp}</td>
               <td className={td}>{mainPos ? `${POS_KR[mainPos[0]]} ${mainPos[1].games}` : '-'}</td>
               <td className={td}><Form form={p.recentForm} /></td>
+              <td className={td}>
+                {p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier ? (
+                  <button type="button" disabled={busy}
+                    onClick={(e) => { e.stopPropagation(); void apply([p.memberId!]); }}
+                    className="rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-[var(--legacy-accent)] hover:text-foreground">
+                    적용
+                  </button>
+                ) : null}
+              </td>
             </tr>
           );
         })}
       </Table>
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        「적용」은 회원과 연결된 선수만 가능합니다 · 추천 계산은 내부티어가 아니라 현재 티어에서 출발하므로 몇 번 적용해도 결과가 같습니다
+      </p>
     </Card>
   );
 }
@@ -418,14 +467,14 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
         </div>
       }>
       <p className="mb-2 text-[11px] text-muted-foreground">
-        라인전 승리 = 15분 시점 딥롤 라인 점수가 맞라인 상대보다 높음 · CS 차 = 라인전 구간 상대 대비 · 라인 레이팅 = 맞라인 1:1 라인전 결과로 오르내리는 점수
+        라인전 승리 = 15분 시점 딥롤 라인 점수가 맞라인 상대보다 높음 · CS 차 = 라인전 구간 상대 대비 · 라인전 체감 티어 = 현재 티어에서 시작해 맞라인 1:1 라인전 결과로 오르내린 결과 (라인전 3판 이상)
       </p>
-      <Table head={['#', '선수', '라인 레이팅', '판', '승률', '라인전 승률', '평균 CS 차', '15분 라인점수', 'KDA', 'AI 점수']}>
+      <Table head={['#', '선수', '라인전 체감 티어', '판', '승률', '라인전 승률', '평균 CS 차', '15분 라인점수', 'KDA', 'AI 점수']}>
         {list.map((x, i) => (
           <tr key={x.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(x.key)}>
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-medium`}>{x.name}</td>
-            <td className={`${td} tabular-nums font-semibold`}>{x.laneRating}</td>
+            <td className={td}><TierBadge tier={x.laneTier} /></td>
             <td className={td}>{x.games}</td>
             <td className={td}><Rate w={x.wins} n={x.games} min={minGames} /></td>
             <td className={td}><Rate w={x.laneWins} n={x.laneGames} min={minGames} /></td>
@@ -588,7 +637,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-3 sm:grid-cols-4">
         {[
-          ['레이팅', `${p.rating}`, p.suggestedTier ? `추천 티어 ${p.suggestedTier}` : '판수 부족'],
+          ['추천 내부티어', p.suggestedTier ?? '판수 부족', `시작 ${p.baseTier}${p.tierDelta != null ? ` → ${p.tierDelta > 0 ? '▲' + p.tierDelta : p.tierDelta < 0 ? '▼' + -p.tierDelta : '유지'}` : ''} · 솔랭 ${p.soloTier ?? '-'}`],
           ['승률', `${p.winRate}%`, `${p.games}전 ${p.wins}승`],
           ['KDA', `${p.kda}`, `${p.kills}/${p.deaths}/${p.assists}`],
           ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace} · 킬관여 ${p.avgKp}%`],
@@ -603,7 +652,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="라인별 성적" Icon={Crosshair}>
-          <Table head={['라인', '판', '승률', '라인전', 'CS 차', '라인 레이팅']}>
+          <Table head={['라인', '판', '승률', '라인전', 'CS 차', '라인전 체감 티어']}>
             {POS.filter((pos) => p.positions[pos]).map((pos) => {
               const s = p.positions[pos];
               return (
@@ -613,7 +662,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
                   <td className={td}><Rate w={s.wins} n={s.games} min={minGames} /></td>
                   <td className={td}><Rate w={s.laneWins} n={s.laneGames} min={minGames} /></td>
                   <td className={`${td} tabular-nums`}>{signed(s.avgCsDiff)}</td>
-                  <td className={`${td} tabular-nums`}>{s.laneRating}</td>
+                  <td className={td}><TierBadge tier={s.laneTier} /></td>
                 </tr>
               );
             })}
