@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import {
   Users, Wallet, Trophy, Swords, BookOpen,
-  ChevronRight, Calendar, TrendingUp, TrendingDown, Activity,
+  ChevronRight, Calendar, Plus, Minus, Activity,
 } from 'lucide-react';
 import { serverFetch } from '@/lib/api';
 
@@ -198,7 +198,7 @@ export default async function LolbugiAdminHome() {
             <ul className="divide-y divide-border/50">
               {data.recent.map((t) => {
                 const isIncome = t.type === 'INCOME';
-                const Icon = isIncome ? TrendingUp : TrendingDown;
+                const Icon = isIncome ? Plus : Minus;
                 return (
                   <li key={t.id} className="flex items-center gap-2.5 py-2 text-xs">
                     <Icon
