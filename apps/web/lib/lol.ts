@@ -18,11 +18,14 @@ const TIER_RANK_BASE: Record<string, number> = {
   '플래티넘': 4, '에메랄드': 5, '다이아': 6,
 };
 
+// 마스터 위는 단계가 없어 '마스터 N점'(100점 = 1단계)으로 이어 붙인다. 그마·챌린저는 소모임에서 쓰지 않고 점수로만 받는다.
+const MASTER_RANK = 28;
 const SPECIAL_RANK: Record<string, number> = {
-  '마스터': 28,
-  '그랜드마스터': 29,
-  '챌린저': 30,
+  '마스터': MASTER_RANK,
+  '그랜드마스터': MASTER_RANK + 2,
+  '챌린저': MASTER_RANK + 5,
 };
+const MASTER_POINTS = /^(마스터|마스|마|그랜드마스터|그랜드|그마|그|챌린저|챌|M)\s*(\d+)\s*(점|LP)?$/i;
 
 /**
  * 티어 문자열 정규화.
@@ -33,6 +36,10 @@ export function normalizeTier(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const s = raw.trim();
   if (!s) return null;
+
+  // 마스터 이상 + 점수 → "마스터 N점"
+  const pts = s.match(MASTER_POINTS);
+  if (pts) return `마스터 ${parseInt(pts[2], 10)}점`;
 
   // 특수 티어
   if (s === '마' || s.startsWith('마스') || s === 'M') return '마스터';
@@ -60,6 +67,8 @@ export function tierRank(raw: string | null | undefined): number {
   if (!tier || tier === '언랭') return -1;
 
   if (SPECIAL_RANK[tier] !== undefined) return SPECIAL_RANK[tier];
+  const pts = tier.match(/^마스터 (\d+)점$/);
+  if (pts) return MASTER_RANK + parseInt(pts[1], 10) / 100;
 
   const m = tier.match(/^(.+?)([1-4])$/);
   if (!m) return -1;

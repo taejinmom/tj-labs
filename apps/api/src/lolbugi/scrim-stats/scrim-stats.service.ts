@@ -124,6 +124,16 @@ export class ScrimStatsService {
     const LR = (k: string) => laneRating.get(k) ?? toRating(baseScore(k.split('|')[0]));
     // 한 판 변동폭: 처음 5판은 32점(약 1.3단계), 이후 16점 — 운 좋은 연승 몇 번에 티어가 크게 튀지 않게
     const kFactor = (key: string) => ((gamesSoFar.get(key) ?? 0) < 5 ? 32 : 16);
+    // 체감 티어들 — 모두 같은 출발점(baseScore)에서 시작하는 Elo, 보는 결과만 다르다
+    const perfRating = new Map<string, number>();     // 퍼포먼스: 같은 판 9명과 딥롤 AI 점수 비교
+    const laneAllRating = new Map<string, number>();  // 라인전 종합: 라인 구분 없이 맞라이너와 라인전 결과
+    const posGameRating = new Map<string, number>();  // 라인별 경기: 그 라인으로 섰을 때의 팀 승패
+    const PF = (k: string) => perfRating.get(k) ?? toRating(baseScore(k));
+    const LA = (k: string) => laneAllRating.get(k) ?? toRating(baseScore(k));
+    const PG = (k: string) => posGameRating.get(k) ?? toRating(baseScore(k.split('|')[0]));
+    const elo = (mine: number, opp: number) => 1 / (1 + 10 ** ((opp - mine) / 400));
+    // 근거: 판마다 우리 팀·상대 팀 평균(그 판 당시)
+    const basis = new Map<string, { team: number[]; opp: number[] }>();
 
     const laneOutcome = (x: Row, y: Row): number | null => {
       if (x.laneScore15 != null && y.laneScore15 != null) {
@@ -206,7 +216,34 @@ export class ScrimStatsService {
         const s = r.side === 'BLUE' ? blueWon : 1 - blueWon;
         return [r.key, kFactor(r.key) * (s - e)] as const;
       });
+      for (const r of g.rows) {
+        const b = basis.get(r.key) ?? { team: [], opp: [] };
+        b.team.push(avgR(r.side === 'BLUE' ? blue : red));
+        b.opp.push(avgR(r.side === 'BLUE' ? red : blue));
+        basis.set(r.key, b);
+      }
+
+      // 라인별 경기 체감: 우리 팀 평균에서 내 몫만 '그 라인 레이팅'으로 바꿔 기대 승률 계산
+      const posDeltas = g.rows.map((r) => {
+        const team = r.side === 'BLUE' ? blue : red, opp = r.side === 'BLUE' ? red : blue;
+        const pk = `${r.key}|${r.position}`;
+        const mine = (avgR(team) * team.length - R(r.key) + PG(pk)) / Math.max(team.length, 1);
+        return [pk, kFactor(r.key) * ((r.win ? 1 : 0) - elo(mine, avgR(opp)))] as const;
+      });
+
+      // 퍼포먼스 체감: 같은 판 나머지 9명과 AI 점수 1:1 비교 (팀 승패와 무관)
+      const perfDeltas = g.rows.map((r) => {
+        const others = g.rows.filter((o) => o !== r);
+        const sum = others.reduce((acc, o) => {
+          const out = r.aiScore === o.aiScore ? 0.5 : r.aiScore > o.aiScore ? 1 : 0;
+          return acc + out - elo(PF(r.key), PF(o.key));
+        }, 0);
+        return [r.key, kFactor(r.key) * (sum / Math.max(others.length, 1))] as const;
+      });
+
       for (const [k, d] of deltas) { rating.set(k, R(k) + d); gamesSoFar.set(k, (gamesSoFar.get(k) ?? 0) + 1); }
+      for (const [k, d] of posDeltas) posGameRating.set(k, PG(k) + d);
+      for (const [k, d] of perfDeltas) perfRating.set(k, PF(k) + d);
 
       // 라인 레이팅: 맞라인 1:1 라인전 결과 기준 Elo
       for (const { x, y, o } of laneResults) {
@@ -214,6 +251,9 @@ export class ScrimStatsService {
         const ex = 1 / (1 + 10 ** ((LR(ky) - LR(kx)) / 400));
         laneRating.set(kx, LR(kx) + 16 * (o - ex));
         laneRating.set(ky, LR(ky) + 16 * ((1 - o) - (1 - ex)));
+        const ax = elo(LA(x.key), LA(y.key));
+        laneAllRating.set(x.key, LA(x.key) + 16 * (o - ax));
+        laneAllRating.set(y.key, LA(y.key) + 16 * ((1 - o) - (1 - ax)));
       }
     }
 
@@ -247,6 +287,13 @@ export class ScrimStatsService {
         soloTier: info?.soloScore != null ? tierName(info.soloScore) : null,
         suggestedTier: v.all.games >= MIN_GAMES_FOR_TIER ? tierName(toScore(R(key))) : null,
         tierDelta: v.all.games >= MIN_GAMES_FOR_TIER ? Math.round(toScore(R(key))) - Math.round(baseScore(key)) : null,
+        // 시작 대비 몇 단계 움직였는지 (소수 첫째 자리, 마스터 위는 1단계 = 100점)
+        tierDeltaExact: v.all.games >= MIN_GAMES_FOR_TIER ? Math.round((toScore(R(key)) - baseScore(key)) * 10) / 10 : null,
+        perfTier: v.all.games >= MIN_GAMES_FOR_TIER ? tierName(toScore(PF(key))) : null,
+        laneTierAll: [...Object.values(v.pos)].reduce((n, pp) => n + pp.laneGames, 0) >= MIN_LANE_GAMES_FOR_TIER
+          ? tierName(toScore(LA(key))) : null,
+        teamAvgTier: basis.get(key) ? tierName(toScore(basis.get(key)!.team.reduce((a, b) => a + b, 0) / basis.get(key)!.team.length)) : null,
+        oppAvgTier: basis.get(key) ? tierName(toScore(basis.get(key)!.opp.reduce((a, b) => a + b, 0) / basis.get(key)!.opp.length)) : null,
         internalTier: member?.internalTier?.internalTier ?? null,
         currentTier: member?.currentTier ?? null,
         positions: Object.fromEntries(
@@ -258,6 +305,7 @@ export class ScrimStatsService {
             kda: Math.round(((pp.k + pp.a) / Math.max(pp.d, 1)) * 100) / 100,
             laneRating: Math.round(LR(`${key}|${pos}`)),
             laneTier: pp.laneGames >= MIN_LANE_GAMES_FOR_TIER ? tierName(toScore(LR(`${key}|${pos}`))) : null,
+            gameTier: pp.games >= MIN_LANE_GAMES_FOR_TIER ? tierName(toScore(PG(`${key}|${pos}`))) : null,
           }]),
         ),
         champions: [...v.champs.entries()]
