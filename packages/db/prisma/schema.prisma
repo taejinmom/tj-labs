@@ -75,6 +75,7 @@ model Member {
   internalTier  InternalTier?
   transactions  Transaction[]
   eventParticipations EventParticipation[]
+  lolAccounts   LolAccount[]
 
   @@map("members")
 }
@@ -174,4 +175,112 @@ model EventParticipation {
   @@index([eventId])
   @@index([memberId])
   @@map("event_participations")
+}
+
+// ============================================================================
+// 내전 기록 (딥롤 클랜 내전 자동 수집)
+// ============================================================================
+
+// 라이엇 계정 — 딥롤 그룹 멤버 또는 내전에 등장한 계정. 회원과 연결(부계정 여러 개 가능)
+model LolAccount {
+  puuid        String    @id
+  riotName     String    @map("riot_name")
+  riotTag      String    @map("riot_tag")
+  memberId     Int?      @map("member_id")
+  member       Member?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  inGroup      Boolean   @default(false) @map("in_group")      // 딥롤 그룹 통계에 잡힌 계정
+  soloTier     String?   @map("solo_tier")                     // 딥롤 기준 현재 티어 (예: DIAMOND IV)
+  groupGames   Int?      @map("group_games")                   // 딥롤 그룹 통계상 내전 판수 (수집 완료 판단용)
+  groupWins    Int?      @map("group_wins")
+  scanCursorAt DateTime? @map("scan_cursor_at")                // 이 계정 경기목록을 여기까지 훑음(가장 최신)
+  scanDone     Boolean   @default(false) @map("scan_done")     // 과거 기록 수집 완료
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  players      ScrimPlayer[]
+
+  @@index([memberId])
+  @@map("lol_accounts")
+}
+
+model ScrimMatch {
+  id           String    @id                                   // KR_1234567890
+  queueId      Int       @map("queue_id")
+  name         String?                                         // 딥롤 매치 이름
+  playedAt     DateTime  @map("played_at")
+  durationSec  Int       @map("duration_sec")
+  blueWin      Boolean   @map("blue_win")
+  remake       Boolean   @default(false)
+  avgTier      String?   @map("avg_tier")
+  gameVersion  String?   @map("game_version")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  players      ScrimPlayer[]
+
+  @@index([playedAt])
+  @@map("scrim_matches")
+}
+
+model ScrimPlayer {
+  id                Int        @id @default(autoincrement())
+  matchId           String     @map("match_id")
+  match             ScrimMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  puuid             String
+  account           LolAccount @relation(fields: [puuid], references: [puuid])
+
+  side              String                                    // BLUE | RED
+  position          String                                    // TOP | JUNGLE | MID | BOT | SUPPORT
+  championId        Int        @map("champion_id")
+  win               Boolean
+  tier              String?                                   // 경기 당시 티어
+
+  kills             Int
+  deaths            Int
+  assists           Int
+  cs                Int
+  gold              Int
+  damageToChampions Int        @map("damage_to_champions")
+  damageTaken       Int        @map("damage_taken")
+  killParticipation Float      @map("kill_participation")     // %
+  visionWardsBought Int        @map("vision_wards_bought")
+  wardsPlaced       Int        @map("wards_placed")
+  wardsKilled       Int        @map("wards_killed")
+  aiScore           Float      @map("ai_score")               // 딥롤 AI 점수 (경기 전체)
+  mvp               Boolean    @default(false)
+  ace               Boolean    @default(false)
+  multiKills        String?    @map("multi_kills")            // JSON {"double":n,...}
+
+  // 라인전 (딥롤 lane_stat — 라인전 구간 기준)
+  laneKills         Int        @map("lane_kills")
+  laneDeaths        Int        @map("lane_deaths")
+  laneAssists       Int        @map("lane_assists")
+  laneCs            Int        @map("lane_cs")
+  laneAiScore       Float      @map("lane_ai_score")
+  laneScore10       Float?     @map("lane_score_10")          // 10분 시점 라인 점수 (딥롤 분석, 50 기준)
+  laneScore15       Float?     @map("lane_score_15")          // 15분 시점
+
+  @@unique([matchId, puuid])
+  @@index([puuid])
+  @@index([position])
+  @@map("scrim_players")
+}
+
+// 내전이 아닌 것으로 확인된 경기 (다시 받지 않기 위함)
+model SeenMatch {
+  id        String   @id
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("seen_matches")
+}
+
+model ScrimSyncLog {
+  id          Int       @id @default(autoincrement())
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  status      String    @default("RUNNING")                   // RUNNING | DONE | FAILED
+  newMatches  Int       @default(0) @map("new_matches")
+  requests    Int       @default(0)
+  message     String?
+
+  @@map("scrim_sync_logs")
 }

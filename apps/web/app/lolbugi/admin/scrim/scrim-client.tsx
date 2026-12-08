@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DndContext, PointerSensor, TouchSensor, KeyboardSensor,
   useSensor, useSensors, useDraggable, useDroppable,
@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core';
 import {
   Swords, Shuffle, RotateCcw, Search, Users, Scale,
-  ClipboardPaste, AlertTriangle, Plus, X, GripVertical,
+  ClipboardPaste, AlertTriangle, Plus, X, GripVertical, BarChart3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { tierRank, laneLabel, normalizeTier } from '@/lib/lol';
@@ -530,6 +530,8 @@ function LineupPanel({
         </div>
       </div>
 
+      <Prediction lineup={lineup} />
+
       <div className="grid gap-3 md:grid-cols-2">
         <TeamPanel
           variantIdx={variantIdx}
@@ -655,6 +657,60 @@ function DragCard({ member }: { member: Scored }) {
         주{laneLabel(member.mainLane).slice(0, 2)}
       </span>
       <span className="text-[10px] text-muted-foreground">{member.tierDisplay}</span>
+    </div>
+  );
+}
+
+// 내전 기록 기반 예상 승률 + 같은 팀 궁합 · 맞라인 전적
+type PredictResult = {
+  probA: number; ratingA: number; ratingB: number;
+  notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[];
+};
+
+function Prediction({ lineup }: { lineup: Lineup }) {
+  const [result, setResult] = useState<PredictResult | null>(null);
+  const toSlots = (team: Team) =>
+    LANES.flatMap((lane) => (team[lane] ? [{ memberId: team[lane]!.id, lane }] : []));
+  const body = JSON.stringify({ teamA: toSlots(lineup.A), teamB: toSlots(lineup.B) });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/lolbugi/scrim-stats/predict', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled) setResult(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [body]);
+
+  if (!result) return null;
+  const probB = Math.round((100 - result.probA) * 10) / 10;
+  const skew = Math.abs(result.probA - 50);
+  return (
+    <div className="mb-3 rounded-md border border-border bg-background/40 p-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <BarChart3 className="h-3.5 w-3.5 text-violet-400" />
+        <span className="text-muted-foreground">내전 기록 기준 예상 승률</span>
+        <span className="font-semibold text-sky-400">A {result.probA}%</span>
+        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-rose-400/50">
+          <div className="absolute inset-y-0 left-0 bg-sky-400" style={{ width: `${result.probA}%` }} />
+        </div>
+        <span className="font-semibold text-rose-400">B {probB}%</span>
+        {skew >= 15 && <span className="rounded border border-amber-400/40 px-1.5 text-[10px] text-amber-400">한쪽 우세 · 재추첨 추천</span>}
+      </div>
+      {result.notes.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 pl-5 text-[11px] text-muted-foreground">
+          {result.notes.map((n, i) => (
+            <li key={i}>
+              <span className={n.favor === 'A' ? 'text-sky-400' : n.favor === 'B' ? 'text-rose-400' : ''}>
+                {n.kind === 'synergy' ? '궁합' : '맞라인'}
+              </span>{' '}
+              {n.text}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
