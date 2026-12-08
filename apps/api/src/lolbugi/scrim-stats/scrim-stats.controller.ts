@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { IsArray, IsInt, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -52,8 +52,8 @@ export class ScrimStatsController {
   }
 
   @Get('accounts')
-  accounts() {
-    return this.stats.accounts();
+  accounts(@Query('all') all?: string) {
+    return this.stats.accounts({ includeOutOfGroup: all === '1' || all === 'true' });
   }
 
   @Patch('accounts/:puuid')

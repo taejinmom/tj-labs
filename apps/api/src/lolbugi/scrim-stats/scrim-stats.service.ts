@@ -492,8 +492,9 @@ export class ScrimStatsService {
     };
   }
 
-  async accounts() {
+  async accounts(opts: { includeOutOfGroup?: boolean } = {}) {
     const list = await this.prisma.lolAccount.findMany({
+      where: opts.includeOutOfGroup ? undefined : { inGroup: true },
       orderBy: [{ inGroup: 'desc' }, { groupGames: 'desc' }, { riotName: 'asc' }],
       include: {
         member: { select: { id: true, name: true, status: true } },

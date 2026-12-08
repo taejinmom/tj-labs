@@ -603,7 +603,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
           </button>
         </div>
       }>
-      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, <SortBtn key="d" k="tierDelta" label="조정량" />, '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
+      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
         <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, '']}>
         {list.map((p, i) => (
           <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}>
@@ -612,7 +612,6 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
             <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-muted-foreground">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
             <td className={td}><TierBadge tier={p.internalTier} /></td>
             <td className={td}><TierBadge tier={p.suggestedTier} /></td>
-            <td className={td}><Delta d={p.tierDeltaExact} /></td>
             <td className={td}><TierBadge tier={p.perfTier} /></td>
             <td className={td}><TierBadge tier={p.laneTierAll} /></td>
             <td className={td}>{p.games}</td>
@@ -969,7 +968,20 @@ function Recent({ summary, champ, nameOf }: {
 function Accounts({ accounts, members }: { accounts: Account[]; members: MemberLite[] }) {
   const router = useRouter();
   const [showAll, setShowAll] = useState(false);
-  const list = accounts.filter((a) => showAll || a.inGroup || a.memberId);
+  const [list, setList] = useState<Account[]>(accounts);
+
+  useEffect(() => { setList(accounts); }, [accounts]);
+
+  // "그룹 밖 포함" 켜면 서버에 재요청 (?all=1)
+  useEffect(() => {
+    if (!showAll) { setList(accounts); return; }
+    let cancelled = false;
+    fetch('/api/lolbugi/scrim-stats/accounts?all=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: Account[] | null) => { if (!cancelled && d) setList(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [showAll, accounts]);
 
   const link = async (puuid: string, memberId: number | null) => {
     const r = await fetch(`/api/lolbugi/scrim-stats/accounts/${encodeURIComponent(puuid)}`, {
