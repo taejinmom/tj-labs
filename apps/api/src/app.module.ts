@@ -9,6 +9,7 @@ import { AccessRequestsModule } from './access-requests/access-requests.module';
 import { LolbugiModule } from './lolbugi/lolbugi.module';
 import { LogsModule } from './logs/logs.module';
 import { SettingsModule } from './settings/settings.module';
+import { AuditModule } from './audit/audit.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 
 @Module({
@@ -22,6 +23,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
     }),
     LogsModule,
     SettingsModule,
+    AuditModule,
     PrismaModule,
     AuthModule,
     AdminsModule,

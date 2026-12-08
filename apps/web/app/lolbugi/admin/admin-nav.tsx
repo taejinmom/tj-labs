@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -98,6 +98,14 @@ export default function AdminNav() {
                 )}
               </Link>
               <Link
+                href="/lolbugi/admin/audit"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                title="활동 기록"
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                <span>활동</span>
+              </Link>
+              <Link
                 href="/lolbugi/admin/logs"
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                 title="실시간 로그"
@@ -160,6 +168,7 @@ function Crumb({ pathname }: { pathname: string }) {
     'access-requests': '접근 요청',
     logs: '실시간 로그',
     settings: '설정',
+    audit: '활동 기록',
   } as Record<string, string>)[section] ?? section;
 
   const sub = parts[1];

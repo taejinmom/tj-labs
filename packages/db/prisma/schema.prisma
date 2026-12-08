@@ -38,6 +38,27 @@ model AppSetting {
   @@map("app_settings")
 }
 
+// 활동 기록 (감사 로그) — SUPER 전용 뷰
+// 쓰기 요청(POST/PATCH/DELETE)을 전역 Interceptor로 자동 캡처
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?     @map("actor_id")      // Admin.id (비로그인이면 null)
+  actorName  String?  @map("actor_name")    // 스냅샷 (삭제돼도 남게)
+  actorRole  String?  @map("actor_role")
+  method     String                           // POST | PATCH | DELETE
+  path       String                           // /api/lolbugi/members/5
+  resource   String?                          // member / fee / event / ...
+  action     String                           // CREATE | UPDATE | DELETE
+  body       String?                          // JSON stringified (민감필드 마스킹)
+  statusCode Int?     @map("status_code")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([resource])
+  @@map("audit_logs")
+}
+
 // Google 로그인 시도 중 미등록 사용자의 접근 요청
 model AccessRequest {
   id           Int       @id @default(autoincrement())
