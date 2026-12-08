@@ -105,7 +105,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     if (!code) throw new Error('DEEPLOL_CLASH_CODE 가 설정되지 않았습니다');
 
     // 1) 그룹 멤버 갱신
-    this.progress = '딥롤 그룹 멤버 조회';
+    this.progress = '서버 그룹 멤버 조회';
     const group = await client.groupMembers(code);
     // 증분 기준: 딥롤 그룹 통계의 개인별 내전 판수가 지난번보다 늘어난 계정만 훑는다
     const before = new Map(

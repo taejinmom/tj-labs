@@ -168,8 +168,8 @@ export default async function LolbugiAdminHome() {
                       <div className="flex items-center gap-1.5">
                         <span className="text-sm font-medium">{m.title}</span>
                         {status === 'PREVIEW' && (
-                          <span className="rounded border border-amber-400/60 bg-amber-400/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-400">
-                            Preview
+                          <span className="rounded border border-amber-400/60 bg-amber-400/10 px-1 py-0.5 text-[9px] font-semibold text-amber-400">
+                            미리보기
                           </span>
                         )}
                       </div>

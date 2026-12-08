@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsIn, IsOptional } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
@@ -32,4 +32,28 @@ export class SettingsController {
   setMenuVisibility(@Body() dto: MenuVisibilityDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return this.svc.setMenuVisibility(dto, admin.username);
   }
+
+  @Get('stats-tabs')
+  @Public()
+  getStatsTabs() {
+    return this.svc.getStatsTabVisibility();
+  }
+
+  @Patch('stats-tabs')
+  @Roles('SUPER')
+  setStatsTabs(@Body() dto: StatsTabsDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.setStatsTabVisibility(dto, admin.username);
+  }
+}
+
+class StatsTabsDto {
+  @IsOptional() @IsBoolean() overview?: boolean;
+  @IsOptional() @IsBoolean() ranking?: boolean;
+  @IsOptional() @IsBoolean() lanes?: boolean;
+  @IsOptional() @IsBoolean() matchups?: boolean;
+  @IsOptional() @IsBoolean() synergy?: boolean;
+  @IsOptional() @IsBoolean() rivals?: boolean;
+  @IsOptional() @IsBoolean() player?: boolean;
+  @IsOptional() @IsBoolean() recent?: boolean;
+  @IsOptional() @IsBoolean() accounts?: boolean;
 }

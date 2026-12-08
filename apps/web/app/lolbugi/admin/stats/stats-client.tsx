@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   BarChart3, RefreshCw, Trophy, Users, Swords, Handshake, Crosshair, UserRound,
   History, Link2, CalendarDays, Activity, Crown, Flame, Snowflake,
+  Settings as SettingsIcon, Eye, EyeOff, X as XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deeplolTierLabel } from '@/lib/lol';
@@ -88,6 +89,66 @@ const TABS = [
   { id: 'accounts', label: '계정 연결', Icon: Link2 },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
+
+// SUPER용 통계 탭 가시성 설정 모달
+function TabVisibilityModal({
+  current,
+  onSave,
+  onClose,
+}: {
+  current: Record<TabId, boolean>;
+  onSave: (next: Record<TabId, boolean>) => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<Record<TabId, boolean>>(current);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-lg border border-border bg-card p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <SettingsIcon className="h-4 w-4 text-sky-400" /> 통계 탭 설정
+          </h3>
+          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted">
+            <XIcon className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="mb-3 text-[11px] text-muted-foreground">각 탭의 활성화/비활성화를 설정합니다. 비활성 탭은 일반 Admin에게 숨겨집니다.</p>
+        <ul className="divide-y divide-border">
+          {TABS.map((t) => {
+            const on = draft[t.id];
+            return (
+              <li key={t.id} className="flex items-center gap-2 py-2">
+                <t.Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                <span className="flex-1 text-sm">{t.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setDraft((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
+                  className={
+                    on
+                      ? 'inline-flex items-center gap-1 rounded-md border border-emerald-400/60 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-400/20'
+                      : 'inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground'
+                  }
+                >
+                  {on ? (<><Eye className="h-3 w-3" /> 활성화</>) : (<><EyeOff className="h-3 w-3" /> 비활성화</>)}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={() => onSave(draft)} className="btn-primary flex-1">저장</button>
+          <button type="button" onClick={onClose} className="btn-ghost">취소</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const pct = (w: number, n: number) => (n ? Math.round((w / n) * 1000) / 10 : 0);
 const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleDateString('ko-KR') : '-');
@@ -197,28 +258,51 @@ export default function StatsClient({
 }: { summary: Summary; champions: Champions; accounts: Account[]; members: MemberLite[] }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>('overview');
+  const [isSuper, setIsSuper] = useState(false);
+  const [tabVis, setTabVis] = useState<Record<TabId, boolean>>(() =>
+    TABS.reduce((acc, t) => ({ ...acc, [t.id]: true }), {} as Record<TabId, boolean>),
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [minGames, setMinGames] = useState(3);
   const [focus, setFocus] = useState<string>('');
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState('');
+  const prevSyncingRef = useRef(false);
 
   const champ = (id: number) => champions.champions[String(id)];
   const players = summary.players;
   const groupPlayers = useMemo(() => players.filter((p) => p.inGroup), [players]);
   const nameOf = useMemo(() => new Map(players.map((p) => [p.key, p.name])), [players]);
 
-  // 수집 상태 폴링
+  // role + 탭 가시성
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)),
+      fetch('/api/settings/stats-tabs').then((r) => (r.ok ? r.json() : null)),
+    ]).then(([me, tabs]) => {
+      if (cancelled) return;
+      if (me?.user?.role === 'SUPER') setIsSuper(true);
+      if (tabs) setTabVis((prev) => ({ ...prev, ...tabs }));
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  // 수집 상태 폴링 + 완료 toast
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     const poll = async () => {
       const r = await fetch('/api/lolbugi/scrim-stats/sync');
       if (!r.ok) return;
       const d = await r.json();
+      const wasRunning = prevSyncingRef.current;
+      prevSyncingRef.current = d.running;
       setSyncing(d.running);
       setProgress(d.progress ?? '');
-      if (!d.running && timer) {
-        clearInterval(timer);
-        timer = null;
+      if (wasRunning && !d.running) {
+        const last = d.logs?.[0];
+        const added = last?.added ?? 0;
+        toast.success(`수집 완료${added > 0 ? ` · 새 매치 ${added}개` : ' · 새 매치 없음'}`);
         router.refresh();
       }
     };
@@ -230,7 +314,7 @@ export default function StatsClient({
   const startSync = async () => {
     const r = await fetch('/api/lolbugi/scrim-stats/sync', { method: 'POST' });
     if (r.status === 409) toast.info('이미 수집 중입니다');
-    else if (r.ok) { toast.success('딥롤에서 새 내전 기록을 가져오는 중입니다'); setSyncing(true); }
+    else if (r.ok) { toast.success('서버에서 새 내전 기록을 가져오는 중입니다'); setSyncing(true); }
     else toast.error('수집을 시작하지 못했습니다');
   };
 
@@ -242,7 +326,7 @@ export default function StatsClient({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">내전 통계</h1>
             <p className="mt-1 text-xs text-muted-foreground">
-              딥롤 내전 {summary.totals.matches}판 · {fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}
+              내전 {summary.totals.matches}판 · {fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}
               {summary.lastSync && ` · 마지막 수집 ${new Date(summary.lastSync.startedAt).toLocaleString('ko-KR')}`} · 매일 새벽 자동 수집
             </p>
           </div>
@@ -257,24 +341,58 @@ export default function StatsClient({
           </label>
           <button type="button" onClick={startSync} disabled={syncing} className="btn-primary disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? `수집 중 ${progress}` : '딥롤에서 새로 가져오기'}
+            {syncing ? `수집 중 · ${progress || '준비'}` : '서버에서 새로 가져오기'}
           </button>
+          {isSuper && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="통계 탭 설정 (SUPER)"
+            >
+              <SettingsIcon className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
       <div className="mb-4 flex flex-wrap gap-1 border-b border-border">
-        {TABS.map(({ id, label, Icon }) => (
+        {TABS.filter((t) => tabVis[t.id] || (isSuper && settingsOpen)).map(({ id, label, Icon }) => (
           <button key={id} type="button" onClick={() => setTab(id)}
             className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs transition-colors ${
               tab === id ? 'border-[var(--legacy-accent)] font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
             <Icon className="h-3.5 w-3.5" /> {label}
+            {!tabVis[id] && isSuper && (
+              <span className="rounded border border-rose-400/40 bg-rose-400/10 px-1 text-[9px] text-rose-400">숨김</span>
+            )}
           </button>
         ))}
       </div>
 
+      {settingsOpen && isSuper && (
+        <TabVisibilityModal
+          current={tabVis}
+          onSave={async (next) => {
+            const r = await fetch('/api/settings/stats-tabs', {
+              method: 'PATCH', credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(next),
+            });
+            if (r.ok) {
+              setTabVis(next);
+              toast.success('탭 설정 저장됨');
+              setSettingsOpen(false);
+            } else {
+              toast.error('저장 실패');
+            }
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
       {summary.totals.matches === 0 && (
         <div className="mb-4 rounded-md border border-amber-400/40 bg-amber-400/5 p-3 text-xs text-amber-300">
-          아직 수집된 내전이 없습니다. 오른쪽 위 「딥롤에서 새로 가져오기」를 눌러 주세요. 처음에는 과거 기록 전체를 모으느라 시간이 걸립니다.
+          아직 수집된 내전이 없습니다. 오른쪽 위 「서버에서 새로 가져오기」를 눌러 주세요. 처음에는 과거 기록 전체를 모으느라 시간이 걸립니다.
         </div>
       )}
 
@@ -479,7 +597,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
     <Card title="티어 · 랭킹" Icon={Trophy}
       right={
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-muted-foreground">티어는 5판 이상부터 · 행에 마우스를 올리면 근거</span>
+          <span className="text-[11px] text-muted-foreground">5판 이상</span>
           <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="btn-primary whitespace-nowrap disabled:opacity-40">
             추천 티어 일괄 적용 ({pending.length}명)
           </button>
@@ -488,8 +606,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
       <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, <SortBtn key="d" k="tierDelta" label="조정량" />, '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
         <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, '']}>
         {list.map((p, i) => (
-          <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}
-            title={p.teamAvgTier ? `근거 — ${p.games}판 ${p.wins}승 · 우리 팀 평균 ${p.teamAvgTier} · 상대 팀 평균 ${p.oppAvgTier} · 맞라인 상대 평균 ${p.laneOppAvgTier ?? '-'}` : undefined}>
+          <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}>
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-medium`}>{p.name}</td>
             <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-muted-foreground">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
@@ -538,10 +655,7 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
           ))}
         </div>
       }>
-      <p className="mb-2 text-[11px] text-muted-foreground">
-        라인전 승리 = 15분 딥롤 라인 점수가 맞라인보다 높음 · 라인전 체감 = 이 라인 1:1 라인전 결과 · 경기 체감 = 이 라인으로 섰을 때 팀 승패 (각 3판 이상)
-      </p>
-      <Table head={['#', '선수', '라인전 체감 티어', '경기 체감 티어', '판', '승률', '라인전 승률', '평균 CS 차', '15분 라인점수', 'KDA', 'AI 점수']}>
+      <Table head={['#', '선수', '라인전 체감', '경기 체감', '판', '승률', '라인전 승률', 'CS 차', '라인 점수', 'KDA', 'AI 점수']}>
         {list.map((x, i) => (
           <tr key={x.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(x.key)}>
             <td className={td}>{i + 1}</td>
@@ -606,7 +720,6 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
           </select>
         </div>
       }>
-      <p className="mb-2 text-[11px] text-muted-foreground">같은 라인에서 서로 맞붙은 경기만 · 왼쪽 선수 기준 · 라인전 = 15분 라인 점수 비교 · 킬−데스 차 = 라인전 구간 (킬−데스) 차이</p>
       <Table head={['라인', '선수', '상대', '판', '경기 승률', '라인전 승률', 'CS 차', '킬−데스 차']}>
         {shown.map((m) => (
           <tr key={`${m.pos}|${m.a}|${m.b}`}>
@@ -664,9 +777,6 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
           </select>
         </div>
       }>
-      <p className="mb-2 text-[11px] text-muted-foreground">
-        {kind === 'synergy' ? '두 사람이 같은 팀이었던 판의 승률' : '두 사람이 다른 팀이었던 판에서 왼쪽 선수의 승률 (라인 무관)'} · 선수를 고르면 그 선수 기준으로 보여 줍니다
-      </p>
       <Table head={kind === 'synergy' ? ['선수', '팀원', '함께 한 판', '승률'] : ['선수', '상대', '맞붙은 판', '왼쪽 선수 승률']}>
         {shown.map((x) => (
           <tr key={`${x.a}|${x.b}`}>
@@ -717,25 +827,20 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          ['추천 내부티어 (팀 승패)', p.suggestedTier ?? '판수 부족', `출발 ${p.baseTier}${p.tierDeltaExact != null ? ` → ${p.tierDeltaExact > 0 ? '▲' + p.tierDeltaExact : p.tierDeltaExact < 0 ? '▼' + -p.tierDeltaExact : '유지'}단계` : ''}\n현재 내부티어 ${p.internalTier ?? '-'}`],
-          ['퍼포먼스 체감 (AI 점수)', p.perfTier ?? '판수 부족', '같은 판 9명과\nAI 점수 1:1 비교'],
-          ['라인전 체감 (전 라인)', p.laneTierAll ?? '판수 부족', `맞라인 상대 평균\n${p.laneOppAvgTier ?? '-'}`],
+          ['추천 내부티어', p.suggestedTier ?? '판수 부족', `현재 ${p.internalTier ?? '-'}`],
+          ['퍼포먼스 체감', p.perfTier ?? '판수 부족', ''],
+          ['라인전 체감', p.laneTierAll ?? '판수 부족', ''],
           ['승률', `${p.winRate}%`, `${p.games}전 ${p.wins}승`],
           ['KDA', `${p.kda}`, `${p.kills}/${p.deaths}/${p.assists}`],
-          ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace} · 킬관여 ${p.avgKp}%`],
+          ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace}`],
         ].map(([label, value, sub]) => (
           <div key={label} className="rounded-md border border-border bg-card p-3">
             <div className="text-[11px] text-muted-foreground">{label}</div>
-            <div className="text-xl font-semibold tabular-nums">{value}</div>
-            <div className="whitespace-pre-line text-[11px] text-muted-foreground">{sub}</div>
+            <div className="truncate text-base font-semibold tabular-nums">{value}</div>
+            {sub && <div className="truncate text-[11px] text-muted-foreground">{sub}</div>}
           </div>
         ))}
       </div>
-      {p.teamAvgTier && (
-        <p className="text-[11px] text-muted-foreground">
-          근거 — 이 선수가 뛴 {p.games}판의 우리 팀 평균 {p.teamAvgTier} · 상대 팀 평균 {p.oppAvgTier} · 맞라인 상대 평균 {p.laneOppAvgTier ?? '-'} (판마다 그 당시 티어로 계산)
-        </p>
-      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="라인별 성적" Icon={Crosshair}>
@@ -889,10 +994,7 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
           <button type="button" onClick={autoLink} className="btn-ghost">롤 아이디로 자동 연결</button>
         </div>
       }>
-      <p className="mb-2 text-[11px] text-muted-foreground">
-        회원의 「롤 아이디(소환사명#태그)」가 딥롤 계정과 같으면 수집할 때 자동으로 연결됩니다. 부계정은 여기서 같은 회원으로 묶어 주면 통계가 합쳐집니다.
-      </p>
-      <Table head={['딥롤 계정', '솔랭 티어', '딥롤 내전 기록', '수집된 판', '과거 수집', '회원']}>
+      <Table head={['계정', '솔랭 티어', '내전 기록', '수집된 판', '과거 수집', '회원']}>
         {list.map((a) => (
           <tr key={a.puuid}>
             <td className={`${td} font-medium`}>{a.riotName}<span className="text-muted-foreground">#{a.riotTag}</span>{!a.inGroup && <span className="ml-1 text-[10px] text-muted-foreground">(그룹 밖)</span>}</td>

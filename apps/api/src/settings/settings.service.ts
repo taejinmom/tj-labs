@@ -21,6 +21,19 @@ const DEFAULT_VISIBILITY: MenuVisibility = {
 
 const MENU_VIS_KEY = 'menu.visibility';
 
+// 내전 통계 하위 탭
+export const STATS_TAB_KEYS = [
+  'overview', 'ranking', 'lanes', 'matchups', 'synergy', 'rivals', 'player', 'recent', 'accounts',
+] as const;
+export type StatsTabKey = typeof STATS_TAB_KEYS[number];
+export type StatsTabVisibility = Record<StatsTabKey, boolean>;
+
+const DEFAULT_STATS_TABS: StatsTabVisibility = {
+  overview: true, ranking: true, lanes: true, matchups: true,
+  synergy: true, rivals: true, player: true, recent: true, accounts: true,
+};
+const STATS_TABS_KEY = 'stats.tabs.visibility';
+
 function coerceStatus(v: unknown): MenuStatus | null {
   if (v === 'PUBLIC' || v === 'PREVIEW' || v === 'HIDDEN') return v;
   // 레거시 boolean → enum 변환 (true→PUBLIC, false→HIDDEN)
@@ -60,6 +73,35 @@ export class SettingsService {
     await this.prisma.appSetting.upsert({
       where: { key: MENU_VIS_KEY },
       create: { key: MENU_VIS_KEY, value: JSON.stringify(next), updatedBy },
+      update: { value: JSON.stringify(next), updatedBy },
+    });
+    return next;
+  }
+
+  async getStatsTabVisibility(): Promise<StatsTabVisibility> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: STATS_TABS_KEY } });
+    if (!row) return { ...DEFAULT_STATS_TABS };
+    try {
+      const parsed = JSON.parse(row.value) as Record<string, unknown>;
+      const next: StatsTabVisibility = { ...DEFAULT_STATS_TABS };
+      for (const k of STATS_TAB_KEYS) {
+        if (typeof parsed[k] === 'boolean') next[k] = parsed[k] as boolean;
+      }
+      return next;
+    } catch {
+      return { ...DEFAULT_STATS_TABS };
+    }
+  }
+
+  async setStatsTabVisibility(patch: Partial<StatsTabVisibility>, updatedBy: string): Promise<StatsTabVisibility> {
+    const current = await this.getStatsTabVisibility();
+    const next: StatsTabVisibility = { ...current };
+    for (const k of STATS_TAB_KEYS) {
+      if (typeof patch[k] === 'boolean') next[k] = patch[k] as boolean;
+    }
+    await this.prisma.appSetting.upsert({
+      where: { key: STATS_TABS_KEY },
+      create: { key: STATS_TABS_KEY, value: JSON.stringify(next), updatedBy },
       update: { value: JSON.stringify(next), updatedBy },
     });
     return next;

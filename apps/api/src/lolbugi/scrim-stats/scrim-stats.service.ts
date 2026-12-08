@@ -493,10 +493,15 @@ export class ScrimStatsService {
   }
 
   async accounts() {
-    return this.prisma.lolAccount.findMany({
+    const list = await this.prisma.lolAccount.findMany({
       orderBy: [{ inGroup: 'desc' }, { groupGames: 'desc' }, { riotName: 'asc' }],
-      include: { member: { select: { id: true, name: true } }, _count: { select: { players: true } } },
+      include: {
+        member: { select: { id: true, name: true, status: true } },
+        _count: { select: { players: true } },
+      },
     });
+    // 나간 회원(status=LEFT)에 연결된 계정은 리스트에서 제외
+    return list.filter((a) => !a.member || a.member.status !== 'LEFT');
   }
 
   async linkAccount(puuid: string, memberId: number | null) {

@@ -30,22 +30,22 @@ const MENUS: MenuItem[] = [
 
 const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeof Eye; color: string; activeCls: string }> = {
   PUBLIC: {
-    label: '공개',
+    label: '활성화',
     desc: '모든 Admin이 메뉴를 봄',
     Icon: Eye,
     color: 'text-emerald-400',
     activeCls: 'border-emerald-400 bg-emerald-400/15 text-emerald-400',
   },
   PREVIEW: {
-    label: '숨김',
-    desc: 'SUPER만 미리보기로 접근',
+    label: '미리보기',
+    desc: 'SUPER만 메뉴를 봄 (개발 중/테스트)',
     Icon: EyeOff,
     color: 'text-amber-400',
     activeCls: 'border-amber-400 bg-amber-400/15 text-amber-400',
   },
   HIDDEN: {
-    label: '비공개',
-    desc: '아무도 메뉴를 못 봄 (접근 차단은 아님, 숨김만)',
+    label: '비활성화',
+    desc: '아무도 메뉴를 못 봄',
     Icon: EyeClosed,
     color: 'text-rose-400',
     activeCls: 'border-rose-400 bg-rose-400/15 text-rose-400',
@@ -96,11 +96,11 @@ export default function SettingsClient({ initial }: { initial: MenuVisibility })
   return (
     <>
       <section className="rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">메뉴 공개 상태</h2>
+        <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span><b className="text-emerald-400">공개</b>: 모든 Admin</span>
-          <span><b className="text-amber-400">숨김</b>: SUPER만 미리보기</span>
-          <span><b className="text-rose-400">비공개</b>: 아무도 못 봄</span>
+          <span><b className="text-emerald-400">활성화</b>: 모든 Admin</span>
+          <span><b className="text-amber-400">미리보기</b>: SUPER만</span>
+          <span><b className="text-rose-400">비활성화</b>: 아무도 못 봄</span>
         </div>
 
         <ul className="divide-y divide-border">

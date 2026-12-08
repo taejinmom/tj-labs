@@ -10,6 +10,7 @@ import {
 import {
   Swords, Shuffle, RotateCcw, Search, Users, Scale,
   ClipboardPaste, AlertTriangle, Plus, X, GripVertical, BarChart3,
+  Sword, Trees, Target, Crosshair, ShieldCheck, Handshake, Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { tierRank, laneLabel, normalizeTier } from '@/lib/lol';
@@ -32,6 +33,27 @@ type Lineup = { A: Team; B: Team };
 
 const LANES: Lane[] = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'];
 const LANE_KR: Record<Lane, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
+const LANE_ICONS: Record<Lane, typeof Users> = {
+  TOP: Sword,
+  JUNGLE: Trees,
+  MID: Target,
+  BOT: Crosshair,
+  SUPPORT: ShieldCheck,
+};
+
+function LaneTag({ lane, className = '' }: { lane: string | null; className?: string }) {
+  const first = (lane ?? '').split(',')[0].trim();
+  if (!first || !LANES.includes(first as Lane)) {
+    return <span className={`text-muted-foreground ${className}`}>-</span>;
+  }
+  const Icon = LANE_ICONS[first as Lane];
+  return (
+    <span className={`inline-flex items-center gap-0.5 ${className}`}>
+      <Icon className="h-3 w-3" strokeWidth={2} />
+      {LANE_KR[first as Lane]}
+    </span>
+  );
+}
 
 function toScored(m: ScrimMember): Scored {
   const internal = m.internalTier?.internalTier;
@@ -384,9 +406,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                             className="h-4 w-4"
                           />
                           <span className="flex-1 truncate font-medium">{m.name}</span>
-                          <span className="w-8 text-xs text-muted-foreground">
-                            {laneLabel(m.mainLane).slice(0, 2)}
-                          </span>
+                          <LaneTag lane={m.mainLane} className="w-12 text-xs text-muted-foreground" />
                           <span className="w-16 truncate text-right text-[11px] text-muted-foreground">
                             {m.tierDisplay}
                           </span>
@@ -473,7 +493,8 @@ function LineupPanel({
 }) {
   const statA = teamStat(lineup.A);
   const statB = teamStat(lineup.B);
-  const diff = Math.abs(statA.total - statB.total);
+  const diff = Math.round(Math.abs(statA.total - statB.total) * 10) / 10;
+  const roundTotal = (n: number) => Math.round(n * 10) / 10;
 
   return (
     <div className="rounded-md border border-border bg-card p-4">
@@ -492,9 +513,8 @@ function LineupPanel({
             }
           >
             <Scale className="h-3 w-3" />
-            {statA.total} vs {statB.total} · 차이 {diff}
+            {roundTotal(statA.total)} vs {roundTotal(statB.total)} · 차이 {diff}
             {diff === 0 && ' · 완벽'}
-            {diff > 2 && ' · 재추첨 추천'}
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -628,9 +648,7 @@ function DraggableCard({ id, member }: { id: string; member: Scored }) {
     >
       <GripVertical className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
       <span className="flex-1 truncate font-medium">{member.name}</span>
-      <span className="text-[10px] text-muted-foreground">
-        주{laneLabel(member.mainLane).slice(0, 2)}
-      </span>
+      <LaneTag lane={member.mainLane} className="text-[10px] text-muted-foreground" />
       <span className="w-16 truncate text-right text-[10px] text-muted-foreground">
         {member.tierDisplay}
       </span>
@@ -643,9 +661,7 @@ function DragCard({ member }: { member: Scored }) {
     <div className="flex items-center gap-2 rounded-md border border-[var(--legacy-accent)] bg-background px-2.5 py-1.5 text-xs shadow-lg">
       <GripVertical className="h-3 w-3 flex-shrink-0 text-[var(--legacy-accent)]" />
       <span className="font-medium">{member.name}</span>
-      <span className="text-[10px] text-muted-foreground">
-        주{laneLabel(member.mainLane).slice(0, 2)}
-      </span>
+      <LaneTag lane={member.mainLane} className="text-[10px] text-muted-foreground" />
       <span className="text-[10px] text-muted-foreground">{member.tierDisplay}</span>
     </div>
   );
@@ -663,45 +679,122 @@ function Prediction({ lineup }: { lineup: Lineup }) {
     LANES.flatMap((lane) => (team[lane] ? [{ memberId: team[lane]!.id, lane }] : []));
   const body = JSON.stringify({ teamA: toSlots(lineup.A), teamB: toSlots(lineup.B) });
 
+  // 디바운스 400ms + abort — 드래그 중 lineup이 빠르게 바뀌어도 네트워크 호출을 모아서 한 번만.
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/lolbugi/scrim-stats/predict', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!cancelled) setResult(d); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      fetch('/api/lolbugi/scrim-stats/predict', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+        signal: ac.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) setResult(d); })
+        .catch(() => {}); // AbortError 포함 전부 무시
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
   }, [body]);
 
   if (!result) return null;
+  const probA = Math.round(result.probA * 10) / 10;
   const probB = Math.round((100 - result.probA) * 10) / 10;
-  const skew = Math.abs(result.probA - 50);
+  const skew = Math.abs(probA - 50);
+  const skewTone =
+    skew < 5 ? 'emerald' : skew < 10 ? 'sky' : skew < 20 ? 'amber' : 'rose';
+  const skewLabel =
+    skew < 5 ? '완벽 밸런스' :
+    skew < 10 ? '밸런스 좋음' :
+    skew < 20 ? '한쪽 우세' : '큰 격차';
+  // (주: "재추첨 추천" 문구는 제거)
+  const synergyNotes = result.notes.filter((n) => n.kind === 'synergy');
+  const matchupNotes = result.notes.filter((n) => n.kind === 'matchup');
+
   return (
-    <div className="mb-3 rounded-md border border-border bg-background/40 p-2.5 text-xs">
-      <div className="flex items-center gap-2">
-        <BarChart3 className="h-3.5 w-3.5 text-violet-400" />
-        <span className="text-muted-foreground">내전 기록 기준 예상 승률</span>
-        <span className="font-semibold text-sky-400">A {result.probA}%</span>
-        <span className="text-[10px] text-muted-foreground">({result.tierA})</span>
-        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-rose-400/50">
-          <div className="absolute inset-y-0 left-0 bg-sky-400" style={{ width: `${result.probA}%` }} />
+    <div className="mb-3 overflow-hidden rounded-lg border border-border bg-gradient-to-r from-sky-500/5 via-background to-rose-500/5">
+      {/* 승률 바 */}
+      <div className="px-3.5 pt-3 pb-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[10px]">
+          <div className="flex items-center gap-1.5">
+            <span className="font-bold text-sky-400">A팀</span>
+            <span className="text-muted-foreground">· {result.tierA}</span>
+          </div>
+          <div className="flex items-center gap-1 text-muted-foreground">
+            <BarChart3 className="h-3 w-3 text-violet-400" />
+            예상 승률
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-muted-foreground">{result.tierB} ·</span>
+            <span className="font-bold text-rose-400">B팀</span>
+          </div>
         </div>
-        <span className="text-[10px] text-muted-foreground">({result.tierB})</span>
-        <span className="font-semibold text-rose-400">B {probB}%</span>
-        {skew >= 15 && <span className="rounded border border-amber-400/40 px-1.5 text-[10px] text-amber-400">한쪽 우세 · 재추첨 추천</span>}
+
+        <div className="relative h-6 overflow-hidden rounded-md bg-rose-500/25">
+          <div
+            className="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-500 to-sky-400"
+            style={{ width: `${probA}%` }}
+          />
+          <div className="relative flex h-full items-center justify-between px-3 text-[11px] font-bold">
+            <span className="text-black drop-shadow-sm">{probA}%</span>
+            <span className="text-white drop-shadow-sm">{probB}%</span>
+          </div>
+        </div>
+
+        <div className="mt-2 flex items-center justify-center">
+          <span
+            className={
+              skewTone === 'emerald'
+                ? 'inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400'
+                : skewTone === 'sky'
+                  ? 'inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-400'
+                  : skewTone === 'amber'
+                    ? 'inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-400'
+                    : 'inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-400/10 px-2 py-0.5 text-[10px] font-semibold text-rose-400'
+            }
+          >
+            {skewTone === 'emerald' || skewTone === 'sky'
+              ? <Zap className="h-2.5 w-2.5" />
+              : <AlertTriangle className="h-2.5 w-2.5" />}
+            {skewLabel}
+          </span>
+        </div>
       </div>
-      {result.notes.length > 0 && (
-        <ul className="mt-1.5 space-y-0.5 pl-5 text-[11px] text-muted-foreground">
-          {result.notes.map((n, i) => (
-            <li key={i}>
-              <span className={n.favor === 'A' ? 'text-sky-400' : n.favor === 'B' ? 'text-rose-400' : ''}>
-                {n.kind === 'synergy' ? '궁합' : '맞라인'}
-              </span>{' '}
-              {n.text}
-            </li>
-          ))}
-        </ul>
+
+      {/* 노트 */}
+      {(synergyNotes.length > 0 || matchupNotes.length > 0) && (
+        <div className="grid border-t border-border bg-background/40 md:grid-cols-2 md:divide-x md:divide-border">
+          {synergyNotes.length > 0 && (
+            <div className="px-3.5 py-2.5">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <Handshake className="h-3 w-3 text-emerald-400" /> 궁합 {synergyNotes.length}건
+              </div>
+              <ul className="space-y-0.5 text-[11px]">
+                {synergyNotes.map((n, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span className={n.favor === 'A' ? 'text-sky-400' : 'text-rose-400'}>●</span>
+                    <span className="text-foreground/80">{n.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {matchupNotes.length > 0 && (
+            <div className="px-3.5 py-2.5">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <Swords className="h-3 w-3 text-amber-400" /> 맞라인 {matchupNotes.length}건
+              </div>
+              <ul className="space-y-0.5 text-[11px]">
+                {matchupNotes.map((n, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span className={n.favor === 'A' ? 'text-sky-400' : n.favor === 'B' ? 'text-rose-400' : 'text-muted-foreground'}>●</span>
+                    <span className="text-foreground/80">{n.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
