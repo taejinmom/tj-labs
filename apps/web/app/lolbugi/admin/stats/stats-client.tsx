@@ -24,7 +24,7 @@ export type Player = {
   kda: number; avgAi: number; avgKp: number; mvp: number; ace: number;
   lastPlayedAt: string | null; games30d: number; streak: number; recentForm: string;
   rating: number; baseTier: string; soloTier: string | null; suggestedTier: string | null; tierDelta: number | null;
-  tierDeltaExact: number | null; perfTier: string | null; laneTierAll: string | null; teamAvgTier: string | null; oppAvgTier: string | null;
+  tierDeltaExact: number | null; perfTier: string | null; laneTierAll: string | null; teamAvgTier: string | null; oppAvgTier: string | null; laneOppAvgTier: string | null;
   internalTier: string | null; currentTier: string | null;
   positions: Record<string, PosStat>;
   champions: { championId: number; games: number; wins: number; winRate: number; kda: number }[];
@@ -422,7 +422,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
               <td className={td}><TierBadge tier={p.suggestedTier} /></td>
               <td className={td}><Delta d={p.tierDeltaExact} /></td>
               <td className={`${td} whitespace-nowrap text-[11px] text-muted-foreground`}>
-                {p.teamAvgTier ? `우리 ${p.teamAvgTier} · 상대 ${p.oppAvgTier}` : '-'}
+                {p.teamAvgTier ? `우리 ${p.teamAvgTier} · 상대 ${p.oppAvgTier} · 맞라인 ${p.laneOppAvgTier ?? '-'}` : '-'}
               </td>
               <td className={td}><TierBadge tier={p.perfTier} /></td>
               <td className={td}><TierBadge tier={p.laneTierAll} /></td>
@@ -649,7 +649,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          ['추천 내부티어 (팀 승패)', p.suggestedTier ?? '판수 부족', `시작 ${p.baseTier}${p.tierDeltaExact != null ? ` → ${p.tierDeltaExact > 0 ? '▲' + p.tierDeltaExact : p.tierDeltaExact < 0 ? '▼' + -p.tierDeltaExact : '유지'}단계` : ''} · 우리 팀 평균 ${p.teamAvgTier ?? '-'} · 상대 평균 ${p.oppAvgTier ?? '-'}`],
+          ['추천 내부티어 (팀 승패)', p.suggestedTier ?? '판수 부족', `시작 ${p.baseTier}${p.tierDeltaExact != null ? ` → ${p.tierDeltaExact > 0 ? '▲' + p.tierDeltaExact : p.tierDeltaExact < 0 ? '▼' + -p.tierDeltaExact : '유지'}단계` : ''} · 우리 팀 평균 ${p.teamAvgTier ?? '-'} · 상대 평균 ${p.oppAvgTier ?? '-'} · 맞라인 평균 ${p.laneOppAvgTier ?? '-'}`],
           ['퍼포먼스 체감 (AI 점수)', p.perfTier ?? '판수 부족', '같은 판 9명과 AI 점수 1:1 비교'],
           ['라인전 체감 (전 라인)', p.laneTierAll ?? '판수 부족', `솔랭 ${p.soloTier ?? '-'} · 현재 티어 ${p.currentTier ?? '-'} · 내부티어 ${p.internalTier ?? '-'}`],
           ['승률', `${p.winRate}%`, `${p.games}전 ${p.wins}승`],

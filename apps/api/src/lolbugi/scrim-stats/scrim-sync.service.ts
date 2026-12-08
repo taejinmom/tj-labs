@@ -126,8 +126,8 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     }
     await this.autoLinkMembers();
 
-    // 솔랭 티어·LP: 내전을 새로 한 계정 + 아직 한 번도 안 받아온 계정만
-    const rankTargets = group.filter((g) => targets.has(g.puu_id) || !before.get(g.puu_id)?.soloTierAt);
+    // 솔랭 티어·LP: 내전과 상관없이 매일 그룹 전원 (솔랭은 내전 없이도 매일 바뀌므로)
+    const rankTargets = group;
     for (const [i, g] of rankTargets.entries()) {
       this.progress = `솔랭 티어 ${i + 1}/${rankTargets.length} ${g.riot_name}#${g.riot_tag}`;
       try {
@@ -143,7 +143,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     }
 
     if (targets.size === 0) {
-      return { newMatches: 0, message: rankTargets.length ? `새 내전 없음 — 솔랭 티어 ${rankTargets.length}개만 갱신` : '새 내전 없음 — 건너뜀' };
+      return { newMatches: 0, message: `새 내전 없음 — 솔랭 티어 ${rankTargets.length}명만 갱신` };
     }
 
     // 2) 판수 많은 계정부터 경기 목록 훑기 — 앞 계정에서 찾은 경기가 뒷 계정 몫도 채워준다

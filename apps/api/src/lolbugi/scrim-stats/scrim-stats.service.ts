@@ -134,6 +134,7 @@ export class ScrimStatsService {
     const elo = (mine: number, opp: number) => 1 / (1 + 10 ** ((opp - mine) / 400));
     // 근거: 판마다 우리 팀·상대 팀 평균(그 판 당시)
     const basis = new Map<string, { team: number[]; opp: number[] }>();
+    const laneOppBasis = new Map<string, number[]>(); // 판마다 맞라인 상대의 그 판 당시 티어
 
     const laneOutcome = (x: Row, y: Row): number | null => {
       if (x.laneScore15 != null && y.laneScore15 != null) {
@@ -177,6 +178,11 @@ export class ScrimStatsService {
           if (out != null) { pp.laneGames++; if (out === 1) pp.laneWins++; }
         }
         if (o != null) laneResults.push({ x, y, o });
+        for (const [s, t] of [[x, y], [y, x]] as const) {
+          const arr = laneOppBasis.get(s.key) ?? [];
+          arr.push(R(t.key));
+          laneOppBasis.set(s.key, arr);
+        }
         // 매치업은 키 순서를 고정해 한 줄로
         const [a, b] = x.key < y.key ? [x, y] : [y, x];
         const mk = `${x.position}|${a.key}|${b.key}`;
@@ -293,6 +299,8 @@ export class ScrimStatsService {
         laneTierAll: [...Object.values(v.pos)].reduce((n, pp) => n + pp.laneGames, 0) >= MIN_LANE_GAMES_FOR_TIER
           ? tierName(toScore(LA(key))) : null,
         teamAvgTier: basis.get(key) ? tierName(toScore(basis.get(key)!.team.reduce((a, b) => a + b, 0) / basis.get(key)!.team.length)) : null,
+        laneOppAvgTier: laneOppBasis.get(key)?.length
+          ? tierName(toScore(laneOppBasis.get(key)!.reduce((a, b) => a + b, 0) / laneOppBasis.get(key)!.length)) : null,
         oppAvgTier: basis.get(key) ? tierName(toScore(basis.get(key)!.opp.reduce((a, b) => a + b, 0) / basis.get(key)!.opp.length)) : null,
         internalTier: member?.internalTier?.internalTier ?? null,
         currentTier: member?.currentTier ?? null,
