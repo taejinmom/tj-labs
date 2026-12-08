@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed,
+  Eye, EyeOff, EyeClosed, LayoutGrid, LineChart, Sparkles, SquareDashed,
 } from 'lucide-react';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
@@ -54,9 +54,28 @@ const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeo
 
 const STATUSES: MenuStatus[] = ['PUBLIC', 'PREVIEW', 'HIDDEN'];
 
-export default function SettingsClient({ initial }: { initial: MenuVisibility }) {
+type HomeLayoutKey = 'current' | 'a' | 'b' | 'c';
+const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: typeof LayoutGrid }[] = [
+  { key: 'current', label: '기본',       desc: '좌 메뉴 · 우 최근 활동', Icon: SquareDashed },
+  { key: 'a',       label: '대시보드',    desc: '지표 + 2×2 요약 카드',   Icon: LayoutGrid },
+  { key: 'b',       label: '차트 중심',   desc: '월별 수입/지출 bar',     Icon: LineChart },
+  { key: 'c',       label: '히어로',      desc: '환영 + To-Do/대기/완료', Icon: Sparkles },
+];
+
+export default function SettingsClient({
+  initial,
+  initialLayout,
+}: {
+  initial: MenuVisibility;
+  initialLayout: string;
+}) {
   const router = useRouter();
   const [vis, setVis] = useState<MenuVisibility>(initial);
+  const [layout, setLayout] = useState<HomeLayoutKey>(
+    (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'current') as HomeLayoutKey,
+  );
+  const [layoutDirty, setLayoutDirty] = useState(false);
+  const [layoutSaving, setLayoutSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -93,8 +112,83 @@ export default function SettingsClient({ initial }: { initial: MenuVisibility })
     setDirty(false);
   };
 
+  const saveLayout = async () => {
+    setLayoutSaving(true);
+    try {
+      const r = await fetch('/api/settings/home-layout', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ layout }),
+      });
+      if (!r.ok) {
+        const data = await r.json().catch(() => ({}));
+        throw new Error(data.message || r.statusText);
+      }
+      toast.success('홈 레이아웃 저장됨');
+      setLayoutDirty(false);
+      router.refresh();
+    } catch (err) {
+      toast.error('저장 실패', { description: (err as Error).message });
+    } finally {
+      setLayoutSaving(false);
+    }
+  };
+
   return (
     <>
+      {/* 홈 레이아웃 (테마) */}
+      <section className="mb-4 rounded-md border border-border bg-card p-4">
+        <h2 className="mb-1 text-sm font-semibold">홈 레이아웃 (테마)</h2>
+        <p className="mb-3 text-[11px] text-muted-foreground">
+          /lolbugi/admin 첫 화면에 표시될 레이아웃 · 모든 Admin에게 적용
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {LAYOUT_OPTIONS.map((opt) => {
+            const active = layout === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => { setLayout(opt.key); setLayoutDirty(opt.key !== initialLayout); }}
+                className={
+                  active
+                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-[var(--legacy-accent)] bg-[var(--legacy-accent)]/10 p-3 text-left'
+                    : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40'
+                }
+              >
+                <div className="flex items-center gap-1.5">
+                  <opt.Icon className={`h-4 w-4 ${active ? 'text-[var(--legacy-accent)]' : 'text-muted-foreground'}`} />
+                  <span className="text-sm font-semibold">{opt.label}</span>
+                </div>
+                <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={saveLayout}
+            disabled={!layoutDirty || layoutSaving}
+            className="btn-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {layoutSaving ? '저장 중...' : '레이아웃 저장'}
+          </button>
+          {layoutDirty && (
+            <button
+              type="button"
+              onClick={() => { setLayout((LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'current') as HomeLayoutKey); setLayoutDirty(false); }}
+              className="btn-ghost"
+            >
+              되돌리기
+            </button>
+          )}
+          {layoutDirty && <span className="text-xs text-amber-400">변경사항 저장 안 됨</span>}
+        </div>
+      </section>
+
       <section className="rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, Search, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, RefreshCw, ChevronDown, ChevronUp, Eye, List } from 'lucide-react';
 import { toast } from 'sonner';
 
 type AuditRow = {
@@ -12,7 +12,7 @@ type AuditRow = {
   method: string;
   path: string;
   resource: string | null;
-  action: 'CREATE' | 'UPDATE' | 'DELETE';
+  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'READ' | 'LIST';
   body: string | null;
   statusCode: number | null;
   createdAt: string;
@@ -33,11 +33,13 @@ const ACTION_META: Record<AuditRow['action'], { label: string; Icon: typeof Plus
   CREATE: { label: '생성', Icon: Plus, color: 'text-emerald-400' },
   UPDATE: { label: '수정', Icon: Pencil, color: 'text-sky-400' },
   DELETE: { label: '삭제', Icon: Trash2, color: 'text-rose-400' },
+  READ:   { label: '조회', Icon: Eye,  color: 'text-muted-foreground' },
+  LIST:   { label: '목록', Icon: List, color: 'text-muted-foreground' },
 };
 
 const PAGE_SIZE = 50;
 const RESOURCES = Object.keys(RESOURCE_LABEL);
-const ACTIONS: AuditRow['action'][] = ['CREATE', 'UPDATE', 'DELETE'];
+const ACTIONS: AuditRow['action'][] = ['CREATE', 'UPDATE', 'DELETE', 'READ', 'LIST'];
 
 export default function AuditClient() {
   const [rows, setRows] = useState<AuditRow[]>([]);

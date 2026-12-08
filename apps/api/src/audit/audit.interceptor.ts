@@ -3,21 +3,30 @@ import { Request, Response } from 'express';
 import { Observable, tap } from 'rxjs';
 import { AuditService, AuditEntry } from './audit.service';
 
-// 민감한 필드는 로그에 '***' 로 마스킹
 const SENSITIVE_KEYS = ['password', 'passwordHash', 'token', 'refreshToken', 'accessToken', 'secret'];
 
-// 감사 로그에서 제외할 path prefix — 조회성·인프라성 트래픽, 로그 그 자체
+// 기록 완전 제외 — 인프라/폴링/메타 트래픽
 const EXCLUDE_PATHS = [
   '/api/auth/me',
-  '/api/auth/login',
-  '/api/auth/logout',
   '/api/auth/refresh',
-  '/api/auth/google',
   '/api/logs',
   '/api/audit',
-  '/api/lolbugi/scrim-stats/sync',
+  '/api/lolbugi/scrim-stats/sync',             // 상태 폴링 POST 중복 방지는 dedupe에서 처리
+  '/api/lolbugi/scrim-stats/champions',        // 외부 CDN 메타
   '/api/access-requests/count-pending',
+  '/api/settings/menu-visibility',             // 매 페이지 로드마다 호출
+  '/api/settings/home-layout',                 // 매 홈 로드마다 호출
+  '/api/settings/stats-tabs',                  // 매 통계 로드마다 호출
 ];
+
+// GET 중에서도 특히 조회성 노이즈가 커서 완전 제외
+const EXCLUDE_GET_PATHS = [
+  '/api/lolbugi/transactions/balance',         // 홈/장부 매 로드마다
+];
+
+// GET 반복 호출 억제 — 같은 유저 · 같은 path는 N초 동안 한 번만 기록
+const DEDUP_WINDOW_MS = 60_000;
+const MAX_DEDUP_ENTRIES = 2000;
 
 function sanitizeBody(body: unknown): string | null {
   if (body == null) return null;
@@ -41,7 +50,6 @@ function sanitizeBody(body: unknown): string | null {
   }
 }
 
-// /api/lolbugi/members/5 → resource="member"
 function extractResource(path: string): string | null {
   const m = path.match(/^\/api\/(?:lolbugi\/)?([a-z-]+)/i);
   if (!m) return null;
@@ -55,71 +63,92 @@ function extractResource(path: string): string | null {
     'access-requests': 'access-request',
     settings: 'setting',
     'scrim-stats': 'scrim-stat',
+    audit: 'audit',
+    logs: 'log',
+    auth: 'auth',
   };
   return map[raw] ?? raw;
 }
 
 function actionFor(method: string, path: string): AuditEntry['action'] {
   if (method === 'DELETE') return 'DELETE';
-  if (method === 'POST') {
-    // POST /xxx/:id/approve 같은 하위 액션도 CREATE 로 봐두면 충분
-    return 'CREATE';
-  }
-  return 'UPDATE';
+  if (method === 'POST') return 'CREATE';
+  if (method === 'PATCH' || method === 'PUT') return 'UPDATE';
+  // GET
+  // /api/lolbugi/members/5 → READ (상세)
+  // /api/lolbugi/members → LIST (목록)
+  const stripped = path.replace(/\?.*$/, '').replace(/\/+$/, '');
+  const segs = stripped.split('/').filter(Boolean);
+  // ['api','lolbugi','members','5'] 또는 ['api','lolbugi','members']
+  const last = segs[segs.length - 1];
+  // 숫자/UUID류의 상세 조회
+  const isId = /^\d+$/.test(last) || /^[0-9a-f-]{8,}$/i.test(last);
+  return isId ? 'READ' : 'LIST';
 }
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
+  // 같은 유저가 같은 GET을 반복 호출하면 1분 동안 한 번만 기록
+  private recentRead = new Map<string, number>();
+
   constructor(private readonly audit: AuditService) {}
+
+  private shouldDedupe(key: string): boolean {
+    const now = Date.now();
+    const last = this.recentRead.get(key);
+    if (last && now - last < DEDUP_WINDOW_MS) return true;
+    // 간단한 TTL — 크기 초과 시 oldest 비우기
+    if (this.recentRead.size >= MAX_DEDUP_ENTRIES) {
+      const cutoff = now - DEDUP_WINDOW_MS;
+      for (const [k, t] of this.recentRead) {
+        if (t < cutoff) this.recentRead.delete(k);
+      }
+    }
+    this.recentRead.set(key, now);
+    return false;
+  }
 
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = ctx.switchToHttp().getRequest<Request & { user?: { sub?: number; username?: string; name?: string; role?: string } }>();
     const res = ctx.switchToHttp().getResponse<Response>();
 
     const method = req.method;
-    if (method !== 'POST' && method !== 'PATCH' && method !== 'DELETE') {
-      return next.handle();
-    }
-    const path = req.originalUrl || req.url;
+    const path = (req.originalUrl || req.url).slice(0, 500);
+
     if (EXCLUDE_PATHS.some((p) => path.startsWith(p))) {
       return next.handle();
     }
+    if (method === 'GET' && EXCLUDE_GET_PATHS.some((p) => path.startsWith(p))) {
+      return next.handle();
+    }
 
-    const bodySnapshot = sanitizeBody(req.body);
+    const user = req.user ?? {};
+    const userKey = user.sub ?? user.username ?? 'anon';
+
+    // 읽기 요청은 중복 억제 (같은 유저 · 같은 path · 같은 method)
+    if (method === 'GET') {
+      const dedupeKey = `${userKey}|${method}|${path.replace(/\?.*$/, '')}`;
+      if (this.shouldDedupe(dedupeKey)) return next.handle();
+    }
+
+    const bodySnapshot = method === 'GET' ? null : sanitizeBody(req.body);
     const resource = extractResource(path);
     const action = actionFor(method, path);
-    const user = req.user ?? {};
 
-    return next.handle().pipe(
-      tap({
-        next: () => {
-          void this.audit.log({
-            actorId: typeof user.sub === 'number' ? user.sub : null,
-            actorName: user.name ?? user.username ?? null,
-            actorRole: user.role ?? null,
-            method,
-            path: path.slice(0, 500),
-            resource,
-            action,
-            body: bodySnapshot,
-            statusCode: res.statusCode,
-          });
-        },
-        error: () => {
-          // 실패한 요청도 기록
-          void this.audit.log({
-            actorId: typeof user.sub === 'number' ? user.sub : null,
-            actorName: user.name ?? user.username ?? null,
-            actorRole: user.role ?? null,
-            method,
-            path: path.slice(0, 500),
-            resource,
-            action,
-            body: bodySnapshot,
-            statusCode: res.statusCode || 500,
-          });
-        },
-      }),
-    );
+    const write = () => {
+      void this.audit.log({
+        actorId: typeof user.sub === 'number' ? user.sub : null,
+        actorName: user.name ?? user.username ?? null,
+        actorRole: user.role ?? null,
+        method,
+        path,
+        resource,
+        action,
+        body: bodySnapshot,
+        statusCode: res.statusCode || 500,
+      });
+    };
+
+    return next.handle().pipe(tap({ next: write, error: write }));
   }
 }

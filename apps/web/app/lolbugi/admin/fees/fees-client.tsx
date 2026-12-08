@@ -276,24 +276,6 @@ export default function FeesClient({ data }: { data: Data }) {
         />
       </div>
 
-      {statusFilter !== 'ALL' && (
-        <div className="mt-3 flex items-center gap-2 rounded-md border border-[var(--legacy-accent)]/40 bg-[var(--legacy-accent)]/10 px-3 py-2 text-xs text-[var(--legacy-accent)]">
-          <span>
-            {statusFilter === 'PAID' && '납부 완료'}
-            {statusFilter === 'UNPAID' && '미납'}
-            {statusFilter === 'LEFT' && '나감'}
-            {statusFilter === 'NONE' && '기록 없음'}
-            {' '}상태만 표시 중
-          </span>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ALL')}
-            className="ml-auto text-muted-foreground hover:text-foreground"
-          >
-            필터 해제
-          </button>
-        </div>
-      )}
 
       {/* 회원별 상태 테이블 */}
       <div className="mt-4 overflow-x-auto rounded-md border border-border">

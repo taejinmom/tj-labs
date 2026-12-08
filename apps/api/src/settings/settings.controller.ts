@@ -28,6 +28,12 @@ class StatsTabsDto {
   @IsOptional() @IsBoolean() accounts?: boolean;
 }
 
+const LAYOUTS = ['current', 'a', 'b', 'c'] as const;
+class HomeLayoutDto {
+  @IsIn(LAYOUTS as unknown as string[])
+  layout!: 'current' | 'a' | 'b' | 'c';
+}
+
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly svc: SettingsService) {}
@@ -54,5 +60,17 @@ export class SettingsController {
   @Roles('SUPER')
   setStatsTabs(@Body() dto: StatsTabsDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return this.svc.setStatsTabVisibility(dto, admin.username);
+  }
+
+  @Get('home-layout')
+  @Public()
+  async getHomeLayout() {
+    return { layout: await this.svc.getHomeLayout() };
+  }
+
+  @Patch('home-layout')
+  @Roles('SUPER')
+  async setHomeLayout(@Body() dto: HomeLayoutDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return { layout: await this.svc.setHomeLayout(dto.layout, admin.username) };
   }
 }

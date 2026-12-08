@@ -8,7 +8,7 @@ export type AuditEntry = {
   method: string;
   path: string;
   resource: string | null;
-  action: 'CREATE' | 'UPDATE' | 'DELETE';
+  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'READ' | 'LIST';
   body: string | null;
   statusCode: number | null;
 };

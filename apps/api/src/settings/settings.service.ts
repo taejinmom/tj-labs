@@ -34,6 +34,12 @@ const DEFAULT_STATS_TABS: StatsTabVisibility = {
 };
 const STATS_TABS_KEY = 'stats.tabs.visibility';
 
+// 홈 화면 레이아웃
+export const HOME_LAYOUTS = ['current', 'a', 'b', 'c'] as const;
+export type HomeLayout = typeof HOME_LAYOUTS[number];
+const HOME_LAYOUT_KEY = 'home.layout';
+const DEFAULT_HOME_LAYOUT: HomeLayout = 'current';
+
 function coerceStatus(v: unknown): MenuStatus | null {
   if (v === 'PUBLIC' || v === 'PREVIEW' || v === 'HIDDEN') return v;
   // 레거시 boolean → enum 변환 (true→PUBLIC, false→HIDDEN)
@@ -105,5 +111,24 @@ export class SettingsService {
       update: { value: JSON.stringify(next), updatedBy },
     });
     return next;
+  }
+
+  async getHomeLayout(): Promise<HomeLayout> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: HOME_LAYOUT_KEY } });
+    if (!row) return DEFAULT_HOME_LAYOUT;
+    const v = row.value.replace(/"/g, '');
+    return (HOME_LAYOUTS as readonly string[]).includes(v) ? (v as HomeLayout) : DEFAULT_HOME_LAYOUT;
+  }
+
+  async setHomeLayout(layout: HomeLayout, updatedBy: string): Promise<HomeLayout> {
+    if (!(HOME_LAYOUTS as readonly string[]).includes(layout)) {
+      throw new Error(`Invalid layout: ${layout}`);
+    }
+    await this.prisma.appSetting.upsert({
+      where: { key: HOME_LAYOUT_KEY },
+      create: { key: HOME_LAYOUT_KEY, value: JSON.stringify(layout), updatedBy },
+      update: { value: JSON.stringify(layout), updatedBy },
+    });
+    return layout;
   }
 }
