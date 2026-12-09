@@ -31,6 +31,7 @@ type Cell = {
   status: string;
   paidAt: string | null;
   note: string | null;
+  exempt?: boolean;
 };
 
 type Row = {
@@ -38,6 +39,7 @@ type Row = {
   name: string;
   joinedAt: string;
   memberStatus: string;
+  autoExempt?: boolean;
   cell: Cell | null;
 };
 
@@ -50,6 +52,7 @@ type Data = {
     paidCount: number;
     paidAmount: number;
     unpaidCount: number;
+    exemptCount?: number;
     leftCount: number;
   };
 };
@@ -74,12 +77,13 @@ function next(p: Period): Period {
   return p.quarter === 4 ? { year: p.year + 1, quarter: 1 } : { year: p.year, quarter: p.quarter + 1 };
 }
 
-// 정렬용: 납부 > 미납 > 나감 > NONE
+// 정렬용: 납부 > 미납 > 면제 > 나감 > NONE
 const STATUS_RANK: Record<string, number> = {
   PAID: 0,
   UNPAID: 1,
-  LEFT: 2,
-  NONE: 3,
+  EXEMPT: 2,
+  LEFT: 3,
+  NONE: 4,
 };
 
 type TableRow = Row & { _status: string; _statusRank: number; _amount: number };
@@ -198,7 +202,10 @@ export default function FeesClient({ data }: { data: Data }) {
 
   const tableRows: TableRow[] = useMemo(() => {
     const all = rows.map((r) => {
-      const status = r.cell?.status ?? 'NONE';
+      // 자동 면제: 서버가 지정했거나(autoExempt) cell에 exempt 플래그 있음
+      const exempt = !!(r.autoExempt || r.cell?.exempt);
+      const raw = r.cell?.status ?? 'NONE';
+      const status = exempt ? 'EXEMPT' : raw;
       return {
         ...r,
         _status: status,
@@ -207,7 +214,7 @@ export default function FeesClient({ data }: { data: Data }) {
       };
     });
     if (statusFilter === 'ALL') return all;
-    // 미납 필터는 UNPAID + NONE(기록 없음) 포함 — summary의 unpaidCount와 일치시킴
+    // 미납 필터는 UNPAID + NONE만 (면제 제외)
     if (statusFilter === 'UNPAID') {
       return all.filter((r) => r._status === 'UNPAID' || r._status === 'NONE');
     }
@@ -317,7 +324,8 @@ export default function FeesClient({ data }: { data: Data }) {
           <tbody>
             {pagedRows.map((row, i) => {
               const cell = row.cell;
-              const status = cell?.status ?? 'NONE';
+              const exempt = !!(row.autoExempt || cell?.exempt);
+              const status = exempt ? 'EXEMPT' : (cell?.status ?? 'NONE');
               const isPending = pending.has(row.memberId);
               return (
                 <tr
@@ -422,6 +430,13 @@ function StatusBadge({ status }: { status: string }) {
       </span>
     );
   }
+  if (status === 'EXEMPT') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-400/10 px-2 py-0.5 text-xs font-semibold text-sky-300" title="첫 달 제외 룰로 자동 면제">
+        면제
+      </span>
+    );
+  }
   if (status === 'UNPAID') {
     return (
       <span className="inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
@@ -433,6 +448,13 @@ function StatusBadge({ status }: { status: string }) {
     return (
       <span className="inline-flex rounded border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground">
         나감
+      </span>
+    );
+  }
+  if (status === 'NONE') {
+    return (
+      <span className="inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+        미납
       </span>
     );
   }

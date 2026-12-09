@@ -7,6 +7,7 @@ import {
   calcMidJoinFee,
   getCurrentPeriod,
   periodCompare,
+  suggestFeeFor,
   Period,
   recentPeriods,
   DEFAULT_QUARTER_FEE,
@@ -198,10 +199,14 @@ export class FeesService {
     let paidCount = 0;
     let paidAmount = 0;
     let unpaidCount = 0;
+    let exemptCount = 0;
     let leftCount = 0;
 
     const rows = members.map((m) => {
       const fee = feeMap.get(m.id);
+      // 가입일 기준 자동 면제 판정 — "첫 달 제외" 룰로 추천 금액이 0이면 면제
+      const autoExempt = suggestFeeFor(m.joinedAt, { year, quarter }) === 0;
+
       const cell = fee
         ? {
             id: fee.id,
@@ -209,15 +214,19 @@ export class FeesService {
             status: fee.status,
             paidAt: fee.paidAt ? fee.paidAt.toISOString() : null,
             note: fee.note,
+            exempt: autoExempt && fee.amount === 0,
           }
         : null;
 
       if (cell) {
-        if (cell.status === 'PAID') {
+        if (cell.exempt) exemptCount++;
+        else if (cell.status === 'PAID') {
           paidCount++;
           paidAmount += cell.amount;
         } else if (cell.status === 'UNPAID') unpaidCount++;
         else if (cell.status === 'LEFT') leftCount++;
+      } else if (autoExempt) {
+        exemptCount++;
       } else {
         unpaidCount++;
       }
@@ -227,6 +236,7 @@ export class FeesService {
         name: m.name,
         joinedAt: m.joinedAt.toISOString(),
         memberStatus: m.status,
+        autoExempt,
         cell,
       };
     });
@@ -240,6 +250,7 @@ export class FeesService {
         paidCount,
         paidAmount,
         unpaidCount,
+        exemptCount,
         leftCount,
       },
     };

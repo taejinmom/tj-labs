@@ -74,13 +74,34 @@ export function recentPeriods(count: number, base?: Period): Period[] {
   return periods;
 }
 
-// 중간가입 월할: 가입월이 분기 중간이면 남은 개월 수 × monthlyRate
-// 예: 2분기(3,4,5월) 4월 가입 → 남은 2개월(4,5월) × 1600 = 3200
-export function calcMidJoinFee(
-  joinedAt: Date,
-  period: Period,
-  monthlyRate = DEFAULT_MONTHLY_RATE,
-): number {
+// 추천 분기 회비 — "첫 달 제외" 룰
+//   분기 첫 달 가입 → 정액 5000
+//   중간 달 가입    → (가입 다음 월부터 남은 개월) × 1600
+//   마지막 달 가입  → 0 (면제)
+//   분기 밖 가입    → 분기 전이면 정액 5000, 분기 후면 0 (해당 없음)
+export function suggestFeeFor(joinedAt: Date, period: Period, monthlyRate = DEFAULT_MONTHLY_RATE): number {
+  const months = getQuarterMonths(period.quarter);
+  const joinY = joinedAt.getFullYear();
+  const joinM = joinedAt.getMonth() + 1;
+  // Q1이 12·1·2이라 계산 시 "분기 시작 연도" 보정이 필요하지만, 보통 가입은 분기 중이거나 이후이므로 단순 월 비교로 충분
+  const joinPeriodKey = (joinY * 100) + joinM;
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  // 분기 1월 경계 보정: Q1 (12,1,2) 시작 연도는 period.year - 1
+  const quarterStartYear = period.quarter === 1 && firstMonth === 12 ? period.year - 1 : period.year;
+  const quarterEndYear = period.year;
+  const quarterStart = quarterStartYear * 100 + firstMonth;
+  const quarterEnd = quarterEndYear * 100 + lastMonth;
+  if (joinPeriodKey < quarterStart) return DEFAULT_QUARTER_FEE; // 분기 전 가입 — 정액
+  if (joinPeriodKey > quarterEnd) return 0;                      // 분기 후 가입 — 해당 없음
+  const idx = months.indexOf(joinM);
+  if (idx <= 0) return DEFAULT_QUARTER_FEE;                      // 첫 달 가입
+  const remaining = months.length - idx - 1;                     // 가입 다음 월부터
+  return remaining * monthlyRate;
+}
+
+// 호환용 — 기존 호출부가 남아있다면
+export function calcMidJoinFee(joinedAt: Date, period: Period, monthlyRate = DEFAULT_MONTHLY_RATE): number {
   const months = getQuarterMonths(period.quarter);
   const joinMonth = joinedAt.getMonth() + 1;
   const monthIdx = months.indexOf(joinMonth);
