@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -15,6 +16,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
+import { ADMIN_ROLES } from '../admins/dto/create-admin.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('SUPER')
@@ -38,7 +40,11 @@ export class AccessRequestsController {
     @Body() body: { role?: string },
     @CurrentAdmin() current: AdminJwtPayload,
   ) {
-    return this.svc.approve(id, current.sub, body?.role ?? 'ADMIN');
+    const role = body?.role ?? 'ADMIN';
+    if (!(ADMIN_ROLES as readonly string[]).includes(role)) {
+      throw new BadRequestException(`role 은 ${ADMIN_ROLES.join(', ')} 중 하나여야 합니다.`);
+    }
+    return this.svc.approve(id, current.sub, role);
   }
 
   @Post(':id/reject')

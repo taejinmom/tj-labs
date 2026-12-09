@@ -5,9 +5,28 @@ import {
   Min,
   Max,
   IsBoolean,
+  IsIn,
+  IsDateString,
+  ValidateIf,
 } from 'class-validator';
 
+export const MEMBER_STATUSES = ['ACTIVE', 'LEFT'] as const;
+
 export class CreateMemberDto {
+  // 탈퇴는 삭제가 아니라 상태로 남긴다 — 회비·참가비 기록과 잔액이 보존되도록
+  @IsOptional()
+  @IsIn(MEMBER_STATUSES as unknown as string[])
+  status?: string;
+
+  @IsOptional()
+  @IsDateString()
+  joinedAt?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsDateString()
+  leftAt?: string | null;
+
   @IsString()
   name!: string;
 

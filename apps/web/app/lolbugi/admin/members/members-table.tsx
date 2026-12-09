@@ -43,10 +43,13 @@ export default function MembersTable({ members }: { members: Member[] }) {
   } = useTable<Row>(rows, { initialSort: { key: 'name', dir: 'asc' }, urlKey: 'm' });
 
   const handleDelete = async (m: Row) => {
-    if (!confirm(`'${m.name}' 회원을 삭제할까요?\n\n관련 회비/이벤트 기록도 모두 삭제됩니다.`)) return;
+    if (!confirm(`'${m.name}' 회원을 삭제할까요?\n\n회비·참가비 기록이 있는 회원은 삭제되지 않습니다. 그만둔 회원은 수정 화면에서 '탈퇴'로 바꿔 주세요.`)) return;
     try {
       const r = await fetch(`/api/lolbugi/members/${m.id}`, { method: 'DELETE' });
-      if (!r.ok && r.status !== 204) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok && r.status !== 204) {
+        const d = await r.json().catch(() => null);
+        throw new Error(d?.message || `HTTP ${r.status}`);
+      }
       toast.success(`${m.name} 삭제됨`);
       router.refresh();
     } catch (e) {

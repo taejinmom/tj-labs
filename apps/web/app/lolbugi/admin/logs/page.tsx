@@ -1,7 +1,9 @@
 import { ScrollText } from 'lucide-react';
 import LogsClient from './logs-client';
+import { requireSuper } from '@/lib/require-super';
 
-export default function LogsPage() {
+export default async function LogsPage() {
+  await requireSuper();
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
       <div className="mb-6 flex items-center gap-3">

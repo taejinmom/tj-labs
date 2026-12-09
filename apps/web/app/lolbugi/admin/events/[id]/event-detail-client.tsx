@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useTable } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
@@ -57,6 +58,8 @@ export default function EventDetailClient({
     event.feePerPerson != null ? String(event.feePerPerson) : '',
   );
   const [newTeam, setNewTeam] = useState<string>('');
+  // 참가 신청만 한 사람이 수금액에 잡히지 않도록 기본은 미납
+  const [newPaid, setNewPaid] = useState(false);
   const [addMessage, setAddMessage] = useState<string | null>(null);
 
   const alreadyParticipating = new Set(event.participations.map((p) => p.memberId));
@@ -86,6 +89,7 @@ export default function EventDetailClient({
       const payload: Record<string, unknown> = {
         memberId: parseInt(newMemberId, 10),
         amount: newAmount === '' ? 0 : parseInt(newAmount, 10),
+        status: newPaid ? 'PAID' : 'UNPAID',
       };
       if (newTeam) payload.team = newTeam;
 
@@ -101,6 +105,7 @@ export default function EventDetailClient({
       setNewMemberId('');
       setNewAmount(event.feePerPerson != null ? String(event.feePerPerson) : '');
       setNewTeam('');
+      setNewPaid(false);
       await refresh();
     } catch (err) {
       setAddMessage(`에러: ${(err as Error).message}`);
@@ -109,40 +114,32 @@ export default function EventDetailClient({
     }
   };
 
-  const handleToggleStatus = async (p: Participation) => {
-    const newStatus = p.status === 'PAID' ? 'UNPAID' : 'PAID';
+  // 참가자 변경 공통 — 실패하면 조용히 넘어가지 않고 알린다
+  const patchParticipation = async (p: Participation, init: RequestInit, failMsg: string) => {
     const res = await fetch(`/api/lolbugi/events/${event.id}/participations/${p.id}`, {
-      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
+      ...init,
     });
     if (res.ok) await refresh();
+    else toast.error(failMsg, { description: `${res.status} ${res.statusText}` });
   };
 
-  const handleUpdateAmount = async (p: Participation, amount: number) => {
-    const res = await fetch(`/api/lolbugi/events/${event.id}/participations/${p.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount }),
-    });
-    if (res.ok) await refresh();
-  };
+  const handleToggleStatus = (p: Participation) =>
+    patchParticipation(
+      p,
+      { method: 'PATCH', body: JSON.stringify({ status: p.status === 'PAID' ? 'UNPAID' : 'PAID' }) },
+      '납부 상태 변경 실패',
+    );
 
-  const handleUpdateTeam = async (p: Participation, team: string) => {
-    const res = await fetch(`/api/lolbugi/events/${event.id}/participations/${p.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ team: team || null }),
-    });
-    if (res.ok) await refresh();
-  };
+  const handleUpdateAmount = (p: Participation, amount: number) =>
+    patchParticipation(p, { method: 'PATCH', body: JSON.stringify({ amount }) }, '금액 변경 실패');
+
+  const handleUpdateTeam = (p: Participation, team: string) =>
+    patchParticipation(p, { method: 'PATCH', body: JSON.stringify({ team: team || null }) }, '팀 변경 실패');
 
   const handleRemoveParticipation = async (p: Participation) => {
     if (!confirm(`${p.member.name} 님을 참가자에서 제외하시겠어요?`)) return;
-    const res = await fetch(`/api/lolbugi/events/${event.id}/participations/${p.id}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) await refresh();
+    await patchParticipation(p, { method: 'DELETE' }, '참가자 제외 실패');
   };
 
   const handleDeleteEvent = async () => {
@@ -151,6 +148,9 @@ export default function EventDetailClient({
     if (res.ok || res.status === 204) {
       router.push(returnUrl);
       router.refresh();
+    } else {
+      const d = await res.json().catch(() => null);
+      toast.error('이벤트 삭제 실패', { description: d?.message || `${res.status}` });
     }
   };
 
@@ -224,6 +224,10 @@ export default function EventDetailClient({
                 placeholder="재홍팀 등"
                 className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
               />
+            </label>
+            <label className="flex items-center gap-1.5 self-end pb-2 text-xs">
+              <input type="checkbox" checked={newPaid} onChange={(e) => setNewPaid(e.target.checked)} />
+              이미 냈음
             </label>
             <button type="submit" disabled={adding} className="btn-primary">
               {adding ? '추가 중...' : '+ 추가'}

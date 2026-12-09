@@ -11,6 +11,7 @@ import { LogsModule } from './logs/logs.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuditModule } from './audit/audit.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { RolesGuard } from './auth/roles.guard';
 
 @Module({
   imports: [
@@ -34,6 +35,8 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
     // 전역 가드: 모든 라우트가 기본적으로 인증 필요.
     // @Public() 데코레이터가 붙은 라우트만 예외 (예: POST /auth/login).
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // @Roles() 는 이 가드가 있어야 실제로 검사된다 — 인증 가드 다음에 돌아 req.admin 을 본다.
+    { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
 export class AppModule {}

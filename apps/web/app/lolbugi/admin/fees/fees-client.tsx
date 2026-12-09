@@ -11,6 +11,20 @@ import { useTable } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
 
+// 저장 요청 — 실패하면 서버 메시지를 담아 던진다 (성공 토스트가 거짓으로 뜨지 않게)
+async function send(url: string, init: RequestInit): Promise<void> {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
+  if (res.ok) return;
+  let msg = res.statusText;
+  try {
+    const d = await res.json();
+    msg = Array.isArray(d.message) ? d.message.join(', ') : d.message || msg;
+  } catch {
+    // 본문 없는 오류
+  }
+  throw new Error(`${res.status} ${msg}`);
+}
+
 type Cell = {
   id: number;
   amount: number;
@@ -87,9 +101,8 @@ export default function FeesClient({ data }: { data: Data }) {
       const amount = useMonthly
         ? suggestAmount(new Date(row.joinedAt), period.quarter)
         : DEFAULT_QUARTER_FEE;
-      await fetch('/api/lolbugi/fees', {
+      await send('/api/lolbugi/fees', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           memberId: row.memberId,
           year: period.year,
@@ -100,6 +113,8 @@ export default function FeesClient({ data }: { data: Data }) {
       });
       toast.success(`${row.name} 납부 기록됨`);
       router.refresh();
+    } catch (e) {
+      toast.error('납부 기록 실패', { description: (e as Error).message });
     } finally {
       markPending(row.memberId, false);
     }
@@ -109,18 +124,16 @@ export default function FeesClient({ data }: { data: Data }) {
     markPending(row.memberId, true);
     try {
       if (row.cell) {
-        await fetch(`/api/lolbugi/fees/${row.cell.id}`, {
+        await send(`/api/lolbugi/fees/${row.cell.id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             status,
             amount: status === 'PAID' ? row.cell.amount || DEFAULT_QUARTER_FEE : 0,
           }),
         });
       } else {
-        await fetch('/api/lolbugi/fees', {
+        await send('/api/lolbugi/fees', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             memberId: row.memberId,
             year: period.year,
@@ -131,6 +144,8 @@ export default function FeesClient({ data }: { data: Data }) {
         });
       }
       router.refresh();
+    } catch (e) {
+      toast.error('상태 변경 실패', { description: (e as Error).message });
     } finally {
       markPending(row.memberId, false);
     }
@@ -141,9 +156,11 @@ export default function FeesClient({ data }: { data: Data }) {
     if (!confirm(`${row.name} 의 ${period.year} ${period.quarter}분기 회비 기록을 삭제할까요?`)) return;
     markPending(row.memberId, true);
     try {
-      await fetch(`/api/lolbugi/fees/${row.cell.id}`, { method: 'DELETE' });
+      await send(`/api/lolbugi/fees/${row.cell.id}`, { method: 'DELETE' });
       toast.success('삭제됨');
       router.refresh();
+    } catch (e) {
+      toast.error('삭제 실패', { description: (e as Error).message });
     } finally {
       markPending(row.memberId, false);
     }
@@ -160,13 +177,14 @@ export default function FeesClient({ data }: { data: Data }) {
     }
     markPending(row.memberId, true);
     try {
-      await fetch(`/api/lolbugi/fees/${row.cell.id}`, {
+      await send(`/api/lolbugi/fees/${row.cell.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: n, status: n > 0 ? 'PAID' : 'UNPAID' }),
       });
       toast.success('수정됨');
       router.refresh();
+    } catch (e) {
+      toast.error('금액 수정 실패', { description: (e as Error).message });
     } finally {
       markPending(row.memberId, false);
     }

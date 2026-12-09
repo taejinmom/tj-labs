@@ -1,6 +1,7 @@
 import { Settings } from 'lucide-react';
 import { serverFetch } from '@/lib/api';
 import SettingsClient from './settings-client';
+import { requireSuper } from '@/lib/require-super';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 type MenuVisibility = Record<string, MenuStatus>;
@@ -19,6 +20,7 @@ async function getData() {
 }
 
 export default async function SettingsPage() {
+  await requireSuper();
   const { visibility, layout } = await getData();
   return (
     <main className="mx-auto max-w-3xl px-6 py-8">

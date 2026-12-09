@@ -23,7 +23,14 @@ type Member = {
   recruitChat: boolean;
   mainChat: boolean;
   internalTier: { internalTier: string } | null;
+  status: string;
+  joinedAt: string;
+  leftAt: string | null;
 };
+
+// 서버 시각(UTC) → 한국 날짜 YYYY-MM-DD
+const kstDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) : '';
 
 type FormState = {
   name: string;
@@ -40,6 +47,8 @@ type FormState = {
   noticeChat: boolean;
   recruitChat: boolean;
   mainChat: boolean;
+  status: string;
+  joinedAt: string;
 };
 
 function toFormState(m: Member): FormState {
@@ -58,6 +67,8 @@ function toFormState(m: Member): FormState {
     noticeChat: m.noticeChat,
     recruitChat: m.recruitChat,
     mainChat: m.mainChat,
+    status: m.status ?? 'ACTIVE',
+    joinedAt: kstDate(m.joinedAt),
   };
 }
 
@@ -114,7 +125,7 @@ export default function EditForm({ member, returnUrl }: { member: Member; return
   };
 
   const handleDelete = async () => {
-    if (!confirm(`정말 "${member.name}" 님을 삭제하시겠어요? 관련 회비 기록도 모두 삭제됩니다.`)) return;
+    if (!confirm(`정말 "${member.name}" 님을 삭제하시겠어요?\n회비·참가비 기록이 있는 회원은 삭제되지 않으니, 그만둔 회원은 상태를 '탈퇴'로 바꿔 주세요.`)) return;
     setDeleting(true);
     try {
       const res = await fetch(`/api/lolbugi/members/${member.id}`, { method: 'DELETE' });
@@ -146,6 +157,16 @@ export default function EditForm({ member, returnUrl }: { member: Member; return
         <Field label="현티어" value={form.currentTier} onChange={(v) => handleChange('currentTier', v)} />
         <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
         <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
+        <Field label="가입일 (회비 월할 계산 기준)" type="date" value={form.joinedAt} onChange={(v) => handleChange('joinedAt', v)} />
+        <label className="flex flex-col gap-1">
+          <span className="form-label">
+            상태{member.status === 'LEFT' && member.leftAt ? ` (탈퇴일 ${kstDate(member.leftAt)})` : ''}
+          </span>
+          <select value={form.status} onChange={(e) => handleChange('status', e.target.value)} className="form-input">
+            <option value="ACTIVE">활동</option>
+            <option value="LEFT">탈퇴</option>
+          </select>
+        </label>
       </div>
 
       <div className="mt-3">

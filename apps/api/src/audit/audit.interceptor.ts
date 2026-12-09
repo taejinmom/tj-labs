@@ -14,14 +14,14 @@ const EXCLUDE_PATHS = [
   '/api/lolbugi/scrim-stats/sync',             // 상태 폴링 POST 중복 방지는 dedupe에서 처리
   '/api/lolbugi/scrim-stats/champions',        // 외부 CDN 메타
   '/api/access-requests/count-pending',
+];
+
+// GET 중에서도 특히 조회성 노이즈가 커서 완전 제외 (같은 경로의 변경 요청은 기록한다)
+const EXCLUDE_GET_PATHS = [
+  '/api/lolbugi/transactions/balance',         // 홈/장부 매 로드마다
   '/api/settings/menu-visibility',             // 매 페이지 로드마다 호출
   '/api/settings/home-layout',                 // 매 홈 로드마다 호출
   '/api/settings/stats-tabs',                  // 매 통계 로드마다 호출
-];
-
-// GET 중에서도 특히 조회성 노이즈가 커서 완전 제외
-const EXCLUDE_GET_PATHS = [
-  '/api/lolbugi/transactions/balance',         // 홈/장부 매 로드마다
 ];
 
 // GET 반복 호출 억제 — 같은 유저 · 같은 path는 N초 동안 한 번만 기록
@@ -109,7 +109,8 @@ export class AuditInterceptor implements NestInterceptor {
   }
 
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const req = ctx.switchToHttp().getRequest<Request & { user?: { sub?: number; username?: string; name?: string; role?: string } }>();
+    // 인증 가드가 로그인한 관리자를 req.admin 에 넣는다 (req.user 가 아님)
+    const req = ctx.switchToHttp().getRequest<Request & { admin?: { sub?: number; username?: string; name?: string | null; role?: string } }>();
     const res = ctx.switchToHttp().getResponse<Response>();
 
     const method = req.method;
@@ -122,7 +123,7 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const user = req.user ?? {};
+    const user = req.admin ?? {};
     const userKey = user.sub ?? user.username ?? 'anon';
 
     // 읽기 요청은 중복 억제 (같은 유저 · 같은 path · 같은 method)
@@ -135,7 +136,11 @@ export class AuditInterceptor implements NestInterceptor {
     const resource = extractResource(path);
     const action = actionFor(method, path);
 
-    const write = () => {
+    // 오류가 난 시점엔 응답 상태코드가 아직 200 이라, 오류 객체의 상태코드를 쓴다
+    const write = (err?: { getStatus?: () => number; status?: number }) => {
+      const statusCode = err
+        ? err.getStatus?.() ?? (typeof err.status === 'number' ? err.status : 500)
+        : res.statusCode || 500;
       void this.audit.log({
         actorId: typeof user.sub === 'number' ? user.sub : null,
         actorName: user.name ?? user.username ?? null,
@@ -145,10 +150,10 @@ export class AuditInterceptor implements NestInterceptor {
         resource,
         action,
         body: bodySnapshot,
-        statusCode: res.statusCode || 500,
+        statusCode,
       });
     };
 
-    return next.handle().pipe(tap({ next: write, error: write }));
+    return next.handle().pipe(tap({ next: () => write(), error: (e) => write(e) }));
   }
 }

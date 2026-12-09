@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { UpsertFeeDto } from './dto/upsert-fee.dto';
 import { UpdateFeeDto } from './dto/update-fee.dto';
+import { paidAtPatch } from '../common/paid-at';
 import {
   calcMidJoinFee,
   getCurrentPeriod,
@@ -98,9 +99,7 @@ export class FeesService {
       data: {
         ...(dto.amount !== undefined && { amount: dto.amount }),
         ...(dto.status !== undefined && { status: dto.status }),
-        ...(dto.paidAt !== undefined && {
-          paidAt: dto.paidAt ? new Date(dto.paidAt) : null,
-        }),
+        ...paidAtPatch(existing, dto),
         ...(dto.note !== undefined && { note: dto.note }),
       },
     });

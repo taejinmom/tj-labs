@@ -1,7 +1,9 @@
 import { ClipboardList } from 'lucide-react';
 import AuditClient from './audit-client';
+import { requireSuper } from '@/lib/require-super';
 
-export default function AuditPage() {
+export default async function AuditPage() {
+  await requireSuper();
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
       <div className="mb-6 flex items-center gap-3">

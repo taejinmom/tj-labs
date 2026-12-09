@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CreateMemberDto } from './dto/create-member.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
@@ -25,9 +25,24 @@ export class MembersService {
     return member;
   }
 
+  // 날짜 문자열 → Date, 상태와 탈퇴일을 서로 맞춘다
+  private lifecycle(dto: { status?: string; joinedAt?: string; leftAt?: string | null }) {
+    const out: { status?: string; joinedAt?: Date; leftAt?: Date | null } = {};
+    if (dto.joinedAt) out.joinedAt = new Date(dto.joinedAt); // 빈 값이면 가입일을 지우지 않는다
+    if (dto.leftAt !== undefined) out.leftAt = dto.leftAt ? new Date(dto.leftAt) : null;
+    if (dto.status !== undefined) {
+      out.status = dto.status;
+      if (dto.status === 'ACTIVE') out.leftAt = null;
+      else if (dto.status === 'LEFT' && out.leftAt == null) out.leftAt = new Date();
+    }
+    return out;
+  }
+
   async create(dto: CreateMemberDto) {
-    const { internalTier, ...memberData } = dto;
-    const member = await this.prisma.member.create({ data: memberData });
+    const { internalTier, status, joinedAt, leftAt, ...rest } = dto;
+    const member = await this.prisma.member.create({
+      data: { ...rest, ...this.lifecycle({ status, joinedAt, leftAt }) },
+    });
     if (internalTier && internalTier.trim() !== '') {
       await this.prisma.internalTier.create({
         data: { memberId: member.id, internalTier: internalTier.trim() },
@@ -38,9 +53,12 @@ export class MembersService {
 
   async update(id: number, dto: UpdateMemberDto) {
     await this.findOne(id); // 존재 확인
-    const { internalTier, ...memberData } = dto;
+    const { internalTier, status, joinedAt, leftAt, ...rest } = dto;
 
-    await this.prisma.member.update({ where: { id }, data: memberData });
+    await this.prisma.member.update({
+      where: { id },
+      data: { ...rest, ...this.lifecycle({ status, joinedAt, leftAt }) },
+    });
 
     if (internalTier !== undefined) {
       const trimmed = internalTier?.trim() ?? '';
@@ -60,6 +78,16 @@ export class MembersService {
 
   async remove(id: number) {
     await this.findOne(id);
+    // 회비·참가비 기록이 있으면 지우면 잔액이 소급해서 바뀐다 → 탈퇴 처리로 유도
+    const [fees, parts] = await Promise.all([
+      this.prisma.fee.count({ where: { memberId: id } }),
+      this.prisma.eventParticipation.count({ where: { memberId: id } }),
+    ]);
+    if (fees + parts > 0) {
+      throw new ConflictException(
+        `회비·참가비 기록 ${fees + parts}건이 있어 삭제할 수 없습니다. 탈퇴 처리를 해 주세요.`,
+      );
+    }
     await this.prisma.member.delete({ where: { id } });
   }
 }

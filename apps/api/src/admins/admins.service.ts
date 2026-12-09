@@ -64,7 +64,13 @@ export class AdminsService {
   }
 
   async update(id: number, dto: UpdateAdminDto) {
-    await this.findOne(id);
+    const current = await this.findOne(id);
+    if (dto.role !== undefined && dto.role !== 'SUPER' && current.role === 'SUPER') {
+      const superCount = await this.prisma.admin.count({ where: { role: 'SUPER' } });
+      if (superCount <= 1) {
+        throw new ConflictException('마지막 SUPER 관리자의 권한은 내릴 수 없습니다.');
+      }
+    }
     const data: any = {};
     if (dto.username !== undefined) data.username = dto.username.toLowerCase();
     if (dto.email !== undefined) {
