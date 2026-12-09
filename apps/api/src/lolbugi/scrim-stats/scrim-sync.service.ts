@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@ne
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { DeeplolClient, DeeplolMatch, isDeeplolCustom } from './deeplol.client';
+import { syncAllMemberProfiles } from './member-profile';
 
 // 딥롤 내전 통계가 제공되는 시작일 — 이보다 오래된 경기는 훑지 않는다
 const GROUP_STATS_START = new Date('2024-04-18T00:00:00+09:00').getTime();
@@ -147,6 +148,9 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
       }
     }
 
+    // 닉네임·솔랭이 바뀌었으면 연결된 회원 정보(롤 아이디·현재 티어)도 따라 바꾼다
+    await syncAllMemberProfiles(this.prisma);
+
     if (targets.size === 0) {
       return { newMatches: 0, message: `새 내전 없음 — 솔랭 티어 ${rankTargets.length}명만 갱신` };
     }
@@ -239,13 +243,23 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
       return typeof v === 'number' ? v : null;
     };
 
-    // 처음 보는 계정(그룹 밖 용병 등)도 계정으로 남겨 둔다
+    // 처음 보는 계정(그룹 밖 용병 등)도 계정으로 남겨 둔다.
+    // 경기 안의 닉네임은 '그 판 당시' 닉네임이다 — 과거 경기를 훑을 때 옛 닉네임으로 되돌리지 않도록
+    // 그룹 계정은 그룹 정보(현재 닉네임)만 믿고, 그룹 밖 계정은 지금까지 본 경기보다 새 경기일 때만 바꾼다.
+    const playedAt = new Date(b.creation_timestamp * 1000);
     for (const p of m.participants_list) {
-      await this.prisma.lolAccount.upsert({
-        where: { puuid: p.puu_id },
-        create: { puuid: p.puu_id, riotName: p.riot_id_name, riotTag: p.riot_id_tag_line },
-        update: { riotName: p.riot_id_name, riotTag: p.riot_id_tag_line },
+      const acc = await this.prisma.lolAccount.findUnique({ where: { puuid: p.puu_id }, select: { inGroup: true } });
+      if (!acc) {
+        await this.prisma.lolAccount.create({ data: { puuid: p.puu_id, riotName: p.riot_id_name, riotTag: p.riot_id_tag_line } });
+        continue;
+      }
+      if (acc.inGroup) continue;
+      const latest = await this.prisma.scrimPlayer.findFirst({
+        where: { puuid: p.puu_id }, orderBy: { match: { playedAt: 'desc' } }, select: { match: { select: { playedAt: true } } },
       });
+      if (!latest || latest.match.playedAt <= playedAt) {
+        await this.prisma.lolAccount.update({ where: { puuid: p.puu_id }, data: { riotName: p.riot_id_name, riotTag: p.riot_id_tag_line } });
+      }
     }
 
     await this.prisma.scrimMatch.create({

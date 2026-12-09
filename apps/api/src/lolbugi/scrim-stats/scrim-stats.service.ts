@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { tierName, tierScore } from './tier';
+import { syncMemberProfile } from './member-profile';
 
 /**
  * 내전 통계 계산. 경기 수가 많아야 수천 판이라 DB 에서 한 번에 읽어 메모리에서 집계한다.
@@ -422,15 +423,45 @@ export class ScrimStatsService {
   }
 
   /** 팀짜기 화면용: 두 팀 예상 승률 + 근거 */
+  /**
+   * 회원별 팀 짜기 기준 레이팅 — 팀 나누기와 예상 승률이 같은 값을 쓰게 하는 단일 기준.
+   * 내전 기록이 있으면 내전 레이팅(솔랭 티어에서 출발해 내전 승패로 오르내린 값),
+   * 없으면 연결 계정 솔랭 → 내부티어 → 회원 정보 티어 → 골드1 순.
+   */
+  private async memberRatings(s?: Awaited<ReturnType<ScrimStatsService['summary']>>) {
+    s ??= await this.summary();
+    const byMember = new Map(s.players.filter((p) => p.memberId).map((p) => [p.memberId!, p]));
+    const members = await this.prisma.member.findMany({
+      select: {
+        id: true, currentTier: true, internalTier: { select: { internalTier: true } },
+        lolAccounts: { select: { soloTier: true, soloLp: true } },
+      },
+    });
+    const out = new Map<number, { rating: number; games: number; source: 'scrim' | 'solo' | 'member' | 'default' }>();
+    for (const m of members) {
+      const p = byMember.get(m.id);
+      if (p && p.games > 0) { out.set(m.id, { rating: p.rating, games: p.games, source: 'scrim' }); continue; }
+      const solo = m.lolAccounts.map((a) => tierScore(a.soloTier, a.soloLp)).filter((x): x is number => x != null);
+      const memberScore = tierScore(m.internalTier?.internalTier) ?? tierScore(m.currentTier);
+      const score = solo.length ? Math.max(...solo) : memberScore ?? DEFAULT_TIER_SCORE;
+      out.set(m.id, { rating: toRating(score), games: 0, source: solo.length ? 'solo' : memberScore != null ? 'member' : 'default' });
+    }
+    return out;
+  }
+
+  /** 팀 짜기 화면용: 회원별 기준 점수(티어 1단계 = 1)와 티어 이름 */
+  async teamRatings() {
+    const r = await this.memberRatings();
+    return [...r.entries()].map(([memberId, v]) => {
+      const score = toScore(v.rating);
+      return { memberId, score: Math.round(score * 100) / 100, tier: tierName(score), games: v.games, source: v.source };
+    });
+  }
+
   async predict(teamA: { memberId: number; lane?: string }[], teamB: { memberId: number; lane?: string }[]) {
     const s = await this.summary();
-    const byMember = new Map(s.players.filter((p) => p.memberId).map((p) => [p.memberId!, p]));
-    const memberTier = new Map(
-      (await this.prisma.member.findMany({ select: { id: true, currentTier: true, internalTier: { select: { internalTier: true } } } }))
-        .map((m) => [m.id, tierScore(m.internalTier?.internalTier) ?? tierScore(m.currentTier) ?? DEFAULT_TIER_SCORE]),
-    );
-    // 내전 기록이 없으면 회원 정보의 티어로 계산
-    const ratingOf = (id: number) => byMember.get(id)?.rating ?? toRating(memberTier.get(id) ?? DEFAULT_TIER_SCORE);
+    const ratings = await this.memberRatings(s);
+    const ratingOf = (id: number) => ratings.get(id)?.rating ?? toRating(DEFAULT_TIER_SCORE);
     const avgR = (t: { memberId: number }[]) => t.reduce((x, m) => x + ratingOf(m.memberId), 0) / Math.max(t.length, 1);
     const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / ELO_SCALE));
     const keyOf = (id: number) => `m:${id}`;
@@ -506,8 +537,14 @@ export class ScrimStatsService {
     return list.filter((a) => !a.member || a.member.status !== 'LEFT');
   }
 
+  /** 계정 ↔ 회원 연결. 연결하면 그 회원의 롤 아이디·현재 티어를 연결 계정 기준으로 맞춘다 */
   async linkAccount(puuid: string, memberId: number | null) {
-    return this.prisma.lolAccount.update({ where: { puuid }, data: { memberId } });
+    const before = await this.prisma.lolAccount.findUnique({ where: { puuid }, select: { memberId: true } });
+    const account = await this.prisma.lolAccount.update({ where: { puuid }, data: { memberId } });
+    const profile = memberId ? await syncMemberProfile(this.prisma, memberId) : null;
+    // 다른 회원에게서 떼어 온 경우 그 회원도 남은 계정 기준으로 다시 맞춘다
+    if (before?.memberId && before.memberId !== memberId) await syncMemberProfile(this.prisma, before.memberId);
+    return { ...account, profile };
   }
 
   /** 챔피언 이름·아이콘 (라이엇 공개 Data Dragon, 하루 캐시) */

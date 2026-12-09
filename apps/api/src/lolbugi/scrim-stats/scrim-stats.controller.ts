@@ -34,6 +34,11 @@ export class ScrimStatsController {
     return this.stats.summary();
   }
 
+  @Get('team-ratings')
+  teamRatings() {
+    return this.stats.teamRatings();
+  }
+
   @Post('predict')
   @HttpCode(200)
   predict(@Body() dto: PredictDto) {

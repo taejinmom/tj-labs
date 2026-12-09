@@ -24,7 +24,9 @@ export type ScrimMember = {
   internalTier: { internalTier: string } | null;
 };
 
-type Scored = ScrimMember & { score: number; tierDisplay: string; laneFirst: string };
+type Scored = ScrimMember & { score: number; tierDisplay: string; laneFirst: string; games: number };
+// 서버가 주는 팀 짜기 기준 점수 — 예상 승률과 같은 값 (티어 1단계 = 1)
+type TeamRating = { memberId: number; score: number; tier: string; games: number; source: string };
 
 type Lane = 'TOP' | 'JUNGLE' | 'MID' | 'BOT' | 'SUPPORT';
 type Side = 'A' | 'B';
@@ -45,7 +47,10 @@ function lanesOf(m: ScrimMember): string[] {
   return [m.mainLane, m.subLane].flatMap((s) => (s ?? '').split(',')).map((s) => s.trim()).filter(Boolean);
 }
 
-function toScored(m: ScrimMember): Scored {
+function toScored(m: ScrimMember, r?: TeamRating): Scored {
+  if (r) {
+    return { ...m, score: r.score, laneFirst: (m.mainLane ?? '').split(',')[0].trim() || 'OTHER', tierDisplay: r.tier, games: r.games };
+  }
   const internal = m.internalTier?.internalTier;
   const baseTier = internal || m.currentTier;
   const rank = tierRank(baseTier);
@@ -55,58 +60,97 @@ function toScored(m: ScrimMember): Scored {
     ...m,
     score,
     laneFirst,
+    games: 0,
     tierDisplay: normalizeTier(internal) ?? normalizeTier(m.currentTier) ?? '언랭',
   };
 }
 
-function splitTeams(scored: Scored[]): { teamA: Scored[]; teamB: Scored[] } {
-  const target = Math.floor(scored.length / 2);
-  const extra = scored.length % 2;
-  const sorted = [...scored].sort((a, b) => b.score - a.score || Math.random() - 0.5);
-  const teamA: Scored[] = [];
-  const teamB: Scored[] = [];
-  let sumA = 0;
-  let sumB = 0;
-  for (const m of sorted) {
-    const capA = target + extra;
-    const capB = target;
-    if (teamA.length >= capA) { teamB.push(m); sumB += m.score; continue; }
-    if (teamB.length >= capB) { teamA.push(m); sumA += m.score; continue; }
-    if (sumA < sumB || (sumA === sumB && Math.random() < 0.5)) {
-      teamA.push(m); sumA += m.score;
-    } else {
-      teamB.push(m); sumB += m.score;
-    }
-  }
-  return { teamA, teamB };
+// 라인 적합도: 주라인 0 · 부라인(또는 ALL) 1 · 그 외 3. 라인 정보가 없으면 어디든 1.
+const LANE_COST = { main: 0, sub: 1, off: 3 } as const;
+function laneList(raw: string | null): string[] {
+  return (raw ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+}
+function laneCost(m: Scored, lane: Lane): number {
+  const main = laneList(m.mainLane);
+  const sub = laneList(m.subLane);
+  if (main.length === 0 && sub.length === 0) return LANE_COST.sub;
+  if (main.includes(lane)) return LANE_COST.main;
+  if (sub.includes(lane) || sub.includes('ALL') || main.includes('ALL')) return LANE_COST.sub;
+  return LANE_COST.off;
 }
 
-function assignLanes(team: Scored[]): Team {
-  const slots: Partial<Record<Lane, Scored>> = {};
-  const unassigned: Scored[] = [];
-  const shuffled = [...team].sort(() => Math.random() - 0.5);
-
-  for (const m of shuffled) {
-    const lane = m.laneFirst as Lane;
-    if (LANES.includes(lane) && !slots[lane]) slots[lane] = m;
-    else unassigned.push(m);
-  }
-  for (const m of unassigned) {
-    const empty = LANES.find((l) => !slots[l]);
-    if (empty) slots[empty] = m;
-  }
+// 한 팀(5명 이하)을 5개 라인에 놓는 모든 경우 중 라인 적합도 합이 가장 작은 배치 (최대 5P5 = 120가지)
+function bestLanes(team: Scored[]): { team: Team; cost: number } {
+  const members = [...team].sort(() => Math.random() - 0.5); // 동점 배치는 매번 다르게
+  let best: { order: (Scored | null)[]; cost: number } | null = null;
+  const slots: (Scored | null)[] = [null, null, null, null, null];
+  const walk = (i: number, cost: number) => {
+    if (best && cost >= best.cost) return;
+    if (i === members.length) { best = { order: [...slots], cost }; return; }
+    for (let l = 0; l < 5; l++) {
+      if (slots[l]) continue;
+      slots[l] = members[i];
+      walk(i + 1, cost + laneCost(members[i], LANES[l]));
+      slots[l] = null;
+    }
+  };
+  walk(0, 0);
+  const order = best!.order;
   return {
-    TOP: slots.TOP ?? null,
-    JUNGLE: slots.JUNGLE ?? null,
-    MID: slots.MID ?? null,
-    BOT: slots.BOT ?? null,
-    SUPPORT: slots.SUPPORT ?? null,
+    team: { TOP: order[0], JUNGLE: order[1], MID: order[2], BOT: order[3], SUPPORT: order[4] },
+    cost: best!.cost,
   };
 }
 
+// 예전 방식(티어만 번갈아 나눔) — 11명 이상일 때만 쓴다
+function splitBySum(scored: Scored[]): [Scored[], Scored[]] {
+  const sorted = [...scored].sort((a, b) => b.score - a.score || Math.random() - 0.5);
+  const capA = Math.ceil(scored.length / 2);
+  const A: Scored[] = [], B: Scored[] = [];
+  let sa = 0, sb = 0;
+  for (const m of sorted) {
+    if (A.length < capA && (sa <= sb || B.length >= scored.length - capA)) { A.push(m); sa += m.score; }
+    else { B.push(m); sb += m.score; }
+  }
+  return [A, B];
+}
+
+/**
+ * 팀 나누기 + 라인 배정을 한 번에 본다.
+ * 10명 이하면 나눌 수 있는 모든 경우(10명 = 126가지)마다 두 팀의 최적 라인 배치를 구하고
+ *   벌점 = 두 팀 티어 합 차이(단계) + 라인 벌점 × 1.5 (주라인 밖 1명 = 4.5단계, 부라인 1명 = 1.5단계)
+ * 가 가장 작은 안 근처(+1.5 이내)에서 무작위로 고른다 — 「다시 짜기」마다 비슷하게 좋은 다른 안이 나오게.
+ */
+const LANE_WEIGHT = 1.5;
+const NEAR_BEST = 1.5;
 function buildLineup(scored: Scored[]): Lineup {
-  const { teamA, teamB } = splitTeams(scored);
-  return { A: assignLanes(teamA), B: assignLanes(teamB) };
+  if (scored.length > 10) {
+    const [A, B] = splitBySum(scored);
+    return { A: bestLanes(A.slice(0, 5)).team, B: bestLanes(B.slice(0, 5)).team };
+  }
+  const n = scored.length;
+  const sizeA = Math.ceil(n / 2);
+  const total = scored.reduce((s, m) => s + m.score, 0);
+  const cands: { lineup: Lineup; penalty: number }[] = [];
+  // 0번 선수를 항상 A 에 두어 좌우만 바뀐 같은 안을 두 번 세지 않는다
+  const pick = (start: number, chosen: number[]) => {
+    if (chosen.length === sizeA) {
+      const inA = new Set(chosen);
+      const A = scored.filter((_, i) => inA.has(i));
+      const B = scored.filter((_, i) => !inA.has(i));
+      const sumA = A.reduce((s, m) => s + m.score, 0);
+      const la = bestLanes(A), lb = bestLanes(B);
+      const penalty = Math.abs(sumA - (total - sumA)) + (la.cost + lb.cost) * LANE_WEIGHT;
+      const swap = Math.random() < 0.5;
+      cands.push({ lineup: swap ? { A: lb.team, B: la.team } : { A: la.team, B: lb.team }, penalty });
+      return;
+    }
+    for (let i = start; i < n; i++) { chosen.push(i); pick(i + 1, chosen); chosen.pop(); }
+  };
+  pick(1, [0]);
+  const min = Math.min(...cands.map((c) => c.penalty));
+  const near = cands.filter((c) => c.penalty <= min + NEAR_BEST);
+  return near[Math.floor(Math.random() * near.length)].lineup;
 }
 
 function teamStat(team: Team) {
@@ -186,7 +230,14 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     useSensor(KeyboardSensor),
   );
 
-  const scoredAll = useMemo(() => members.map(toScored), [members]);
+  const [ratings, setRatings] = useState<Map<number, TeamRating> | null>(null);
+  useEffect(() => {
+    fetch('/api/lolbugi/scrim-stats/team-ratings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: TeamRating[] | null) => { if (d) setRatings(new Map(d.map((x) => [x.memberId, x]))); })
+      .catch(() => {});
+  }, []);
+  const scoredAll = useMemo(() => members.map((m) => toScored(m, ratings?.get(m.id))), [members, ratings]);
 
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -286,7 +337,8 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         title="내전 팀 짜기"
         sub={
           <>
-            <Chip>티어 · 내전 기록 기반 밸런스</Chip>
+            <Chip>내전 레이팅 기준 밸런스</Chip>
+            <Chip>주·부라인 자동 배치</Chip>
             <Chip>카드 드래그 · 자리 교체</Chip>
           </>
         }

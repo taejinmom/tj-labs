@@ -984,7 +984,15 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
     const r = await fetch(`/api/lolbugi/scrim-stats/accounts/${encodeURIComponent(puuid)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId }),
     });
-    if (r.ok) { toast.success('연결 저장'); router.refresh(); } else toast.error('저장 실패');
+    if (!r.ok) { toast.error('저장 실패'); return; }
+    const d = await r.json().catch(() => null) as { profile?: { lolId?: [string | null, string]; currentTier?: [string | null, string | null] } | null } | null;
+    const ch = d?.profile ?? {};
+    const parts = [
+      ch.lolId && `롤 아이디 → ${ch.lolId[1]}`,
+      ch.currentTier && `현재 티어 ${ch.currentTier[0] ?? '-'} → ${ch.currentTier[1] ?? '-'}`,
+    ].filter(Boolean);
+    toast.success(parts.length ? `연결 저장 · 회원 정보 갱신 · ${parts.join(' · ')}` : '연결 저장');
+    router.refresh();
   };
   const autoLink = async () => {
     const r = await fetch('/api/lolbugi/scrim-stats/accounts/auto-link', { method: 'POST' });
