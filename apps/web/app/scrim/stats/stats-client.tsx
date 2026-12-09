@@ -82,7 +82,7 @@ const POS_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미
 
 const TABS = [
   { id: 'overview', label: '요약', Icon: Activity },
-  { id: 'ranking', label: '티어 · 랭킹', Icon: Trophy },
+  { id: 'ranking', label: '랭킹', Icon: Trophy },
   { id: 'lanes', label: '라인별 순위', Icon: Crosshair },
   { id: 'matchups', label: '맞라인 1:1', Icon: Swords },
   { id: 'synergy', label: '팀원 궁합', Icon: Handshake },
@@ -567,65 +567,26 @@ function Paged<T>({
 type SortKey = 'rating' | 'winRate' | 'games' | 'kda' | 'avgAi' | 'tierDelta';
 
 function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: number; onPick: (k: string) => void }) {
-  const router = useRouter();
-  const [sort, setSort] = useState<SortKey>('rating');
+  const [sort, setSort] = useState<SortKey>('winRate');
   const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pending = players.filter((p) => p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier);
-
-  const apply = async (memberIds?: number[]) => {
-    const n = memberIds ? memberIds.length : pending.length;
-    if (!memberIds && !window.confirm(`추천 티어 → 내부티어 저장 · ${n}명`)) return;
-    setBusy(true);
-    const r = await fetch('/api/lolbugi/scrim-stats/apply-tiers', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(memberIds ? { memberIds } : {}),
-    });
-    setBusy(false);
-    if (!r.ok) { toast.error('저장 실패'); return; }
-    const d = await r.json();
-    toast.success(`내부티어 저장 · ${d.applied.length}명`);
-    router.refresh();
-  };
   const list = players.filter((p) => p.games >= minGames && matches(p.name, q)).sort((a, b) => ((b[sort] ?? -99) as number) - ((a[sort] ?? -99) as number));
   const SortBtn = ({ k, label }: { k: SortKey; label: string }) => (
     <button type="button" onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-foreground' : ''}>{label}{sort === k ? ' ▼' : ''}</button>
   );
   return (
-    <Card title="티어 · 랭킹" Icon={Trophy}
-      right={
-        <div className="flex items-center gap-2">
-          <SearchBox value={q} onChange={setQ} placeholder="선수 검색" />
-          <span className="text-[11px] text-white/40">추천은 5판 이상 · 15판 미만 잠정</span>
-          <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="scrim-btn whitespace-nowrap disabled:opacity-40">
-            추천 티어 일괄 반영 · {pending.length}명
-          </button>
-        </div>
-      }>
-      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, '경기력 티어', '라인전 티어', <SortBtn key="g" k="games" label="판" />,
-        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, '']}>
+    <Card title="랭킹" Icon={Trophy}
+      right={<SearchBox value={q} onChange={setQ} placeholder="선수 검색" />}>
+      <Table head={['#', '선수', '출발 티어', <SortBtn key="g" k="games" label="판" />,
+        <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />]}>
         {list.map((p, i) => (
           <tr key={p.key} className="cursor-pointer hover:bg-white/[0.05]" onClick={() => onPick(p.key)}>
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-semibold text-white`}>{p.name}</td>
             <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-white/35">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
-            <td className={td}><TierBadge tier={p.internalTier} /></td>
-            <td className={td}><TierBadge tier={p.suggestedTier} games={p.games} /></td>
-            <td className={td}><TierBadge tier={p.perfTier} games={p.games} /></td>
-            <td className={td}><TierBadge tier={p.laneTierAll} games={p.games} /></td>
             <td className={td}>{p.games}</td>
             <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
             <td className={`${td} tabular-nums`}>{p.kda}</td>
             <td className={`${td} tabular-nums`}>{p.avgAi}</td>
-            <td className={td}>
-              {p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier ? (
-                <button type="button" disabled={busy}
-                  onClick={(e) => { e.stopPropagation(); void apply([p.memberId!]); }}
-                  className="rounded-md px-2 py-0.5 text-[11px] text-violet-200 ring-1 ring-inset ring-violet-300/40 hover:bg-violet-400/15">
-                  반영
-                </button>
-              ) : null}
-            </td>
           </tr>
         ))}
       </Table>
@@ -653,13 +614,11 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
           ))}
         </div>
       }>
-      <Table head={['#', '선수', '라인전 티어', '경기 티어', '판', '승률', '라인전 승률', 'CS 차', '라인 점수', 'KDA', 'AI 점수']}>
+      <Table head={['#', '선수', '판', '승률', '라인전 승률', 'CS 차', '라인 점수', 'KDA', 'AI 점수']}>
         {list.map((x, i) => (
           <tr key={x.key} className="cursor-pointer hover:bg-white/[0.05]" onClick={() => onPick(x.key)}>
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-medium`}>{x.name}</td>
-            <td className={td}><TierBadge tier={x.laneTier} games={x.laneGames} /></td>
-            <td className={td}><TierBadge tier={x.gameTier} games={x.games} /></td>
             <td className={td}>{x.games}</td>
             <td className={td}><Rate w={x.wins} n={x.games} min={minGames} /></td>
             <td className={td}><Rate w={x.laneWins} n={x.laneGames} min={minGames} /></td>
@@ -825,11 +784,8 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
         <span className="text-xs text-white/40">{p.accounts.join(', ')}</span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3">
         {[
-          ['추천 내부티어', p.suggestedTier ?? '판수 부족', `현재 ${p.internalTier ?? '-'}`],
-          ['경기력 티어', p.perfTier ?? '판수 부족', ''],
-          ['라인전 티어', p.laneTierAll ?? '판수 부족', ''],
           ['승률', `${p.winRate}%`, `${p.games}판 ${p.wins}승`],
           ['KDA', `${p.kda}`, `${p.kills}/${p.deaths}/${p.assists}`],
           ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace}`],
@@ -844,7 +800,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="라인별 성적" Icon={Crosshair}>
-          <Table head={['라인', '판', '승률', '라인전', '라인전 티어', '경기 티어']}>
+          <Table head={['라인', '판', '승률', '라인전']}>
             {POS.filter((pos) => p.positions[pos]).map((pos) => {
               const s = p.positions[pos];
               return (
@@ -853,8 +809,6 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
                   <td className={td}>{s.games}</td>
                   <td className={td}><Rate w={s.wins} n={s.games} min={minGames} /></td>
                   <td className={td}><Rate w={s.laneWins} n={s.laneGames} min={minGames} /></td>
-                  <td className={td}><TierBadge tier={s.laneTier} games={s.laneGames} /></td>
-                  <td className={td}><TierBadge tier={s.gameTier} games={s.games} /></td>
                 </tr>
               );
             })}
