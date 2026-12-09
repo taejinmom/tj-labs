@@ -397,11 +397,11 @@ input[type="number"] {
   padding: 0.55rem 1.1rem; border-radius: 0.65rem;
   font-weight: 700; font-size: 0.85rem; color: #fff; cursor: pointer;
   /* 형광 그라데이션 대신 차분한 단색 */
-  background: oklch(0.5 0.09 265);
+  background: oklch(0.4 0.01 265);
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.12) inset;
   transition: background 0.2s ease, transform 0.15s ease, opacity 0.15s ease;
 }
-.scrim-btn:hover:not(:disabled) { background: oklch(0.56 0.1 265); transform: translateY(-1px); }
+.scrim-btn:hover:not(:disabled) { background: oklch(0.47 0.01 265); transform: translateY(-1px); }
 .scrim-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 .scrim-btn:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
 
