@@ -88,7 +88,7 @@ const STATUS_RANK: Record<string, number> = {
 
 type TableRow = Row & { _status: string; _statusRank: number; _amount: number };
 
-type StatusFilter = 'ALL' | 'PAID' | 'UNPAID' | 'LEFT' | 'NONE';
+type StatusFilter = 'ALL' | 'PAID' | 'UNPAID' | 'EXEMPT' | 'LEFT' | 'NONE';
 
 export default function FeesClient({ data }: { data: Data }) {
   const router = useRouter();
@@ -289,6 +289,16 @@ export default function FeesClient({ data }: { data: Data }) {
           active={statusFilter === 'UNPAID'}
           onClick={() => setStatusFilter((s) => (s === 'UNPAID' ? 'ALL' : 'UNPAID'))}
         />
+        {typeof summary.exemptCount === 'number' && summary.exemptCount > 0 && (
+          <FilterCard
+            label="면제"
+            value={`${summary.exemptCount}명`}
+            color="text-sky-300"
+            borderActive="border-sky-400"
+            active={statusFilter === 'EXEMPT'}
+            onClick={() => setStatusFilter((s) => (s === 'EXEMPT' ? 'ALL' : 'EXEMPT'))}
+          />
+        )}
         <FilterCard
           label="나감"
           value={`${summary.leftCount}명`}
@@ -366,9 +376,11 @@ export default function FeesClient({ data }: { data: Data }) {
                     <ActionButtons
                       row={row}
                       quarter={p.quarter}
+                      status={status}
                       onPay={() => handlePay(row, false)}
                       onPayMonthly={() => handlePay(row, true)}
                       onUnpay={() => handleSetStatus(row, 'UNPAID')}
+                      onExempt={() => handleSetStatus(row, 'EXEMPT')}
                       onLeave={() => handleSetStatus(row, 'LEFT')}
                       onDelete={() => handleDelete(row)}
                       onEdit={() => handleEditAmount(row)}
@@ -464,9 +476,11 @@ function StatusBadge({ status }: { status: string }) {
 function ActionButtons({
   row,
   quarter,
+  status,
   onPay,
   onPayMonthly,
   onUnpay,
+  onExempt,
   onLeave,
   onDelete,
   onEdit,
@@ -474,9 +488,11 @@ function ActionButtons({
 }: {
   row: Row;
   quarter: number;
+  status: string;
   onPay: () => void;
   onPayMonthly: () => void;
   onUnpay: () => void;
+  onExempt: () => void;
   onLeave: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -484,11 +500,10 @@ function ActionButtons({
 }) {
   const monthly = suggestAmount(new Date(row.joinedAt), quarter);
   const showMonthly = monthly !== DEFAULT_QUARTER_FEE && monthly > 0;
-  const status = row.cell?.status ?? 'NONE';
 
   return (
     <div className="flex flex-wrap justify-end gap-1">
-      {status !== 'PAID' && (
+      {status !== 'PAID' && status !== 'EXEMPT' && (
         <button
           type="button"
           onClick={onPay}
@@ -499,7 +514,7 @@ function ActionButtons({
           <Check className="h-3 w-3" /> 납부
         </button>
       )}
-      {status !== 'PAID' && showMonthly && (
+      {status !== 'PAID' && status !== 'EXEMPT' && showMonthly && (
         <button
           type="button"
           onClick={onPayMonthly}
@@ -529,6 +544,28 @@ function ActionButtons({
             미납 처리
           </button>
         </>
+      )}
+      {status !== 'EXEMPT' && status !== 'LEFT' && (
+        <button
+          type="button"
+          onClick={onExempt}
+          disabled={disabled}
+          className="inline-flex rounded border border-sky-400/50 bg-sky-400/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-400/20 disabled:opacity-40"
+          title="수동 면제 — 이 분기만 0원으로 면제 처리"
+        >
+          면제
+        </button>
+      )}
+      {status === 'EXEMPT' && (
+        <button
+          type="button"
+          onClick={onUnpay}
+          disabled={disabled}
+          className="inline-flex rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          title="면제 해제 — 미납 상태로 전환"
+        >
+          면제 해제
+        </button>
       )}
       {status !== 'LEFT' && status !== 'NONE' && (
         <button

@@ -50,10 +50,20 @@ function lanesOf(m: ScrimMember): string[] {
 }
 
 function toScored(m: ScrimMember, r?: TeamRating): Scored {
-  if (r) {
-    return { ...m, score: r.score, laneFirst: (m.mainLane ?? '').split(',')[0].trim() || 'OTHER', tierDisplay: r.tier, games: r.games, lanes: r.lanes };
-  }
+  // 참가자 카드 티어는 항상 "현재 티어(솔랭)" 우선, 없으면 내부티어 폴백.
+  // 서버 r.tier는 내전 기반 추정값이라 팀 짜기 점수에만 쓰고 UI 표기엔 안 씀.
   const internal = m.internalTier?.internalTier;
+  const displayTier = normalizeTier(m.currentTier) ?? normalizeTier(internal) ?? '언랭';
+  if (r) {
+    return {
+      ...m,
+      score: r.score,
+      laneFirst: (m.mainLane ?? '').split(',')[0].trim() || 'OTHER',
+      tierDisplay: displayTier,
+      games: r.games,
+      lanes: r.lanes,
+    };
+  }
   const baseTier = internal || m.currentTier;
   const rank = tierRank(baseTier);
   const score = rank < 0 ? 10 : rank;
@@ -63,7 +73,7 @@ function toScored(m: ScrimMember, r?: TeamRating): Scored {
     score,
     laneFirst,
     games: 0,
-    tierDisplay: normalizeTier(internal) ?? normalizeTier(m.currentTier) ?? '언랭',
+    tierDisplay: displayTier,
   };
 }
 

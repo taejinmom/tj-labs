@@ -207,6 +207,11 @@ export class FeesService {
       // 가입일 기준 자동 면제 판정 — "첫 달 제외" 룰로 추천 금액이 0이면 면제
       const autoExempt = suggestFeeFor(m.joinedAt, { year, quarter }) === 0;
 
+      // 수동 면제(status='EXEMPT') 또는 자동 면제(+0원)
+      const exempt = fee
+        ? fee.status === 'EXEMPT' || (autoExempt && fee.amount === 0)
+        : autoExempt;
+
       const cell = fee
         ? {
             id: fee.id,
@@ -214,7 +219,7 @@ export class FeesService {
             status: fee.status,
             paidAt: fee.paidAt ? fee.paidAt.toISOString() : null,
             note: fee.note,
-            exempt: autoExempt && fee.amount === 0,
+            exempt,
           }
         : null;
 
