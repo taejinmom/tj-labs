@@ -20,6 +20,7 @@ type FormState = {
   mbti: string;
   intro: string;
   internalTier: string;
+  joinedAt: string;        // 비우면 서버 기본값(오늘)
   noticeChat: boolean;
   recruitChat: boolean;
   mainChat: boolean;
@@ -37,6 +38,7 @@ const EMPTY_FORM: FormState = {
   mbti: '',
   intro: '',
   internalTier: '',
+  joinedAt: '',
   noticeChat: false,
   recruitChat: false,
   mainChat: false,
@@ -207,6 +209,7 @@ function NewMemberForm() {
           <Field label="현티어" value={form.currentTier} onChange={(v) => handleChange('currentTier', v)} />
           <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
           <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
+          <Field label="가입일 (비우면 오늘)" type="date" value={form.joinedAt} onChange={(v) => handleChange('joinedAt', v)} />
         </div>
 
         <div className="mt-3">

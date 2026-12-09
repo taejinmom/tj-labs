@@ -61,6 +61,12 @@ const PERIOD_STRUCT: Record<number, string> = {
   4: '9·10·11월',
 };
 
+// "2025.05.15" 형태로
+function fmtJoin(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function prev(p: Period): Period {
   return p.quarter === 1 ? { year: p.year - 1, quarter: 4 } : { year: p.year, quarter: p.quarter - 1 };
 }
@@ -302,9 +308,10 @@ export default function FeesClient({ data }: { data: Data }) {
             <tr>
               <th className="px-3 py-2 text-left">#</th>
               <SortableHeader<TableRow> sortKey="name" currentSort={sort} onSort={toggleSort}>회원</SortableHeader>
+              <SortableHeader<TableRow> sortKey="joinedAt" currentSort={sort} onSort={toggleSort}>가입일</SortableHeader>
               <SortableHeader<TableRow> sortKey="_statusRank" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
               <SortableHeader<TableRow> sortKey="_amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
-              <th className="px-3 py-2 text-right">작업</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -326,6 +333,9 @@ export default function FeesClient({ data }: { data: Data }) {
                     {row.memberStatus === 'LEFT' && (
                       <span className="ml-1 text-[10px] text-muted-foreground">(탈퇴)</span>
                     )}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                    {fmtJoin(row.joinedAt)}
                   </td>
                   <td className="px-3 py-2">
                     <StatusBadge status={status} />

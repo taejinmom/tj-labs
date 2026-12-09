@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { Trash2, Pencil } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Trash2, Pencil, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTable, useCurrentUrl } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
@@ -28,9 +29,21 @@ type Row = Member & {
 export default function MembersTable({ members }: { members: Member[] }) {
   const router = useRouter();
   const currentUrl = useCurrentUrl();
+  const [query, setQuery] = useState('');
+
+  // 검색 필터 — 이름/소환사명
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return members;
+    return members.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        (m.lolId ?? '').toLowerCase().includes(q),
+    );
+  }, [members, query]);
 
   // 정렬 보조 필드 미리 계산
-  const rows: Row[] = members.map((m) => ({
+  const rows: Row[] = filtered.map((m) => ({
     ...m,
     _mainLaneRank: laneRank(m.mainLane),
     _currentTierRank: tierRank(m.currentTier),
@@ -57,16 +70,31 @@ export default function MembersTable({ members }: { members: Member[] }) {
     }
   };
 
-  if (totalItems === 0) {
-    return (
-      <div className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        등록된 회원이 없습니다.
-      </div>
-    );
-  }
-
   return (
     <>
+      <div className="mb-3 flex items-center gap-2">
+        <div className="relative flex-1 min-w-0 max-w-md">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="이름 · 소환사명 검색"
+            className="w-full rounded-md border border-border bg-background py-1.5 pl-7 pr-2 text-sm"
+          />
+        </div>
+        {query && (
+          <span className="text-xs text-muted-foreground">
+            {totalItems}명
+          </span>
+        )}
+      </div>
+
+      {totalItems === 0 ? (
+        <div className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          {query ? '검색 결과가 없습니다.' : '등록된 회원이 없습니다.'}
+        </div>
+      ) : (<>
       <div className="overflow-x-auto rounded-md border border-border">
         <table className="w-full text-sm">
           <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
@@ -126,6 +154,7 @@ export default function MembersTable({ members }: { members: Member[] }) {
         setPage={setPage}
         setPageSize={setPageSize}
       />
+      </>)}
     </>
   );
 }

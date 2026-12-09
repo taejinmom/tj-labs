@@ -47,14 +47,14 @@ export function ConfidenceTag({ games, showGames = true }: { games: number; show
   return (
     <span
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-px text-[10px] ring-1 ring-inset ${CONF_TONE[c]}`}
-      title={`${games}판 기준 · 5판 미만 참고 / 5~14판 보통 / 15판 이상 확실`}
+      title={`${games}판 기준`}
     >
       <span className="flex gap-px">
         {[0, 1, 2].map((i) => (
           <span key={i} className={`h-1.5 w-[3px] rounded-sm ${i <= (c === 'low' ? 0 : c === 'mid' ? 1 : 2) ? 'bg-current' : 'bg-white/15'}`} />
         ))}
       </span>
-      {showGames ? `${games}판 · ${CONF_LABEL[c]}` : CONF_LABEL[c]}
+      {showGames ? `${games}판` : ''}
     </span>
   );
 }

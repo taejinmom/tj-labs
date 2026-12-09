@@ -324,7 +324,6 @@ export default function StatsClient({
             <Chip className="!text-white/80">내전 {summary.totals.matches}판 기준</Chip>
             <Chip>{fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}</Chip>
             {summary.lastSync && <Chip>마지막 수집 {new Date(summary.lastSync.startedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Chip>}
-            <Chip>신뢰도 · 5판 미만 참고 / 15판 이상 확실</Chip>
           </>
         }
         right={

@@ -544,11 +544,37 @@ export class ScrimStatsService {
         laneGames: mu.laneGames, laneBlue: aLane, laneRed: mu.laneGames - aLane, winBlue: aWins, winRed: mu.games - aWins,
       });
     }
+    // 팀 통합 궁합 — 팀 내 모든 2인 조합의 과거 같은 팀 전적을 합산 (2판 이상 pair만)
+    const teamSynergy = (team: { memberId: number }[]) => {
+      let games = 0;
+      let wins = 0;
+      let pairs = 0;
+      for (let i = 0; i < team.length; i++) {
+        for (let j = i + 1; j < team.length; j++) {
+          const [a, b] = [keyOf(team[i].memberId), keyOf(team[j].memberId)].sort();
+          const syn = s.synergy.find((x) => x.a === a && x.b === b);
+          if (syn && syn.games >= 2) {
+            games += syn.games;
+            wins += syn.wins;
+            pairs += 1;
+          }
+        }
+      }
+      return {
+        pairs, games, wins,
+        winRate: games > 0 ? Math.round((wins / games) * 1000) / 10 : null,
+      };
+    };
+
     return {
       probA: Math.round(probA * 1000) / 10,
       tierA: tierName(toScore(avgR(teamA))),
       tierB: tierName(toScore(avgR(teamB))),
       notes,
+      teamSynergy: {
+        A: teamSynergy(teamA),
+        B: teamSynergy(teamB),
+      },
     };
   }
 

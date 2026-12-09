@@ -36,6 +36,7 @@ type Lineup = { A: Team; B: Team };
 
 const LANES: Lane[] = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'];
 const LANE_KR: Record<Lane, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
+const KR_TO_LANE: Record<string, Lane> = { '탑': 'TOP', '정글': 'JUNGLE', '미드': 'MID', '원딜': 'BOT', '서폿': 'SUPPORT' };
 const LANE_ICONS: Record<Lane, typeof Users> = {
   TOP: Sword,
   JUNGLE: Trees,
@@ -363,109 +364,121 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDraggingMember(null)}
       >
-        <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          {/* 구인글 */}
-          <Panel title="구인글 붙여넣기" Icon={ClipboardPaste} accent="text-sky-300" delay={60}
-            right={<span className="text-[11px] text-white/40">@이름 자동 선택</span>}>
-            <textarea
-              value={recruitText}
-              onChange={(e) => setRecruitText(e.target.value)}
-              rows={10}
-              placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...`}
-              className="scrim-input font-mono text-xs leading-relaxed"
-            />
-            <div className="mt-3 flex items-center gap-2">
-              <button type="button" onClick={handleParseRecruit} className="scrim-btn flex-1">
-                <Sparkles className="h-4 w-4" /> 자동 선택
-              </button>
-              <button
-                type="button"
-                onClick={() => { setRecruitText(''); setUnmatchedNames([]); }}
-                className="scrim-ghost"
-                title="입력 비우기"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {unmatchedNames.length > 0 && (
-              <div className="scrim-pop mt-3 rounded-xl bg-amber-400/[0.07] p-3 ring-1 ring-inset ring-amber-300/30">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
-                  <AlertTriangle className="h-3.5 w-3.5" /> 확인 필요 {unmatchedNames.length}명 · 회원 목록에 없는 이름
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {unmatchedNames.map((n, i) => (
-                    <span key={i} className="rounded-md bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-amber-100/80">@{n}</span>
-                  ))}
-                </div>
+        {/* 참가자 선택 — 구인글 + 멤버 선택을 하나의 Panel에 */}
+        <Panel
+          title="참가자 선택"
+          Icon={Users}
+          accent="text-violet-300"
+          delay={60}
+          right={<Counter count={count} />}
+        >
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            {/* 왼쪽: 구인글 */}
+            <div className="flex flex-col">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white/60">
+                  <ClipboardPaste className="h-3.5 w-3.5 text-sky-300" /> 구인글 붙여넣기
+                </h3>
+                <span className="text-[10px] text-white/35">@이름 자동 선택</span>
               </div>
-            )}
-          </Panel>
-
-          {/* 참가자 */}
-          <Panel
-            title="참가자"
-            Icon={Users}
-            accent="text-violet-300"
-            delay={120}
-            right={<Counter count={count} />}
-          >
-            <div className="relative mb-3">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="이름 검색"
-                className="scrim-input !pl-8"
+              <textarea
+                value={recruitText}
+                onChange={(e) => setRecruitText(e.target.value)}
+                rows={9}
+                placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...`}
+                className="scrim-input font-mono text-xs leading-relaxed"
               />
-            </div>
-
-            <div className="-mx-1 overflow-y-auto px-1" style={{ maxHeight: 300 }}>
-              {filteredList.length === 0 ? (
-                <div className="py-10 text-center text-xs text-white/40">검색 결과 없음</div>
-              ) : (
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {filteredList.map((m) => {
-                    const on = selected.has(m.id);
-                    const first = m.laneFirst as Lane;
-                    const Icon = LANES.includes(first) ? LANE_ICONS[first] : null;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => toggle(m.id)}
-                        className={`group relative flex items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-all ${
-                          on
-                            ? 'bg-white/10 ring-1 ring-inset ring-white/30'
-                            : 'bg-white/[0.03] ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md transition-colors ${on ? 'bg-white/85 text-black' : 'bg-white/5 text-white/30'}`}>
-                          {on ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : Icon ? <Icon className="h-3 w-3" /> : null}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className={`block truncate text-[13px] font-semibold ${on ? 'text-white' : 'text-white/80'}`}>{m.name}</span>
-                          <span className="block truncate text-[10px] text-white/40">
-                            {LANES.includes(first) ? LANE_KR[first] : '라인 미정'} · {m.tierDisplay}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
+              <div className="mt-3 flex items-center gap-2">
+                <button type="button" onClick={handleParseRecruit} className="scrim-btn flex-1">
+                  <Sparkles className="h-4 w-4" /> 자동 선택
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRecruitText(''); setUnmatchedNames([]); }}
+                  className="scrim-ghost"
+                  title="입력 비우기"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {unmatchedNames.length > 0 && (
+                <div className="scrim-pop mt-3 rounded-xl bg-amber-400/[0.07] p-3 ring-1 ring-inset ring-amber-300/30">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                    <AlertTriangle className="h-3.5 w-3.5" /> 확인 필요 {unmatchedNames.length}명 · 회원 목록에 없는 이름
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {unmatchedNames.map((n, i) => (
+                      <span key={i} className="rounded-md bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-amber-100/80">@{n}</span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="mt-4 flex gap-2">
-              <button type="button" onClick={handleGenerate} disabled={!canRun} className="scrim-btn flex-1 !py-3 text-base">
-                <Shuffle className="h-4 w-4" /> 팀 짜기
-              </button>
-              <button type="button" onClick={handleReset} className="scrim-ghost" title="선택 초기화">
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
+            {/* 오른쪽: 멤버 선택 */}
+            <div className="flex flex-col lg:border-l lg:border-white/[0.06] lg:pl-5">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white/60">
+                  <Users className="h-3.5 w-3.5 text-violet-300" /> 멤버
+                </h3>
+              </div>
+              <div className="relative mb-3">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="이름 검색"
+                  className="scrim-input !pl-8"
+                />
+              </div>
+              <div className="-mx-1 overflow-y-auto px-1" style={{ maxHeight: 300 }}>
+                {filteredList.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-white/40">검색 결과 없음</div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {filteredList.map((m) => {
+                      const on = selected.has(m.id);
+                      const first = m.laneFirst as Lane;
+                      const Icon = LANES.includes(first) ? LANE_ICONS[first] : null;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggle(m.id)}
+                          className={`group relative flex items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-all ${
+                            on
+                              ? 'bg-white/10 ring-1 ring-inset ring-white/30'
+                              : 'bg-white/[0.03] ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'
+                          }`}
+                        >
+                          <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md transition-colors ${on ? 'bg-white/85 text-black' : 'bg-white/5 text-white/30'}`}>
+                            {on ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : Icon ? <Icon className="h-3 w-3" /> : null}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className={`block truncate text-[13px] font-semibold ${on ? 'text-white' : 'text-white/80'}`}>{m.name}</span>
+                            <span className="block truncate text-[10px] text-white/40">
+                              {LANES.includes(first) ? LANE_KR[first] : '라인 미정'} · {m.tierDisplay}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="mt-4 flex gap-2">
+                <button type="button" onClick={handleGenerate} disabled={!canRun} className="scrim-btn flex-1 !py-3 text-base">
+                  <Shuffle className="h-4 w-4" /> 팀 짜기
+                </button>
+                <button type="button" onClick={handleReset} className="scrim-ghost" title="선택 초기화">
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-          </Panel>
-        </div>
+          </div>
+        </Panel>
+        <div className="mb-5" />
 
         {/* 결과 */}
         <section>
@@ -544,6 +557,32 @@ function LineupBoard({
   const statA = teamStat(lineup.A);
   const statB = teamStat(lineup.B);
 
+  // Prediction fetch를 LineupBoard 레벨로 끌어올려 라인 뱃지에도 공유
+  const [predict, setPredict] = useState<PredictResult | null>(null);
+  const body = JSON.stringify({
+    teamA: LANES.flatMap((l) => (lineup.A[l] ? [{ memberId: lineup.A[l]!.id, lane: l }] : [])),
+    teamB: LANES.flatMap((l) => (lineup.B[l] ? [{ memberId: lineup.B[l]!.id, lane: l }] : [])),
+  });
+  useEffect(() => {
+    const ac = new AbortController();
+    const t = setTimeout(() => {
+      fetch('/api/lolbugi/scrim-stats/predict', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ac.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) setPredict(d); })
+        .catch(() => {});
+    }, 400);
+    return () => { clearTimeout(t); ac.abort(); };
+  }, [body]);
+
+  const matchupByLane: Partial<Record<Lane, MatchupNote>> = {};
+  for (const n of predict?.notes ?? []) {
+    if (n.kind !== 'matchup') continue;
+    const lane = KR_TO_LANE[n.laneKr];
+    if (lane) matchupByLane[lane] = n;
+  }
+
   return (
     <div className="scrim-panel scrim-rise overflow-hidden" style={{ animationDelay: `${variantIdx * 80}ms` }}>
       <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-3 sm:px-5">
@@ -560,22 +599,36 @@ function LineupBoard({
         </div>
       </div>
 
-      <Prediction lineup={lineup} statA={statA} statB={statB} />
+      <Prediction result={predict} statA={statA} statB={statB} />
 
-      {/* 라인별 맞대결 */}
+      {/* 라인별 맞대결 — 라인전 승률 기준 */}
       <div className="space-y-1.5 px-3 pb-4 sm:px-5">
         {LANES.map((lane, i) => {
           const Icon = LANE_ICONS[lane];
+          const mu = matchupByLane[lane];
+          // 라인전만 (게임 승패는 반영 X)
+          const toTen = (w: number, g: number) => g > 0 ? Math.round((w / g) * 10) : 0;
+          const blueOnTen = mu && mu.laneGames > 0 ? toTen(mu.laneBlue, mu.laneGames) : null;
+          const redOnTen = blueOnTen !== null ? 10 - blueOnTen : null;
+          const hasData = blueOnTen !== null && mu && mu.laneGames > 0;
           return (
             <div key={lane} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
-              <Slot id={slotId(variantIdx, 'A', lane)} lane={lane} side="A" member={lineup.A[lane]} order={i} />
+              <Slot
+                id={slotId(variantIdx, 'A', lane)}
+                lane={lane} side="A" member={lineup.A[lane]} order={i}
+                matchup={hasData ? { ownTen: blueOnTen!, oppTen: redOnTen!, games: mu!.laneGames } : undefined}
+              />
               <div className="flex w-12 flex-col items-center gap-0.5 sm:w-14">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/10">
                   <Icon className="h-4 w-4 text-white/70" />
                 </span>
                 <span className="text-[10px] font-semibold text-white/40">{LANE_KR[lane]}</span>
               </div>
-              <Slot id={slotId(variantIdx, 'B', lane)} lane={lane} side="B" member={lineup.B[lane]} order={i} />
+              <Slot
+                id={slotId(variantIdx, 'B', lane)}
+                lane={lane} side="B" member={lineup.B[lane]} order={i}
+                matchup={hasData ? { ownTen: redOnTen!, oppTen: blueOnTen!, games: mu!.laneGames } : undefined}
+              />
             </div>
           );
         })}
@@ -584,13 +637,15 @@ function LineupBoard({
   );
 }
 
-function Slot({ id, lane, side, member, order }: { id: string; lane: Lane; side: Side; member: Scored | null; order: number }) {
+type Matchup = { ownTen: number; oppTen: number; games: number };
+
+function Slot({ id, lane, side, member, order, matchup }: { id: string; lane: Lane; side: Side; member: Scored | null; order: number; matchup?: Matchup }) {
   const { isOver, setNodeRef } = useDroppable({ id });
   const ring = side === 'A' ? 'ring-sky-300/70 bg-sky-400/10' : 'ring-rose-300/70 bg-rose-400/10';
   return (
     <div ref={setNodeRef} className={`rounded-xl transition-all ${isOver ? `ring-2 ${ring}` : ''}`}>
       {member ? (
-        <DraggableCard key={member.id} id={id} member={member} side={side} lane={lane} order={order} />
+        <DraggableCard key={member.id} id={id} member={member} side={side} lane={lane} order={order} matchup={matchup} />
       ) : (
         <div className={`flex h-[58px] items-center rounded-xl border border-dashed border-white/10 px-3 text-xs text-white/30 ${side === 'A' ? 'justify-end' : ''}`}>
           빈 자리
@@ -600,10 +655,18 @@ function Slot({ id, lane, side, member, order }: { id: string; lane: Lane; side:
   );
 }
 
-function DraggableCard({ id, member, side, lane, order }: { id: string; member: Scored; side: Side; lane: Lane; order: number }) {
+function DraggableCard({ id, member, side, lane, order, matchup }: { id: string; member: Scored; side: Side; lane: Lane; order: number; matchup?: Matchup }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
   const offLane = !lanesOf(member).includes(lane);
   const blue = side === 'A';
+  const mu = matchup && matchup.games > 0 ? matchup : undefined;
+  const mColor = mu
+    ? mu.ownTen > mu.oppTen
+      ? 'text-emerald-300'
+      : mu.ownTen < mu.oppTen
+        ? 'text-rose-300'
+        : 'text-white/60'
+    : '';
   return (
     <div
       ref={setNodeRef}
@@ -628,6 +691,14 @@ function DraggableCard({ id, member, side, lane, order }: { id: string; member: 
           )}
         </div>
       </div>
+      {mu && (
+        <span
+          className={`text-lg font-black tabular-nums leading-none ${mColor}`}
+          title={`라인전 ${mu.games}판 기준 · 10전 환산 ${mu.ownTen}승 (상대 ${mu.oppTen}승)`}
+        >
+          {mu.ownTen}
+        </span>
+      )}
     </div>
   );
 }
@@ -642,9 +713,11 @@ function DragCard({ member }: { member: Scored }) {
 }
 
 // 내전 기록 기반 예상 승률 + 같은 팀 궁합 · 맞라인 전적
+type TeamSynergy = { pairs: number; games: number; wins: number; winRate: number | null };
 type PredictResult = {
   probA: number; tierA: string; tierB: string;
   notes: PredictNote[];
+  teamSynergy?: { A: TeamSynergy; B: TeamSynergy };
 };
 type SynergyNote = { kind: 'synergy'; side: 'A' | 'B'; names: [string, string]; games: number; wins: number; winRate: number };
 type MatchupNote = {
@@ -653,33 +726,11 @@ type MatchupNote = {
 };
 type PredictNote = SynergyNote | MatchupNote;
 
-function Prediction({ lineup, statA, statB }: {
-  lineup: Lineup;
+function Prediction({ result, statA, statB }: {
+  result: PredictResult | null;
   statA: { total: number; count: number; avg: number };
   statB: { total: number; count: number; avg: number };
 }) {
-  const [result, setResult] = useState<PredictResult | null>(null);
-  const toSlots = (team: Team) =>
-    LANES.flatMap((lane) => (team[lane] ? [{ memberId: team[lane]!.id, lane }] : []));
-  const body = JSON.stringify({ teamA: toSlots(lineup.A), teamB: toSlots(lineup.B) });
-
-  // 디바운스 400ms + abort — 드래그 중 lineup이 빠르게 바뀌어도 네트워크 호출을 모아서 한 번만.
-  useEffect(() => {
-    const ac = new AbortController();
-    const timer = setTimeout(() => {
-      fetch('/api/lolbugi/scrim-stats/predict', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-        signal: ac.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (d) setResult(d); })
-        .catch(() => {}); // AbortError 포함 전부 무시
-    }, 400);
-    return () => {
-      clearTimeout(timer);
-      ac.abort();
-    };
-  }, [body]);
 
   const probA = result ? Math.round(result.probA * 10) / 10 : 50;
   const probB = Math.round((100 - probA) * 10) / 10;
@@ -727,12 +778,63 @@ function Prediction({ lineup, statA, statB }: {
       </div>
       <p className="mt-1.5 text-center text-[10px] text-white/35">티어 · 내전 기록 기준 예측</p>
 
-      {(synergyNotes.length > 0 || matchupNotes.length > 0) && (
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          {synergyNotes.length > 0 && <SynergyBox notes={synergyNotes} />}
-          {matchupNotes.length > 0 && <MatchupBox notes={matchupNotes} />}
+      {result?.teamSynergy && (result.teamSynergy.A.games > 0 || result.teamSynergy.B.games > 0) && (
+        <TeamSynergySummary a={result.teamSynergy.A} b={result.teamSynergy.B} />
+      )}
+
+      {matchupNotes.length > 0 && (
+        <div className="mt-4">
+          <MatchupBox notes={matchupNotes} />
         </div>
       )}
+    </div>
+  );
+}
+
+// 팀 전체 통합 궁합 — 팀 내 모든 2인 조합의 과거 같은 팀 승률을 합산
+function TeamSynergySummary({ a, b }: { a: TeamSynergy; b: TeamSynergy }) {
+  const label = (s: TeamSynergy) => {
+    if (s.games < 3) return { text: '데이터 부족', tone: 'text-white/40' };
+    if (s.winRate == null) return { text: '데이터 부족', tone: 'text-white/40' };
+    if (s.winRate >= 60) return { text: '잘 맞음', tone: 'text-emerald-200' };
+    if (s.winRate >= 50) return { text: '괜찮음', tone: 'text-sky-200' };
+    if (s.winRate >= 40) return { text: '보통', tone: 'text-white/60' };
+    return { text: '안 맞음', tone: 'text-rose-200' };
+  };
+  const la = label(a);
+  const lb = label(b);
+  return (
+    <div className="mt-4 rounded-xl bg-black/20 p-3.5 ring-1 ring-inset ring-white/[0.05]">
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-white/70">
+        <Handshake className="h-3.5 w-3.5" /> 팀 전체 궁합 <span className="font-normal text-white/35">· 팀 안 모든 2인 조합의 과거 같은 팀 전적 합산</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SynergyTeamRow side="A" s={a} label={la} />
+        <SynergyTeamRow side="B" s={b} label={lb} />
+      </div>
+    </div>
+  );
+}
+
+function SynergyTeamRow({ side, s, label }: { side: 'A' | 'B'; s: TeamSynergy; label: { text: string; tone: string } }) {
+  const color = side === 'A' ? 'text-sky-300' : 'text-rose-300';
+  const bar = side === 'A' ? 'bg-sky-500/60' : 'bg-rose-500/60';
+  const pct = s.winRate ?? 0;
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between">
+        <span className={`text-sm font-bold ${color}`}>{side === 'A' ? 'BLUE' : 'RED'}</span>
+        <span className="tabular-nums text-xs text-white/85">
+          {s.winRate != null ? <span className="font-bold">{s.winRate}%</span> : <span className="text-white/35">-</span>}
+          <span className="ml-1 text-white/45">({s.games}판 · {s.pairs}쌍)</span>
+        </span>
+      </div>
+      <div className="relative h-2 overflow-hidden rounded-full bg-white/[0.08]">
+        {s.winRate != null && (
+          <div className={`absolute inset-y-0 left-0 ${bar} transition-[width] duration-500`} style={{ width: `${pct}%` }} />
+        )}
+      </div>
+      <div className={`mt-1 text-[11px] font-semibold ${label.tone}`}>{label.text}</div>
     </div>
   );
 }

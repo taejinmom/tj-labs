@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   Users, Wallet, Trophy, BookOpen, Swords, Shield, Inbox, ClipboardList, Settings as SettingsIcon,
-  ArrowUpRight, ArrowDownLeft, ChevronRight, Search, CalendarDays, Link2, CircleAlert, Sparkles,
+  Plus, Minus, ChevronRight, Search, CalendarDays, Link2, CircleAlert, Sparkles,
 } from 'lucide-react';
 import { matches } from '@/app/scrim/search-select';
 
@@ -117,7 +117,7 @@ function CardHome({ d }: { d: HomeSummary }) {
       </section>
 
       <section className="scrim-rise mt-6" style={{ animationDelay: '240ms' }}>
-        <h2 className="mb-2 flex items-center justify-between text-sm font-semibold">최근 거래<Link href="/lolbugi/admin/ledger" className="text-xs font-normal text-muted-foreground hover:text-foreground">전체 보기</Link></h2>
+        <h2 className="mb-2 flex items-center justify-between text-sm font-semibold">최근 장부<Link href="/lolbugi/admin/ledger" className="text-xs font-normal text-muted-foreground hover:text-foreground">전체 보기</Link></h2>
         <TxList d={d} />
       </section>
 
@@ -141,7 +141,7 @@ function TxList({ d, dense = false }: { d: HomeSummary; dense?: boolean }) {
       {d.recent.map((t) => (
         <div key={t.id} className={`flex items-center gap-3 border-b border-border bg-card last:border-0 ${dense ? 'px-3 py-2' : 'px-5 py-3'}`}>
           <span className={`flex flex-shrink-0 items-center justify-center rounded-full bg-muted ${dense ? 'h-7 w-7' : 'h-9 w-9'}`}>
-            {t.income ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4 text-muted-foreground" />}
+            {t.income ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4 text-muted-foreground" />}
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{t.title}</div>
@@ -191,7 +191,7 @@ function SidebarHome({ d }: { d: HomeSummary }) {
         <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-border ring-1 ring-border lg:grid-cols-4">
           {kpi.map((x) => (
             <Link key={x.k} href={x.href} className="group bg-background p-4 hover:bg-accent/40">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">{x.k}<ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" /></div>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">{x.k}<ChevronRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" /></div>
               <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{x.v}</div>
             </Link>
           ))}
@@ -199,7 +199,7 @@ function SidebarHome({ d }: { d: HomeSummary }) {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_20rem]">
           <section>
-            <h2 className="mb-2 text-sm font-medium">최근 거래</h2>
+            <h2 className="mb-2 text-sm font-medium">최근 장부</h2>
             <TxList d={d} dense />
           </section>
           <div className="space-y-6">
