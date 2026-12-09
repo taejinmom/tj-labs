@@ -8,6 +8,7 @@ import { LogOut, Swords, Settings2 } from 'lucide-react';
 const TABS = [
   { href: '/scrim', label: '팀 짜기' },
   { href: '/scrim/stats', label: '랭킹 · 통계' },
+  { href: '/scrim/ladder', label: '사다리' },
 ];
 
 export default function ScrimNav() {

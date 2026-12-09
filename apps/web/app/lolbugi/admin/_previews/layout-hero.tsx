@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  Wallet, Users, Trophy, Swords, Clock, CheckCircle2, AlertCircle,
+  Wallet, Users, Trophy, ReceiptText, Clock, CheckCircle2, AlertCircle,
   Calendar, ArrowRight,
 } from 'lucide-react';
 import type { HomeData } from './types';
@@ -113,7 +113,7 @@ export default function LayoutHero({ data }: { data: HomeData }) {
         <TinyStat label="잔액"      value={`₩${data.balance.toLocaleString()}`} Icon={Wallet} color="text-emerald-400" href="/lolbugi/admin/ledger"  />
         <TinyStat label="회원"      value={`${data.memberCount}명`}              Icon={Users}  color="text-sky-400"     href="/lolbugi/admin/members" />
         <TinyStat label="이벤트"    value={`${data.eventCount}개`}               Icon={Trophy} color="text-amber-400"   href="/lolbugi/admin/events"  />
-        <TinyStat label="최근 완료" value={`${data.recent.length}건`}            Icon={Swords} color="text-rose-400"    href="/lolbugi/admin/ledger"  />
+        <TinyStat label="최근 거래" value={`${data.recent.length}건`}            Icon={ReceiptText} color="text-purple-400"  href="/lolbugi/admin/ledger"  />
       </section>
     </>
   );

@@ -24,9 +24,10 @@ export type ScrimMember = {
   internalTier: { internalTier: string } | null;
 };
 
-type Scored = ScrimMember & { score: number; tierDisplay: string; laneFirst: string; games: number };
+type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off' };
+type Scored = ScrimMember & { score: number; tierDisplay: string; laneFirst: string; games: number; lanes?: Record<string, LaneScore> };
 // 서버가 주는 팀 짜기 기준 점수 — 예상 승률과 같은 값 (티어 1단계 = 1)
-type TeamRating = { memberId: number; score: number; tier: string; games: number; source: string };
+type TeamRating = { memberId: number; score: number; tier: string; games: number; source: string; lanes: Record<string, LaneScore> };
 
 type Lane = 'TOP' | 'JUNGLE' | 'MID' | 'BOT' | 'SUPPORT';
 type Side = 'A' | 'B';
@@ -49,7 +50,7 @@ function lanesOf(m: ScrimMember): string[] {
 
 function toScored(m: ScrimMember, r?: TeamRating): Scored {
   if (r) {
-    return { ...m, score: r.score, laneFirst: (m.mainLane ?? '').split(',')[0].trim() || 'OTHER', tierDisplay: r.tier, games: r.games };
+    return { ...m, score: r.score, laneFirst: (m.mainLane ?? '').split(',')[0].trim() || 'OTHER', tierDisplay: r.tier, games: r.games, lanes: r.lanes };
   }
   const internal = m.internalTier?.internalTier;
   const baseTier = internal || m.currentTier;
@@ -71,6 +72,8 @@ function laneList(raw: string | null): string[] {
   return (raw ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
 }
 function laneCost(m: Scored, lane: Lane): number {
+  const fit = m.lanes?.[lane]?.fit;
+  if (fit) return LANE_COST[fit];
   const main = laneList(m.mainLane);
   const sub = laneList(m.subLane);
   if (main.length === 0 && sub.length === 0) return LANE_COST.sub;
@@ -79,26 +82,36 @@ function laneCost(m: Scored, lane: Lane): number {
   return LANE_COST.off;
 }
 
+// 그 라인에 섰을 때의 실력 (서버가 내전 기록으로 계산 — 예상 승률과 같은 값)
+function laneScore(m: Scored, lane: Lane): number {
+  return m.lanes?.[lane]?.score ?? m.score;
+}
+
 // 한 팀(5명 이하)을 5개 라인에 놓는 모든 경우 중 라인 적합도 합이 가장 작은 배치 (최대 5P5 = 120가지)
-function bestLanes(team: Scored[]): { team: Team; cost: number } {
+// 적합도가 같으면 실력 합이 큰 배치
+function bestLanes(team: Scored[]): { team: Team; cost: number; strength: number } {
   const members = [...team].sort(() => Math.random() - 0.5); // 동점 배치는 매번 다르게
-  let best: { order: (Scored | null)[]; cost: number } | null = null;
+  let best: { order: (Scored | null)[]; cost: number; strength: number } | null = null;
   const slots: (Scored | null)[] = [null, null, null, null, null];
-  const walk = (i: number, cost: number) => {
-    if (best && cost >= best.cost) return;
-    if (i === members.length) { best = { order: [...slots], cost }; return; }
+  const walk = (i: number, cost: number, strength: number) => {
+    if (best && cost > best.cost) return;
+    if (i === members.length) {
+      if (!best || cost < best.cost || strength > best.strength) best = { order: [...slots], cost, strength };
+      return;
+    }
     for (let l = 0; l < 5; l++) {
       if (slots[l]) continue;
       slots[l] = members[i];
-      walk(i + 1, cost + laneCost(members[i], LANES[l]));
+      walk(i + 1, cost + laneCost(members[i], LANES[l]), strength + laneScore(members[i], LANES[l]));
       slots[l] = null;
     }
   };
-  walk(0, 0);
+  walk(0, 0, 0);
   const order = best!.order;
   return {
     team: { TOP: order[0], JUNGLE: order[1], MID: order[2], BOT: order[3], SUPPORT: order[4] },
     cost: best!.cost,
+    strength: best!.strength,
   };
 }
 
@@ -118,7 +131,7 @@ function splitBySum(scored: Scored[]): [Scored[], Scored[]] {
 /**
  * 팀 나누기 + 라인 배정을 한 번에 본다.
  * 10명 이하면 나눌 수 있는 모든 경우(10명 = 126가지)마다 두 팀의 최적 라인 배치를 구하고
- *   벌점 = 두 팀 티어 합 차이(단계) + 라인 벌점 × 1.5 (주라인 밖 1명 = 4.5단계, 부라인 1명 = 1.5단계)
+ *   벌점 = 두 팀 '선 라인 기준 실력' 합 차이(단계) + 라인 벌점 × 1.5 (주라인 밖 1명 = 4.5단계, 부라인 1명 = 1.5단계)
  * 가 가장 작은 안 근처(+1.5 이내)에서 무작위로 고른다 — 「다시 짜기」마다 비슷하게 좋은 다른 안이 나오게.
  */
 const LANE_WEIGHT = 1.5;
@@ -130,7 +143,6 @@ function buildLineup(scored: Scored[]): Lineup {
   }
   const n = scored.length;
   const sizeA = Math.ceil(n / 2);
-  const total = scored.reduce((s, m) => s + m.score, 0);
   const cands: { lineup: Lineup; penalty: number }[] = [];
   // 0번 선수를 항상 A 에 두어 좌우만 바뀐 같은 안을 두 번 세지 않는다
   const pick = (start: number, chosen: number[]) => {
@@ -138,9 +150,9 @@ function buildLineup(scored: Scored[]): Lineup {
       const inA = new Set(chosen);
       const A = scored.filter((_, i) => inA.has(i));
       const B = scored.filter((_, i) => !inA.has(i));
-      const sumA = A.reduce((s, m) => s + m.score, 0);
       const la = bestLanes(A), lb = bestLanes(B);
-      const penalty = Math.abs(sumA - (total - sumA)) + (la.cost + lb.cost) * LANE_WEIGHT;
+      // 실제로 선 라인 기준 실력 합의 차이 + 라인 벌점
+      const penalty = Math.abs(la.strength - lb.strength) + (la.cost + lb.cost) * LANE_WEIGHT;
       const swap = Math.random() < 0.5;
       cands.push({ lineup: swap ? { A: lb.team, B: la.team } : { A: la.team, B: lb.team }, penalty });
       return;

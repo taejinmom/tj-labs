@@ -130,7 +130,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
         update: { riotName: g.riot_name, riotTag: g.riot_tag, inGroup: true },
       });
     }
-    await this.autoLinkMembers();
+    // 계정 ↔ 회원 연결은 운영진이 직접 한다 — 매일 수집에서 자동 연결하지 않음 (「롤 아이디로 자동 연결」 버튼은 그대로)
 
     // 솔랭 티어·LP: 내전과 상관없이 매일 그룹 전원 (솔랭은 내전 없이도 매일 바뀌므로)
     const rankTargets = group;

@@ -22,6 +22,20 @@ const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
 const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
 const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 const DAY = 86400_000;
+// 라인별 실력: 그 라인 판수가 이만큼이면 라인 기록과 전체 레이팅을 반반 섞는다
+const LANE_SHRINK = 5;
+// 그 라인 내전 기록이 없을 때 깎는 단계 — 주라인 0, 부라인 0.5, 그 외 2
+const OFF_LANE_PENALTY = { main: 0, sub: 0.5, off: 2 } as const;
+function laneFit(mainLane: string | null, subLane: string | null) {
+  const list = (raw: string | null) => (raw ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const main = list(mainLane), sub = list(subLane);
+  return (pos: string): 'main' | 'sub' | 'off' => {
+    if (main.length === 0 && sub.length === 0) return 'sub';
+    if (main.includes(pos)) return 'main';
+    if (sub.includes(pos) || sub.includes('ALL') || main.includes('ALL')) return 'sub';
+    return 'off';
+  };
+}
 // 티어 차이 → 이길 확률 기울기. 200 이면 1단계 차 57%, 1티어(4단계) 차 76%, 10단계 차(마스터 500점 vs 에메랄드1) 95%
 // (일반 Elo 의 400 은 10단계 차가 81% 에 그쳐, 혼자 티어가 높은 사람이 약한 상대에게 지는 판을 너무 가볍게 봤다)
 const ELO_SCALE = 200;
@@ -317,6 +331,7 @@ export class ScrimStatsService {
             avgCsDiff: avg(pp.csDiff), avgLaneScore15: avg(pp.score15), avgAi: avg(pp.ai),
             kda: Math.round(((pp.k + pp.a) / Math.max(pp.d, 1)) * 100) / 100,
             laneRating: Math.round(LR(`${key}|${pos}`)),
+            gameRating: Math.round(PG(`${key}|${pos}`)),
             laneTier: pp.laneGames >= MIN_LANE_GAMES_FOR_TIER ? tierName(toScore(LR(`${key}|${pos}`))) : null,
             gameTier: pp.games >= MIN_LANE_GAMES_FOR_TIER ? tierName(toScore(PG(`${key}|${pos}`))) : null,
           }]),
@@ -433,18 +448,37 @@ export class ScrimStatsService {
     const byMember = new Map(s.players.filter((p) => p.memberId).map((p) => [p.memberId!, p]));
     const members = await this.prisma.member.findMany({
       select: {
-        id: true, currentTier: true, internalTier: { select: { internalTier: true } },
+        id: true, currentTier: true, mainLane: true, subLane: true, internalTier: { select: { internalTier: true } },
         lolAccounts: { select: { soloTier: true, soloLp: true } },
       },
     });
-    const out = new Map<number, { rating: number; games: number; source: 'scrim' | 'solo' | 'member' | 'default' }>();
+    type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off' };
+    const out = new Map<number, { rating: number; games: number; source: 'scrim' | 'solo' | 'member' | 'default'; lanes: Record<string, LaneScore> }>();
     for (const m of members) {
       const p = byMember.get(m.id);
-      if (p && p.games > 0) { out.set(m.id, { rating: p.rating, games: p.games, source: 'scrim' }); continue; }
-      const solo = m.lolAccounts.map((a) => tierScore(a.soloTier, a.soloLp)).filter((x): x is number => x != null);
-      const memberScore = tierScore(m.internalTier?.internalTier) ?? tierScore(m.currentTier);
-      const score = solo.length ? Math.max(...solo) : memberScore ?? DEFAULT_TIER_SCORE;
-      out.set(m.id, { rating: toRating(score), games: 0, source: solo.length ? 'solo' : memberScore != null ? 'member' : 'default' });
+      let rating: number, games = 0, source: 'scrim' | 'solo' | 'member' | 'default';
+      if (p && p.games > 0) { rating = p.rating; games = p.games; source = 'scrim'; }
+      else {
+        const solo = m.lolAccounts.map((a) => tierScore(a.soloTier, a.soloLp)).filter((x): x is number => x != null);
+        const memberScore = tierScore(m.internalTier?.internalTier) ?? tierScore(m.currentTier);
+        rating = toRating(solo.length ? Math.max(...solo) : memberScore ?? DEFAULT_TIER_SCORE);
+        source = solo.length ? 'solo' : memberScore != null ? 'member' : 'default';
+      }
+      // 라인별 실력: 전체 레이팅을 그 라인 기록 쪽으로 판수만큼 당긴다 (5판이면 반, 15판이면 3/4)
+      // 그 라인 기록이 없으면 주라인 0 · 부라인 −0.5단계 · 그 외 −2단계로 본다
+      const base = toScore(rating);
+      const fitOf = laneFit(m.mainLane, m.subLane);
+      const lanes: Record<string, LaneScore> = {};
+      for (const pos of POSITIONS) {
+        const fit = fitOf(pos);
+        const pp = p?.positions[pos];
+        const g = pp?.games ?? 0;
+        const score = g > 0
+          ? base + (g / (g + LANE_SHRINK)) * (toScore(pp!.gameRating) - base)
+          : base - OFF_LANE_PENALTY[fit];
+        lanes[pos] = { score: Math.round(score * 100) / 100, games: g, fit };
+      }
+      out.set(m.id, { rating, games, source, lanes });
     }
     return out;
   }
@@ -454,15 +488,20 @@ export class ScrimStatsService {
     const r = await this.memberRatings();
     return [...r.entries()].map(([memberId, v]) => {
       const score = toScore(v.rating);
-      return { memberId, score: Math.round(score * 100) / 100, tier: tierName(score), games: v.games, source: v.source };
+      return { memberId, score: Math.round(score * 100) / 100, tier: tierName(score), games: v.games, source: v.source, lanes: v.lanes };
     });
   }
 
   async predict(teamA: { memberId: number; lane?: string }[], teamB: { memberId: number; lane?: string }[]) {
     const s = await this.summary();
     const ratings = await this.memberRatings(s);
-    const ratingOf = (id: number) => ratings.get(id)?.rating ?? toRating(DEFAULT_TIER_SCORE);
-    const avgR = (t: { memberId: number }[]) => t.reduce((x, m) => x + ratingOf(m.memberId), 0) / Math.max(t.length, 1);
+    // 그 판에 선 라인 기준 실력 — 팀 짜기 화면과 같은 값
+    const ratingOf = (id: number, lane?: string) => {
+      const r = ratings.get(id);
+      if (!r) return toRating(DEFAULT_TIER_SCORE);
+      return lane && r.lanes[lane] ? toRating(r.lanes[lane].score) : r.rating;
+    };
+    const avgR = (t: { memberId: number; lane?: string }[]) => t.reduce((x, m) => x + ratingOf(m.memberId, m.lane), 0) / Math.max(t.length, 1);
     const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / ELO_SCALE));
     const keyOf = (id: number) => `m:${id}`;
     const notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[] = [];
