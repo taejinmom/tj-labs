@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -79,57 +79,13 @@ export default function AdminNav() {
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
             title="내전 화면으로"
           >
-            <Swords className="h-3.5 w-3.5 text-rose-400" />
+            <Swords className="h-3.5 w-3.5" />
             <span>내전</span>
           </Link>
-          {/* SUPER 전용 메뉴 */}
+          {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「운영」 메뉴 하나로 */}
           {isSuper && (
             <>
-              <Link
-                href="/lolbugi/admin/admins"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                title="관리자"
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span>관리자</span>
-              </Link>
-              <Link
-                href="/lolbugi/admin/access-requests"
-                className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                title="접근 요청"
-              >
-                <Inbox className="h-3.5 w-3.5" />
-                <span>접근 요청</span>
-                {pendingCount > 0 && (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white">
-                    {pendingCount}
-                  </span>
-                )}
-              </Link>
-              <Link
-                href="/lolbugi/admin/audit"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                title="활동 기록"
-              >
-                <ClipboardList className="h-3.5 w-3.5" />
-                <span>활동</span>
-              </Link>
-              <Link
-                href="/lolbugi/admin/logs"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                title="실시간 로그"
-              >
-                <ScrollText className="h-3.5 w-3.5" />
-                <span>로그</span>
-              </Link>
-              <Link
-                href="/lolbugi/admin/settings"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                title="설정"
-              >
-                <SettingsIcon className="h-3.5 w-3.5" />
-                <span>설정</span>
-              </Link>
+              <OpsMenu pathname={pathname} pendingCount={pendingCount} />
               <div className="h-5 w-px bg-border" />
             </>
           )}
@@ -193,5 +149,66 @@ function Crumb({ pathname }: { pathname: string }) {
         </>
       )}
     </>
+  );
+}
+
+const OPS = [
+  { href: '/lolbugi/admin/admins', label: '관리자', Icon: Shield },
+  { href: '/lolbugi/admin/access-requests', label: '접근 요청', Icon: Inbox },
+  { href: '/lolbugi/admin/audit', label: '활동 기록', Icon: ClipboardList },
+  { href: '/lolbugi/admin/logs', label: '실시간 로그', Icon: ScrollText },
+  { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },
+];
+
+function OpsMenu({ pathname, pendingCount }: { pathname: string; pendingCount: number }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const active = OPS.some((o) => pathname.startsWith(o.href));
+
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`relative inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-accent hover:text-accent-foreground ${
+          active || open ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
+      >
+        <Wrench className="h-3.5 w-3.5" />
+        <span>운영</span>
+        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+        {pendingCount > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background">
+            {pendingCount}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-lg border border-border bg-popover py-1 text-popover-foreground shadow-xl">
+          {OPS.map((o) => (
+            <Link
+              key={o.href}
+              href={o.href}
+              className={`flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent ${pathname.startsWith(o.href) ? 'font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              <o.Icon className="h-4 w-4" />
+              <span className="flex-1">{o.label}</span>
+              {o.href.endsWith('access-requests') && pendingCount > 0 && (
+                <span className="rounded bg-foreground px-1.5 text-[10px] font-bold text-background">{pendingCount}</span>
+              )}
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

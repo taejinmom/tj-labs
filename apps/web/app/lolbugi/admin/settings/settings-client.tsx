@@ -20,12 +20,12 @@ type MenuItem = {
 };
 
 const MENUS: MenuItem[] = [
-  { key: 'members', label: '회원 관리',    description: '멤버 등록/수정/삭제',      Icon: Users,     accent: 'text-sky-400' },
-  { key: 'fees',    label: '회비 관리',    description: '분기별 회비 납부',         Icon: Wallet,    accent: 'text-emerald-400' },
-  { key: 'events',  label: '이벤트',       description: '토너먼트/리그전 참가비',   Icon: Trophy,    accent: 'text-amber-400' },
-  { key: 'scrim',   label: '내전 팀 짜기', description: '티어 기반 밸런싱',         Icon: Swords,    accent: 'text-rose-400' },
-  { key: 'stats',   label: '내전 통계',    description: '딥롤 수집 · 체감 티어',    Icon: BarChart3, accent: 'text-purple-400' },
-  { key: 'ledger',  label: '장부',         description: '수입 · 지출 · 잔액',       Icon: BookOpen,  accent: 'text-purple-300' },
+  { key: 'members', label: '회원 관리',    description: '멤버 등록/수정/삭제',      Icon: Users,     accent: 'text-muted-foreground' },
+  { key: 'fees',    label: '회비 관리',    description: '분기별 회비 납부',         Icon: Wallet,    accent: 'text-muted-foreground' },
+  { key: 'events',  label: '이벤트',       description: '토너먼트/리그전 참가비',   Icon: Trophy,    accent: 'text-muted-foreground' },
+  { key: 'scrim',   label: '내전 팀 짜기', description: '티어 기반 밸런싱',         Icon: Swords,    accent: 'text-muted-foreground' },
+  { key: 'stats',   label: '내전 통계',    description: '딥롤 수집 · 체감 티어',    Icon: BarChart3, accent: 'text-muted-foreground' },
+  { key: 'ledger',  label: '장부',         description: '수입 · 지출 · 잔액',       Icon: BookOpen,  accent: 'text-muted-foreground' },
 ];
 
 const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeof Eye; color: string; activeCls: string }> = {
@@ -33,22 +33,22 @@ const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeo
     label: '활성화',
     desc: '모든 Admin이 메뉴를 봄',
     Icon: Eye,
-    color: 'text-emerald-400',
-    activeCls: 'border-emerald-400 bg-emerald-400/15 text-emerald-400',
+    color: 'text-foreground',
+    activeCls: 'bg-foreground text-background',
   },
   PREVIEW: {
     label: '미리보기',
     desc: 'SUPER만 메뉴를 봄 (개발 중/테스트)',
     Icon: EyeOff,
-    color: 'text-amber-400',
-    activeCls: 'border-amber-400 bg-amber-400/15 text-amber-400',
+    color: 'text-foreground',
+    activeCls: 'bg-accent text-foreground',
   },
   HIDDEN: {
     label: '비활성화',
     desc: '아무도 메뉴를 못 봄',
     Icon: EyeClosed,
-    color: 'text-rose-400',
-    activeCls: 'border-rose-400 bg-rose-400/15 text-rose-400',
+    color: 'text-muted-foreground',
+    activeCls: 'bg-accent text-muted-foreground line-through',
   },
 };
 
@@ -184,16 +184,16 @@ export default function SettingsClient({
               되돌리기
             </button>
           )}
-          {layoutDirty && <span className="text-xs text-amber-400">변경사항 저장 안 됨</span>}
+          {layoutDirty && <span className="text-xs text-muted-foreground">변경사항 저장 안 됨</span>}
         </div>
       </section>
 
       <section className="rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span><b className="text-emerald-400">활성화</b>: 모든 Admin</span>
-          <span><b className="text-amber-400">미리보기</b>: SUPER만</span>
-          <span><b className="text-rose-400">비활성화</b>: 아무도 못 봄</span>
+          <span><b className="text-foreground">활성화</b>: 모든 Admin</span>
+          <span><b className="text-foreground">미리보기</b>: SUPER만</span>
+          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄</span>
         </div>
 
         <ul className="divide-y divide-border">
@@ -218,7 +218,7 @@ export default function SettingsClient({
                         onClick={() => setStatus(m.key, s)}
                         className={
                           active
-                            ? `inline-flex items-center gap-1 border-r border-border px-2.5 py-1.5 text-xs font-semibold last:border-r-0 ${meta.activeCls.replace('border-', 'border-')}`
+                            ? `inline-flex items-center gap-1 border-r border-border px-2.5 py-1.5 text-xs font-semibold last:border-r-0 ${meta.activeCls}`
                             : `inline-flex items-center gap-1 border-r border-border px-2.5 py-1.5 text-xs text-muted-foreground last:border-r-0 hover:bg-accent hover:text-foreground`
                         }
                         title={meta.desc}
@@ -251,7 +251,7 @@ export default function SettingsClient({
           </button>
         )}
         {dirty && (
-          <span className="text-xs text-amber-400">변경사항 저장 안 됨</span>
+          <span className="text-xs text-muted-foreground">변경사항 저장 안 됨</span>
         )}
       </div>
     </>

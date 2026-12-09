@@ -120,7 +120,7 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
               onClick={() => { setFilter(s); setPage(1); }}
               className={
                 active
-                  ? 'rounded-md border border-[var(--legacy-accent)] bg-[var(--legacy-accent)] px-2.5 py-1.5 text-xs font-semibold text-black'
+                  ? 'rounded-md border border-[var(--legacy-accent)] bg-[var(--legacy-accent)] px-2.5 py-1.5 text-xs font-semibold text-background'
                   : 'rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground'
               }
             >

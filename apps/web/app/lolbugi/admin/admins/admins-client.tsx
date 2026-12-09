@@ -336,7 +336,7 @@ const inputStyle: React.CSSProperties = {
 
 function btn(kind: 'primary' | 'ghost'): React.CSSProperties {
   const base = { padding: '0.5rem 1.1rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 };
-  if (kind === 'primary') return { ...base, background: 'var(--legacy-accent)', color: '#000' };
+  if (kind === 'primary') return { ...base, background: 'var(--legacy-accent)', color: 'var(--background)' };
   return { ...base, background: 'transparent', color: 'var(--legacy-muted)', border: '1px solid var(--legacy-border)' };
 }
 

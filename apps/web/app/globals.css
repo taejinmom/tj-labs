@@ -236,8 +236,8 @@ th {
   justify-content: center;
   gap: 0.35rem;
   padding: 0.5rem 1.1rem;
-  background: var(--legacy-accent);
-  color: #000;
+  background: var(--foreground);
+  color: var(--background);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -358,6 +358,9 @@ input[type="number"] {
   to   { background-position: 100% 60%; }
 }
 /* 관리 화면: 예전 전역 링크·제목 색(민트)을 끄고 tailwind 클래스가 먹게 */
+.admin-theme {
+  --legacy-accent: var(--foreground); /* 예전 민트 포인트색을 관리 화면에선 단색으로 */
+}
 .admin-theme :is(a, a:hover, h1, h2) {
   all: revert-layer;
 }
