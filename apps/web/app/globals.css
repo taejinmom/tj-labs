@@ -357,6 +357,11 @@ input[type="number"] {
   from { background-position: 0% 0%; }
   to   { background-position: 100% 60%; }
 }
+/* 관리 화면: 예전 전역 링크·제목 색(민트)을 끄고 tailwind 클래스가 먹게 */
+.admin-theme :is(a, a:hover, h1, h2) {
+  all: revert-layer;
+}
+
 /* 예전 전역 요소 스타일(h1·h2·table·a·main)은 내전 화면에서 끄고 tailwind 클래스가 먹게 */
 .scrim-theme :is(main, h1, h2, h3, a, a:hover, table, th, td) {
   all: revert-layer;
