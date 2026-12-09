@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -73,6 +73,15 @@ export default function AdminNav() {
 
         {/* 오른쪽 */}
         <div className="ml-auto flex items-center gap-2">
+          {/* 내전은 별도 화면(방송용) — 관리 메뉴와 섞지 않고 바로가기만 둔다 */}
+          <Link
+            href="/scrim"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            title="내전 화면으로"
+          >
+            <Swords className="h-3.5 w-3.5 text-rose-400" />
+            <span>내전</span>
+          </Link>
           {/* SUPER 전용 메뉴 */}
           {isSuper && (
             <>
@@ -162,8 +171,6 @@ function Crumb({ pathname }: { pathname: string }) {
     fees: '회비 관리',
     events: '이벤트 회비',
     ledger: '장부',
-    scrim: '내전 팀짜기',
-    stats: '내전 통계',
     admins: '관리자',
     'access-requests': '접근 요청',
     logs: '실시간 로그',

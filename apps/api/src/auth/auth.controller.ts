@@ -21,7 +21,7 @@ import { CurrentAdmin, AdminJwtPayload } from './current-admin.decorator';
 
 const OAUTH_STATE_COOKIE = 'tj_oauth_state';
 const OAUTH_STATE_PATH = '/api/auth/google';
-const DEFAULT_NEXT = '/lolbugi/admin';
+const DEFAULT_NEXT = '/'; // 첫 화면에서 운영 관리 / 내전 선택
 
 @Controller('auth')
 export class AuthController {

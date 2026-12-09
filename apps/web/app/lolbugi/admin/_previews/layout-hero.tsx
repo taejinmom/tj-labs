@@ -60,7 +60,7 @@ export default function LayoutHero({ data }: { data: HomeData }) {
           items={[
             { label: `미납 회원 처리`, href: '/lolbugi/admin/fees', note: '회비 미납 체크' },
             { label: `접근 요청 승인`, href: '/lolbugi/admin/access-requests', note: '대기 중 확인' },
-            { label: `스크림 티어 적용`, href: '/lolbugi/admin/stats', note: '추천 → 내부티어' },
+            { label: `스크림 티어 적용`, href: '/scrim/stats', note: '추천 → 내부티어' },
           ]}
         />
         <BoardColumn

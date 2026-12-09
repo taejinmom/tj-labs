@@ -33,7 +33,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 function LoginFormInner() {
   const router = useRouter();
   const sp = useSearchParams();
-  const nextParam = sp.get('next') || '/lolbugi/admin';
+  const nextParam = sp.get('next') || '/';
   const errorParam = sp.get('error');
   const statusParam = sp.get('status');
   const emailParam = sp.get('email');
@@ -56,7 +56,7 @@ function LoginFormInner() {
       const msg = ERROR_MESSAGES[errorParam] ?? '로그인 실패';
       const description = emailParam ? `이메일: ${emailParam}` : undefined;
       toast.error(msg, { description });
-      window.history.replaceState({}, '', '/login' + (nextParam !== '/lolbugi/admin' ? `?next=${encodeURIComponent(nextParam)}` : ''));
+      window.history.replaceState({}, '', '/login' + (nextParam !== '/' ? `?next=${encodeURIComponent(nextParam)}` : ''));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorParam, statusParam]);

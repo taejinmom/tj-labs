@@ -71,7 +71,7 @@ export default function LayoutDashboard({ data }: { data: HomeData }) {
           title="내전 통계"
           Icon={Swords}
           color="text-rose-400"
-          href="/lolbugi/admin/stats"
+          href="/scrim/stats"
           body={<p className="text-xs text-muted-foreground">통계 페이지에서 확인</p>}
         />
         <SummaryCard
