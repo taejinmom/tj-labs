@@ -25,3 +25,6 @@ packages/db/src/generated
 
 # Deploy runtime data
 deploy/backups/
+
+# 운영 자격증명 하드코딩 — 로컬 전용
+scripts/seed-production.mjs
