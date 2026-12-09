@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { matches } from '@/app/scrim/search-select';
 
-// 관리 홈 시안 3종 — 같은 실제 데이터, 모양만 다르다. 색은 회색 계열 + 포인트 하나.
+// 관리 홈 — 설정 [홈 레이아웃]에서 사이드 메뉴형(기본)·카드형·검색형 중 하나를 고른다. 같은 데이터, 모양만 다르다.
 
 export type HomeSummary = {
   name: string;
@@ -23,14 +23,24 @@ export type HomeSummary = {
   unlinkedAccounts: number;
   upcoming: { id: number; name: string; at: string; people: number }[];
   scrim: { matches: number; lastMatch: string | null; lastSync: string | null; hot: { name: string; games: number; winRate: number }[] } | null;
+  visibility: Record<string, 'PUBLIC' | 'PREVIEW' | 'HIDDEN'>;
 };
 
+// 설정 [메뉴 공개]: PUBLIC 은 모두, PREVIEW 는 SUPER 만, HIDDEN 은 숨김
+function menusFor(d: HomeSummary) {
+  return ALL_MENU.filter((m) => {
+    if (m.superOnly) return d.isSuper;
+    const st = m.key ? d.visibility[m.key] ?? 'PUBLIC' : 'PUBLIC';
+    return st === 'PUBLIC' || (st === 'PREVIEW' && d.isSuper);
+  });
+}
+
 type Icon = React.ComponentType<{ className?: string }>;
-const MENU: { href: string; title: string; sub: string; Icon: Icon; superOnly?: boolean }[] = [
-  { href: '/lolbugi/admin/members', title: '회원', sub: '명단 · 티어 · 라인', Icon: Users },
-  { href: '/lolbugi/admin/fees', title: '회비', sub: '분기별 납부', Icon: Wallet },
-  { href: '/lolbugi/admin/events', title: '이벤트', sub: '대회 · 참가비', Icon: Trophy },
-  { href: '/lolbugi/admin/ledger', title: '장부', sub: '수입 · 지출 · 잔액', Icon: BookOpen },
+const ALL_MENU: { key?: string; href: string; title: string; sub: string; Icon: Icon; superOnly?: boolean }[] = [
+  { key: 'members', href: '/lolbugi/admin/members', title: '회원', sub: '명단 · 티어 · 라인', Icon: Users },
+  { key: 'fees', href: '/lolbugi/admin/fees', title: '회비', sub: '분기별 납부', Icon: Wallet },
+  { key: 'events', href: '/lolbugi/admin/events', title: '이벤트', sub: '대회 · 참가비', Icon: Trophy },
+  { key: 'ledger', href: '/lolbugi/admin/ledger', title: '장부', sub: '수입 · 지출 · 잔액', Icon: BookOpen },
   { href: '/scrim', title: '내전', sub: '팀 짜기 · 통계', Icon: Swords },
   { href: '/lolbugi/admin/admins', title: '관리자', sub: '운영진 계정', Icon: Shield, superOnly: true },
   { href: '/lolbugi/admin/access-requests', title: '접근 요청', sub: '승인 대기', Icon: Inbox, superOnly: true },
@@ -52,38 +62,19 @@ function todos(d: HomeSummary) {
   return [
     { show: d.unpaid > 0, href: '/lolbugi/admin/fees', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
     { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `접근 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
-    { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `회원과 안 이어진 롤 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },
+    { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `내전 5판 이상인데 회원과 안 이어진 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },
   ].filter((t) => t.show);
 }
 
-export default function HomePreview({ data }: { data: HomeSummary }) {
-  const [v, setV] = useState<1 | 2 | 3>(1);
-  const tabs = [
-    { k: 1 as const, t: '시안 1 · 카드형', s: '토스 식. 큰 잔액 카드와 할 일 목록' },
-    { k: 2 as const, t: '시안 2 · 사이드 메뉴형', s: 'Linear·Vercel 식. 왼쪽 메뉴, 오른쪽 현황' },
-    { k: 3 as const, t: '시안 3 · 검색형', s: 'Raycast 식. 가운데 검색으로 회원·메뉴 바로 찾기' },
-  ];
-  return (
-    <div>
-      <div className="mx-auto max-w-6xl px-6 pt-6">
-        <div className="flex flex-wrap gap-2 rounded-xl border border-dashed border-border p-2">
-          {tabs.map((x) => (
-            <button key={x.k} type="button" onClick={() => setV(x.k)}
-              className={`flex-1 rounded-lg px-3 py-2 text-left ${v === x.k ? 'bg-accent' : 'hover:bg-accent/50'}`}>
-              <div className="text-sm font-semibold">{x.t}</div>
-              <div className="text-xs text-muted-foreground">{x.s}</div>
-            </button>
-          ))}
-        </div>
-      </div>
-      {v === 1 && <CardHome d={data} />}
-      {v === 2 && <SidebarHome d={data} />}
-      {v === 3 && <LauncherHome d={data} />}
-    </div>
-  );
+export type HomeLayout = 'sidebar' | 'cards' | 'launcher';
+
+export default function HomeView({ data, layout }: { data: HomeSummary; layout: string }) {
+  if (layout === 'cards') return <CardHome d={data} />;
+  if (layout === 'launcher') return <LauncherHome d={data} />;
+  return <SidebarHome d={data} />;
 }
 
-/* ───────── 시안 1: 카드형 ───────── */
+/* ───────── 카드형 ───────── */
 function CardHome({ d }: { d: HomeSummary }) {
   const list = todos(d);
   return (
@@ -117,7 +108,7 @@ function CardHome({ d }: { d: HomeSummary }) {
       </section>
 
       <section className="scrim-rise mt-6 grid grid-cols-3 gap-2 sm:grid-cols-5" style={{ animationDelay: '180ms' }}>
-        {MENU.filter((m) => !m.superOnly).map((m) => (
+        {menusFor(d).filter((m) => !m.superOnly).map((m) => (
           <Link key={m.href} href={m.href} className="flex flex-col items-center gap-2 rounded-2xl bg-card py-4 ring-1 ring-border transition-transform hover:-translate-y-0.5">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted"><m.Icon className="h-5 w-5" /></span>
             <span className="text-xs font-medium">{m.title}</span>
@@ -132,7 +123,7 @@ function CardHome({ d }: { d: HomeSummary }) {
 
       {d.isSuper && (
         <div className="mt-6 flex flex-wrap gap-2 text-xs">
-          {MENU.filter((m) => m.superOnly).map((m) => (
+          {menusFor(d).filter((m) => m.superOnly).map((m) => (
             <Link key={m.href} href={m.href} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-muted-foreground ring-1 ring-border hover:bg-accent hover:text-foreground">
               <m.Icon className="h-3.5 w-3.5" />{m.title}
             </Link>
@@ -163,7 +154,7 @@ function TxList({ d, dense = false }: { d: HomeSummary; dense?: boolean }) {
   );
 }
 
-/* ───────── 시안 2: 사이드 메뉴형 ───────── */
+/* ───────── 사이드 메뉴형 ───────── */
 function SidebarHome({ d }: { d: HomeSummary }) {
   const list = todos(d);
   const kpi = [
@@ -177,9 +168,9 @@ function SidebarHome({ d }: { d: HomeSummary }) {
       <aside className="hidden w-52 flex-shrink-0 md:block">
         <div className="sticky top-20 space-y-0.5">
           <div className="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">롤부기</div>
-          {MENU.filter((m) => !m.superOnly || d.isSuper).map((m, i) => (
+          {menusFor(d).map((m, i, arr) => (
             <div key={m.href}>
-              {m.superOnly && !MENU[i - 1]?.superOnly && <div className="mb-1 mt-4 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">운영</div>}
+              {m.superOnly && !arr[i - 1]?.superOnly && <div className="mb-1 mt-4 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">운영</div>}
               <Link href={m.href} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
                 <m.Icon className="h-4 w-4" />{m.title}
                 {m.href.endsWith('access-requests') && d.pendingRequests > 0 && <span className="ml-auto rounded bg-foreground px-1.5 text-[10px] font-bold text-background">{d.pendingRequests}</span>}
@@ -255,10 +246,10 @@ function SidebarHome({ d }: { d: HomeSummary }) {
   );
 }
 
-/* ───────── 시안 3: 검색형 ───────── */
+/* ───────── 검색형 ───────── */
 function LauncherHome({ d }: { d: HomeSummary }) {
   const [q, setQ] = useState('');
-  const menus = MENU.filter((m) => !m.superOnly || d.isSuper);
+  const menus = menusFor(d);
   const results = useMemo(() => {
     if (!q.trim()) return [];
     const ms = menus.filter((m) => matches(m.title, q) || matches(m.sub, q))

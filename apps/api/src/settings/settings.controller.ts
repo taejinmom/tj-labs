@@ -28,10 +28,10 @@ class StatsTabsDto {
   @IsOptional() @IsBoolean() accounts?: boolean;
 }
 
-const LAYOUTS = ['current', 'a', 'b', 'c'] as const;
+const LAYOUTS = ['sidebar', 'cards', 'launcher'] as const;
 class HomeLayoutDto {
   @IsIn(LAYOUTS as unknown as string[])
-  layout!: 'current' | 'a' | 'b' | 'c';
+  layout!: 'sidebar' | 'cards' | 'launcher';
 }
 
 @Controller('settings')

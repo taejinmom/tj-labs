@@ -15,7 +15,7 @@ async function getData() {
     ? await visRes.json()
     : { members: 'PUBLIC', fees: 'PUBLIC', events: 'PUBLIC', scrim: 'PUBLIC', stats: 'PREVIEW', ledger: 'PUBLIC' };
   const layoutJson = layoutRes.ok ? await layoutRes.json() : null;
-  const layout: string = layoutJson?.layout ?? 'current';
+  const layout: string = layoutJson?.layout ?? 'sidebar';
   return { visibility, layout };
 }
 

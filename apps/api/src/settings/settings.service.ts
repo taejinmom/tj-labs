@@ -35,10 +35,11 @@ const DEFAULT_STATS_TABS: StatsTabVisibility = {
 const STATS_TABS_KEY = 'stats.tabs.visibility';
 
 // 홈 화면 레이아웃
-export const HOME_LAYOUTS = ['current', 'a', 'b', 'c'] as const;
+// 예전 값(current·a·b·c)이 저장돼 있으면 기본값으로 읽힌다
+export const HOME_LAYOUTS = ['sidebar', 'cards', 'launcher'] as const;
 export type HomeLayout = typeof HOME_LAYOUTS[number];
 const HOME_LAYOUT_KEY = 'home.layout';
-const DEFAULT_HOME_LAYOUT: HomeLayout = 'current';
+const DEFAULT_HOME_LAYOUT: HomeLayout = 'sidebar';
 
 function coerceStatus(v: unknown): MenuStatus | null {
   if (v === 'PUBLIC' || v === 'PREVIEW' || v === 'HIDDEN') return v;

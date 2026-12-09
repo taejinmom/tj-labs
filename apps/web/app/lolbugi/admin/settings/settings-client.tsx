@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed, LayoutGrid, LineChart, Sparkles, SquareDashed,
+  Eye, EyeOff, EyeClosed, LayoutGrid, PanelLeft, Search,
 } from 'lucide-react';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
@@ -54,12 +54,11 @@ const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeo
 
 const STATUSES: MenuStatus[] = ['PUBLIC', 'PREVIEW', 'HIDDEN'];
 
-type HomeLayoutKey = 'current' | 'a' | 'b' | 'c';
+type HomeLayoutKey = 'sidebar' | 'cards' | 'launcher';
 const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: typeof LayoutGrid }[] = [
-  { key: 'current', label: '기본',       desc: '좌 메뉴 · 우 최근 활동', Icon: SquareDashed },
-  { key: 'a',       label: '대시보드',    desc: '지표 + 2×2 요약 카드',   Icon: LayoutGrid },
-  { key: 'b',       label: '차트 중심',   desc: '월별 수입/지출 bar',     Icon: LineChart },
-  { key: 'c',       label: '히어로',      desc: '환영 + To-Do/대기/완료', Icon: Sparkles },
+  { key: 'sidebar',  label: '사이드 메뉴형', desc: '왼쪽 메뉴 · 오른쪽 숫자와 확인할 것 (기본)', Icon: PanelLeft },
+  { key: 'cards',    label: '카드형',       desc: '큰 잔액 카드 · 할 일 목록 · 메뉴 아이콘',   Icon: LayoutGrid },
+  { key: 'launcher', label: '검색형',       desc: '가운데 검색으로 회원·메뉴 바로 찾기',       Icon: Search },
 ];
 
 export default function SettingsClient({
@@ -72,7 +71,7 @@ export default function SettingsClient({
   const router = useRouter();
   const [vis, setVis] = useState<MenuVisibility>(initial);
   const [layout, setLayout] = useState<HomeLayoutKey>(
-    (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'current') as HomeLayoutKey,
+    (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey,
   );
   const [layoutDirty, setLayoutDirty] = useState(false);
   const [layoutSaving, setLayoutSaving] = useState(false);
@@ -143,7 +142,7 @@ export default function SettingsClient({
         <p className="mb-3 text-[11px] text-muted-foreground">
           /lolbugi/admin 첫 화면에 표시될 레이아웃 · 모든 Admin에게 적용
         </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-3">
           {LAYOUT_OPTIONS.map((opt) => {
             const active = layout === opt.key;
             return (
@@ -153,12 +152,12 @@ export default function SettingsClient({
                 onClick={() => { setLayout(opt.key); setLayoutDirty(opt.key !== initialLayout); }}
                 className={
                   active
-                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-[var(--legacy-accent)] bg-[var(--legacy-accent)]/10 p-3 text-left'
+                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
                     : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40'
                 }
               >
                 <div className="flex items-center gap-1.5">
-                  <opt.Icon className={`h-4 w-4 ${active ? 'text-[var(--legacy-accent)]' : 'text-muted-foreground'}`} />
+                  <opt.Icon className={`h-4 w-4 ${active ? 'text-foreground' : 'text-muted-foreground'}`} />
                   <span className="text-sm font-semibold">{opt.label}</span>
                 </div>
                 <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
@@ -179,7 +178,7 @@ export default function SettingsClient({
           {layoutDirty && (
             <button
               type="button"
-              onClick={() => { setLayout((LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'current') as HomeLayoutKey); setLayoutDirty(false); }}
+              onClick={() => { setLayout((LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey); setLayoutDirty(false); }}
               className="btn-ghost"
             >
               되돌리기
