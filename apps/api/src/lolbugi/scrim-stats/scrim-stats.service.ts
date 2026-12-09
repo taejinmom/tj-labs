@@ -19,6 +19,7 @@ const MIN_GAMES_FOR_TIER = 5;
 const MIN_LANE_GAMES_FOR_TIER = 3;
 const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
 const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
+const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 const DAY = 86400_000;
 // 티어 차이 → 이길 확률 기울기. 200 이면 1단계 차 57%, 1티어(4단계) 차 76%, 10단계 차(마스터 500점 vs 에메랄드1) 95%
 // (일반 Elo 의 400 은 10단계 차가 81% 에 그쳐, 혼자 티어가 높은 사람이 약한 상대에게 지는 판을 너무 가볍게 봤다)
@@ -443,7 +444,7 @@ export class ScrimStatsService {
           notes.push({
             kind: 'synergy',
             favor: syn.winRate >= 65 ? label : label === 'A' ? 'B' : 'A',
-            text: `${label}팀 ${syn.aName}+${syn.bName} 같은 팀 ${syn.games}전 ${syn.wins}승 (${syn.winRate}%)`,
+            text: `${label === 'A' ? '블루' : '레드'} ${syn.aName}·${syn.bName} · 같은 팀 ${syn.games}판 ${syn.wins}승 ${syn.winRate}%`,
           });
         }
       }
@@ -462,7 +463,7 @@ export class ScrimStatsService {
       notes.push({
         kind: 'matchup',
         favor: aLane > mu.laneGames / 2 ? 'A' : aLane < mu.laneGames / 2 ? 'B' : null,
-        text: `${a.lane} ${nameA} vs ${nameB}: 맞라인 ${mu.games}전 — 라인전 ${aLane}/${mu.laneGames}, 승리 ${aWins}/${mu.games}`,
+        text: `${LANE_KR[a.lane] ?? a.lane} ${nameA} vs ${nameB} · ${mu.games}판 · 라인전 ${aLane}:${mu.laneGames - aLane} · 경기 ${aWins}:${mu.games - aWins}`,
       });
     }
     return {

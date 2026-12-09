@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deeplolTierLabel } from '@/lib/lol';
+import { TierChip, ConfidenceTag, PageHeader, Chip } from '../ui';
 
 // ============================================================================
 // 타입 (API 응답)
@@ -78,7 +79,7 @@ const POS = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'] as const;
 const POS_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 
 const TABS = [
-  { id: 'overview', label: '한눈에 보기', Icon: Activity },
+  { id: 'overview', label: '요약', Icon: Activity },
   { id: 'ranking', label: '티어 · 랭킹', Icon: Trophy },
   { id: 'lanes', label: '라인별 순위', Icon: Crosshair },
   { id: 'matchups', label: '맞라인 1:1', Icon: Swords },
@@ -107,24 +108,24 @@ function TabVisibilityModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-border bg-card p-5 shadow-xl"
+        className="scrim-panel scrim-pop w-full max-w-md bg-[#0d0f17] p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <SettingsIcon className="h-4 w-4 text-sky-400" /> 통계 탭 설정
           </h3>
-          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted">
+          <button type="button" onClick={onClose} className="rounded p-1 text-white/45 hover:bg-muted">
             <XIcon className="h-4 w-4" />
           </button>
         </div>
-        <p className="mb-3 text-[11px] text-muted-foreground">각 탭의 활성화/비활성화를 설정합니다. 비활성 탭은 일반 Admin에게 숨겨집니다.</p>
+        <p className="mb-3 text-[11px] text-white/45">숨긴 탭 · 일반 관리자에게 안 보임</p>
         <ul className="divide-y divide-border">
           {TABS.map((t) => {
             const on = draft[t.id];
             return (
               <li key={t.id} className="flex items-center gap-2 py-2">
-                <t.Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                <t.Icon className="h-4 w-4 flex-shrink-0 text-white/45" />
                 <span className="flex-1 text-sm">{t.label}</span>
                 <button
                   type="button"
@@ -132,7 +133,7 @@ function TabVisibilityModal({
                   className={
                     on
                       ? 'inline-flex items-center gap-1 rounded-md border border-emerald-400/60 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-400/20'
-                      : 'inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground'
+                      : 'inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-white/45 hover:bg-accent hover:text-foreground'
                   }
                 >
                   {on ? (<><Eye className="h-3 w-3" /> 활성화</>) : (<><EyeOff className="h-3 w-3" /> 비활성화</>)}
@@ -142,8 +143,8 @@ function TabVisibilityModal({
           })}
         </ul>
         <div className="mt-4 flex gap-2">
-          <button type="button" onClick={() => onSave(draft)} className="btn-primary flex-1">저장</button>
-          <button type="button" onClick={onClose} className="btn-ghost">취소</button>
+          <button type="button" onClick={() => onSave(draft)} className="scrim-btn flex-1">저장</button>
+          <button type="button" onClick={onClose} className="scrim-ghost">취소</button>
         </div>
       </div>
     </div>
@@ -155,7 +156,7 @@ const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleDateString('ko-KR
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
 function rateClass(r: number, games: number, min: number) {
-  if (games < min) return 'text-muted-foreground/60';
+  if (games < min) return 'text-white/45/60';
   if (r >= 60) return 'text-emerald-400 font-semibold';
   if (r >= 50) return 'text-sky-300';
   if (r >= 40) return 'text-amber-300';
@@ -165,29 +166,22 @@ function rateClass(r: number, games: number, min: number) {
 function Rate({ w, n, min }: { w: number; n: number; min: number }) {
   const r = pct(w, n);
   return (
-    <span className={`tabular-nums ${rateClass(r, n, min)}`}>
-      {r}% <span className="text-[10px] text-muted-foreground">({w}/{n})</span>
+    <span className="inline-flex items-center gap-1.5" title={`${n}판 ${w}승`}>
+      <span className={`tabular-nums ${rateClass(r, n, min)}`}>{r}%</span>
+      <ConfidenceTag games={n} />
     </span>
   );
 }
 
-const TIER_COLOR: [string, string][] = [
-  ['챌린저', 'text-yellow-300 border-yellow-300/50'], ['그랜드마스터', 'text-red-400 border-red-400/50'],
-  ['마스터', 'text-fuchsia-400 border-fuchsia-400/50'], ['다이아', 'text-sky-300 border-sky-300/50'],
-  ['에메랄드', 'text-emerald-400 border-emerald-400/50'], ['플래티넘', 'text-teal-300 border-teal-300/50'],
-  ['골드', 'text-amber-300 border-amber-300/50'], ['실버', 'text-zinc-300 border-zinc-300/50'],
-  ['브론즈', 'text-orange-400 border-orange-400/50'], ['아이언', 'text-stone-400 border-stone-400/50'],
-];
-
-function TierBadge({ tier }: { tier: string | null }) {
-  if (!tier) return <span className="text-muted-foreground">-</span>;
-  const color = TIER_COLOR.find(([k]) => tier.startsWith(k))?.[1] ?? 'border-border';
-  return <span className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold ${color}`}>{tier}</span>;
+// games 를 주면 판수가 적을 때 「잠정」 표시 — 추천·체감 티어는 판수가 쌓여야 믿을 만하다
+function TierBadge({ tier, games }: { tier: string | null; games?: number }) {
+  if (!tier) return <span className="text-white/30">-</span>;
+  return <TierChip tier={tier} provisional={games != null && games < 15} />;
 }
 
 function Delta({ d }: { d: number | null }) {
-  if (d == null) return <span className="text-[11px] text-muted-foreground">판수 부족</span>;
-  if (Math.abs(d) < 0.1) return <span className="text-[11px] text-muted-foreground">유지</span>;
+  if (d == null) return <span className="text-[11px] text-white/45">판수 부족</span>;
+  if (Math.abs(d) < 0.1) return <span className="text-[11px] text-white/45">유지</span>;
   return d > 0
     ? <span className="whitespace-nowrap text-[11px] font-semibold text-emerald-400">▲{d}단계</span>
     : <span className="whitespace-nowrap text-[11px] font-semibold text-rose-400">▼{-d}단계</span>;
@@ -205,10 +199,10 @@ function Form({ form }: { form: string }) {
 
 function Card({ title, Icon, children, right }: { title: string; Icon?: typeof Activity; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <section className="rounded-md border border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          {Icon && <Icon className="h-4 w-4 text-muted-foreground" />} {title}
+    <section className="scrim-panel scrim-rise p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
+          {Icon && <Icon className="h-4 w-4 text-violet-300" />} {title}
         </h2>
         {right}
       </div>
@@ -222,17 +216,17 @@ function Table({ head, children }: { head: React.ReactNode[]; children: React.Re
     <div className="overflow-x-auto">
       <table className="w-full text-xs">
         <thead>
-          <tr className="border-b border-border text-left text-muted-foreground">
+          <tr className="border-b border-white/[0.08] text-left text-[11px] text-white/40">
             {head.map((h, i) => <th key={i} className="whitespace-nowrap px-2 py-1.5 font-medium">{h}</th>)}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border/50">{children}</tbody>
+        <tbody className="divide-y divide-white/[0.04] [&>tr]:transition-colors [&>tr:hover]:bg-white/[0.03]">{children}</tbody>
       </table>
     </div>
   );
 }
 
-const td = 'whitespace-nowrap px-2 py-1.5';
+const td = 'whitespace-nowrap px-2 py-2';
 
 /** 긴 목록은 처음에 일부만 보여주고 「더 보기」로 늘린다 */
 function useLimit<T>(rows: T[], step: number, resetKey: unknown) {
@@ -240,10 +234,10 @@ function useLimit<T>(rows: T[], step: number, resetKey: unknown) {
   const [key, setKey] = useState(resetKey);
   if (key !== resetKey) { setKey(resetKey); setN(step); }
   const more = rows.length > n ? (
-    <div className="mt-3 flex items-center justify-center gap-3 text-xs text-muted-foreground">
+    <div className="mt-3 flex items-center justify-center gap-3 text-xs text-white/45">
       <span>{n} / {rows.length}개 표시</span>
-      <button type="button" onClick={() => setN(n + step)} className="btn-ghost">{Math.min(step, rows.length - n)}개 더 보기</button>
-      <button type="button" onClick={() => setN(rows.length)} className="btn-ghost">전부 보기</button>
+      <button type="button" onClick={() => setN(n + step)} className="scrim-ghost">{Math.min(step, rows.length - n)}개 더 보기</button>
+      <button type="button" onClick={() => setN(rows.length)} className="scrim-ghost">전부 보기</button>
     </div>
   ) : null;
   return [rows.slice(0, n), more] as const;
@@ -302,7 +296,7 @@ export default function StatsClient({
       if (wasRunning && !d.running) {
         const last = d.logs?.[0];
         const added = last?.added ?? 0;
-        toast.success(`수집 완료${added > 0 ? ` · 새 매치 ${added}개` : ' · 새 매치 없음'}`);
+        toast.success(`수집 완료${added > 0 ? ` · 새 내전 ${added}판` : ' · 새 내전 없음'}`);
         router.refresh();
       }
     };
@@ -313,54 +307,56 @@ export default function StatsClient({
 
   const startSync = async () => {
     const r = await fetch('/api/lolbugi/scrim-stats/sync', { method: 'POST' });
-    if (r.status === 409) toast.info('이미 수집 중입니다');
-    else if (r.ok) { toast.success('서버에서 새 내전 기록을 가져오는 중입니다'); setSyncing(true); }
-    else toast.error('수집을 시작하지 못했습니다');
+    if (r.status === 409) toast.info('이미 수집 중');
+    else if (r.ok) { toast.success('새 기록 가져오는 중'); setSyncing(true); }
+    else toast.error('수집 시작 실패');
   };
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <BarChart3 className="h-6 w-6 text-violet-400" />
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">내전 통계</h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              내전 {summary.totals.matches}판 · {fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}
-              {summary.lastSync && ` · 마지막 수집 ${new Date(summary.lastSync.startedAt).toLocaleString('ko-KR')}`} · 매일 새벽 자동 수집
-            </p>
-          </div>
-        </div>
+      <PageHeader
+        kicker="Scrim · Stats"
+        title="랭킹 · 통계"
+        sub={
+          <>
+            <Chip className="!text-white/80">내전 {summary.totals.matches}판 기준</Chip>
+            <Chip>{fmtDate(summary.totals.from)} ~ {fmtDate(summary.totals.to)}</Chip>
+            {summary.lastSync && <Chip>마지막 수집 {new Date(summary.lastSync.startedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Chip>}
+            <Chip>신뢰도 · 5판 미만 참고 / 15판 이상 확실</Chip>
+          </>
+        }
+        right={
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <label className="flex items-center gap-1.5 text-xs text-white/50">
             최소 판수
             <select value={minGames} onChange={(e) => setMinGames(Number(e.target.value))}
-              className="rounded-md border border-border bg-background px-1.5 py-1 text-xs">
+              className="rounded-lg border border-white/10 bg-black/40 px-1.5 py-1 text-xs text-white">
               {[1, 3, 5, 10].map((n) => <option key={n} value={n}>{n}판</option>)}
             </select>
           </label>
-          <button type="button" onClick={startSync} disabled={syncing} className="btn-primary disabled:opacity-50">
+          <button type="button" onClick={startSync} disabled={syncing} className="scrim-btn disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? `수집 중 · ${progress || '준비'}` : '서버에서 새로 가져오기'}
+            {syncing ? `수집 중 · ${progress || '준비'}` : '새 기록 가져오기'}
           </button>
           {isSuper && (
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="scrim-ghost !px-2"
               title="통계 탭 설정 (SUPER)"
             >
               <SettingsIcon className="h-4 w-4" />
             </button>
           )}
         </div>
-      </div>
+        }
+      />
 
-      <div className="mb-4 flex flex-wrap gap-1 border-b border-border">
+      <div className="scrim-rise mb-5 flex flex-wrap gap-1 rounded-xl bg-white/[0.03] p-1 ring-1 ring-inset ring-white/[0.06]" style={{ animationDelay: '60ms' }}>
         {TABS.filter((t) => tabVis[t.id] || (isSuper && settingsOpen)).map(({ id, label, Icon }) => (
           <button key={id} type="button" onClick={() => setTab(id)}
-            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs transition-colors ${
-              tab === id ? 'border-[var(--legacy-accent)] font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs transition-all ${
+              tab === id ? 'bg-gradient-to-r from-violet-500/30 to-sky-500/20 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)]' : 'text-white/50 hover:bg-white/[0.04] hover:text-white'}`}>
             <Icon className="h-3.5 w-3.5" /> {label}
             {!tabVis[id] && isSuper && (
               <span className="rounded border border-rose-400/40 bg-rose-400/10 px-1 text-[9px] text-rose-400">숨김</span>
@@ -391,8 +387,8 @@ export default function StatsClient({
       )}
 
       {summary.totals.matches === 0 && (
-        <div className="mb-4 rounded-md border border-amber-400/40 bg-amber-400/5 p-3 text-xs text-amber-300">
-          아직 수집된 내전이 없습니다. 오른쪽 위 「서버에서 새로 가져오기」를 눌러 주세요. 처음에는 과거 기록 전체를 모으느라 시간이 걸립니다.
+        <div className="mb-4 rounded-xl bg-amber-400/[0.07] p-3 text-xs text-amber-200 ring-1 ring-inset ring-amber-300/30">
+          수집된 내전 없음 · 오른쪽 위 「새 기록 가져오기」 · 첫 수집은 과거 기록 전체라 오래 걸림
         </div>
       )}
 
@@ -426,18 +422,18 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         {month ? (
           <ul className="space-y-2 text-sm">
             <li>🎮 내전 <b>{month.games}판</b> · 참가 {month.players}명</li>
-            {month.mvp && <li>👑 MVP(평균 AI 점수) <b>{month.mvp.name}</b> — {month.mvp.avgAi}점 · {month.mvp.games}판</li>}
+            {month.mvp && <li>👑 MVP · AI 점수 평균 <b>{month.mvp.name}</b> — {month.mvp.avgAi}점 · {month.mvp.games}판</li>}
             {month.mostPlayed && <li>🔥 최다 출전 <b>{month.mostPlayed.name}</b> — {month.mostPlayed.games}판</li>}
             {month.bestWinRate && <li>📈 최고 승률(5판↑) <b>{month.bestWinRate.name}</b> — {month.bestWinRate.winRate}% · {month.bestWinRate.games}판</li>}
             {month.bestDuo && <li>🤝 최고 궁합(3판↑) <b>{month.bestDuo.a} + {month.bestDuo.b}</b> — {month.bestDuo.winRate}% · {month.bestDuo.games}판</li>}
           </ul>
-        ) : <p className="text-xs text-muted-foreground">기록 없음</p>}
+        ) : <p className="text-xs text-white/45">기록 없음</p>}
         {summary.monthly.length > 1 && (
           <details className="mt-3 text-xs">
-            <summary className="cursor-pointer text-muted-foreground">지난 달 보기</summary>
+            <summary className="cursor-pointer text-white/45">지난 달 보기</summary>
             <ul className="mt-2 space-y-1.5">
               {summary.monthly.slice(1).map((m) => (
-                <li key={m.month} className="text-muted-foreground">
+                <li key={m.month} className="text-white/45">
                   <b className="text-foreground">{m.month}</b> {m.games}판
                   {m.mvp && ` · MVP ${m.mvp.name}(${m.mvp.avgAi})`}
                   {m.mostPlayed && ` · 최다 ${m.mostPlayed.name}(${m.mostPlayed.games})`}
@@ -449,32 +445,32 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         )}
       </Card>
 
-      <Card title="지금 연승 · 연패 중" Icon={Flame}>
+      <Card title="연승 · 연패" Icon={Flame}>
         <div className="grid grid-cols-2 gap-3 text-xs">
           <div>
             <div className="mb-1 flex items-center gap-1 text-emerald-400"><Flame className="h-3.5 w-3.5" /> 연승 중</div>
-            {hot.length ? hot.map((p) => <div key={p.key}>{p.name} <b className="text-emerald-400">{p.streak}연승</b></div>) : <div className="text-muted-foreground">없음</div>}
+            {hot.length ? hot.map((p) => <div key={p.key}>{p.name} <b className="text-emerald-400">{p.streak}연승</b></div>) : <div className="text-white/45">없음</div>}
           </div>
           <div>
             <div className="mb-1 flex items-center gap-1 text-sky-300"><Snowflake className="h-3.5 w-3.5" /> 연패 중</div>
-            {cold.length ? cold.map((p) => <div key={p.key}>{p.name} <b className="text-rose-400">{-p.streak}연패</b></div>) : <div className="text-muted-foreground">없음</div>}
+            {cold.length ? cold.map((p) => <div key={p.key}>{p.name} <b className="text-rose-400">{-p.streak}연패</b></div>) : <div className="text-white/45">없음</div>}
           </div>
         </div>
       </Card>
 
-      <Card title="회원 활동 (최근 30일)" Icon={CalendarDays}>
+      <Card title="최근 30일 활동" Icon={CalendarDays}>
         {summary.activity.length === 0 ? (
-          <p className="text-xs text-muted-foreground">회원이 없습니다.</p>
+          <p className="text-xs text-white/40">회원 없음</p>
         ) : (
           <>
-            <p className="mb-2 text-xs text-muted-foreground">
+            <p className="mb-2 text-xs text-white/45">
               활동 회원 {summary.activity.length - inactive.length}명 · 30일간 내전 없음 {inactive.length}명
             </p>
             <Paged
               rows={summary.activity}
               pageSize={10}
               render={(a) => (
-                <tr key={a.memberId} className={a.games30d === 0 ? 'text-muted-foreground' : ''}>
+                <tr key={a.memberId} className={a.games30d === 0 ? 'text-white/45' : ''}>
                   <td className={td}>{a.name}</td>
                   <td className={td}>{a.games30d}</td>
                   <td className={td}>{a.games}</td>
@@ -488,7 +484,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
         )}
       </Card>
 
-      <Card title="참여 순 (최근 30일)" Icon={Activity}>
+      <Card title="최근 30일 참여 순위" Icon={Activity}>
         <Paged
           rows={[...summary.players].filter((p) => p.inGroup && p.games30d > 0).sort((a, b) => b.games30d - a.games30d)}
           pageSize={10}
@@ -530,7 +526,7 @@ function Paged<T>({
         {slice.map(render)}
       </Table>
       {totalPages > 1 && (
-        <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+        <div className="mt-2 flex items-center justify-between text-xs text-white/45">
           <span>
             {total}명 중 {start + 1}–{Math.min(start + pageSize, total)}
           </span>
@@ -577,16 +573,16 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
 
   const apply = async (memberIds?: number[]) => {
     const n = memberIds ? memberIds.length : pending.length;
-    if (!memberIds && !window.confirm(`추천 내부티어를 ${n}명의 내부티어로 저장할까요?`)) return;
+    if (!memberIds && !window.confirm(`추천 티어 → 내부티어 저장 · ${n}명`)) return;
     setBusy(true);
     const r = await fetch('/api/lolbugi/scrim-stats/apply-tiers', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(memberIds ? { memberIds } : {}),
     });
     setBusy(false);
-    if (!r.ok) { toast.error('저장하지 못했습니다'); return; }
+    if (!r.ok) { toast.error('저장 실패'); return; }
     const d = await r.json();
-    toast.success(`${d.applied.length}명의 내부티어를 저장했습니다`);
+    toast.success(`내부티어 저장 · ${d.applied.length}명`);
     router.refresh();
   };
   const list = players.filter((p) => p.games >= minGames).sort((a, b) => ((b[sort] ?? -99) as number) - ((a[sort] ?? -99) as number));
@@ -597,23 +593,23 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
     <Card title="티어 · 랭킹" Icon={Trophy}
       right={
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-muted-foreground">5판 이상</span>
-          <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="btn-primary whitespace-nowrap disabled:opacity-40">
-            추천 티어 일괄 적용 ({pending.length}명)
+          <span className="text-[11px] text-white/40">추천은 5판 이상 · 15판 미만 잠정</span>
+          <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="scrim-btn whitespace-nowrap disabled:opacity-40">
+            추천 티어 일괄 반영 · {pending.length}명
           </button>
         </div>
       }>
-      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, '퍼포먼스 체감', '라인전 체감', <SortBtn key="g" k="games" label="판" />,
+      <Table head={['#', '선수', '출발 티어', '현재 내부티어', <SortBtn key="r" k="rating" label="추천 내부티어" />, '경기력 티어', '라인전 티어', <SortBtn key="g" k="games" label="판" />,
         <SortBtn key="w" k="winRate" label="승률" />, <SortBtn key="k" k="kda" label="KDA" />, <SortBtn key="a" k="avgAi" label="AI 점수" />, '']}>
         {list.map((p, i) => (
-          <tr key={p.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(p.key)}>
+          <tr key={p.key} className="cursor-pointer hover:bg-white/[0.05]" onClick={() => onPick(p.key)}>
             <td className={td}>{i + 1}</td>
-            <td className={`${td} font-medium`}>{p.name}</td>
-            <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-muted-foreground">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
+            <td className={`${td} font-semibold text-white`}>{p.name}</td>
+            <td className={td}><TierBadge tier={p.baseTier} /><div className="mt-0.5 text-[10px] text-white/35">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</div></td>
             <td className={td}><TierBadge tier={p.internalTier} /></td>
-            <td className={td}><TierBadge tier={p.suggestedTier} /></td>
-            <td className={td}><TierBadge tier={p.perfTier} /></td>
-            <td className={td}><TierBadge tier={p.laneTierAll} /></td>
+            <td className={td}><TierBadge tier={p.suggestedTier} games={p.games} /></td>
+            <td className={td}><TierBadge tier={p.perfTier} games={p.games} /></td>
+            <td className={td}><TierBadge tier={p.laneTierAll} games={p.games} /></td>
             <td className={td}>{p.games}</td>
             <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
             <td className={`${td} tabular-nums`}>{p.kda}</td>
@@ -622,8 +618,8 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
               {p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier ? (
                 <button type="button" disabled={busy}
                   onClick={(e) => { e.stopPropagation(); void apply([p.memberId!]); }}
-                  className="rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-[var(--legacy-accent)] hover:text-foreground">
-                  적용
+                  className="rounded-md px-2 py-0.5 text-[11px] text-violet-200 ring-1 ring-inset ring-violet-300/40 hover:bg-violet-400/15">
+                  반영
                 </button>
               ) : null}
             </td>
@@ -648,19 +644,19 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
         <div className="flex gap-1">
           {POS.map((p) => (
             <button key={p} type="button" onClick={() => setPos(p)}
-              className={`rounded-md border px-2 py-1 text-xs ${pos === p ? 'border-[var(--legacy-accent)] bg-[var(--legacy-accent)]/10 font-semibold' : 'border-border text-muted-foreground'}`}>
+              className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${pos === p ? 'bg-violet-400/20 font-semibold text-white ring-1 ring-inset ring-violet-300/40' : 'text-white/50 hover:bg-white/5 hover:text-white'}`}>
               {POS_KR[p]}
             </button>
           ))}
         </div>
       }>
-      <Table head={['#', '선수', '라인전 체감', '경기 체감', '판', '승률', '라인전 승률', 'CS 차', '라인 점수', 'KDA', 'AI 점수']}>
+      <Table head={['#', '선수', '라인전 티어', '경기 티어', '판', '승률', '라인전 승률', 'CS 차', '라인 점수', 'KDA', 'AI 점수']}>
         {list.map((x, i) => (
-          <tr key={x.key} className="cursor-pointer hover:bg-muted/20" onClick={() => onPick(x.key)}>
+          <tr key={x.key} className="cursor-pointer hover:bg-white/[0.05]" onClick={() => onPick(x.key)}>
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-medium`}>{x.name}</td>
-            <td className={td}><TierBadge tier={x.laneTier} /></td>
-            <td className={td}><TierBadge tier={x.gameTier} /></td>
+            <td className={td}><TierBadge tier={x.laneTier} games={x.laneGames} /></td>
+            <td className={td}><TierBadge tier={x.gameTier} games={x.games} /></td>
             <td className={td}>{x.games}</td>
             <td className={td}><Rate w={x.wins} n={x.games} min={minGames} /></td>
             <td className={td}><Rate w={x.laneWins} n={x.laneGames} min={minGames} /></td>
@@ -681,7 +677,7 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
 
 function PlayerSelect({ players, value, onChange, allowAll = true }: { players: Player[]; value: string; onChange: (v: string) => void; allowAll?: boolean }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1 text-xs">
+    <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-white">
       {allowAll && <option value="">전체 선수</option>}
       {[...players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
         <option key={p.key} value={p.key}>{p.name} ({p.games}판)</option>
@@ -713,7 +709,7 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
       right={
         <div className="flex items-center gap-2">
           <PlayerSelect players={players} value={focus} onChange={setFocus} />
-          <select value={pos} onChange={(e) => setPos(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1 text-xs">
+          <select value={pos} onChange={(e) => setPos(e.target.value)} className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-white">
             <option value="">전 라인</option>
             {POS.map((p) => <option key={p} value={p}>{POS_KR[p]}</option>)}
           </select>
@@ -734,7 +730,7 @@ function Matchups({ summary, minGames, focus, setFocus, players }: { summary: Su
         ))}
       </Table>
       {more}
-      {rows.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">조건에 맞는 매치업이 없습니다 (최소 판수를 낮춰 보세요)</p>}
+      {rows.length === 0 && <p className="py-6 text-center text-xs text-white/45">맞대결 기록 없음 · 최소 판수 낮추기</p>}
     </Card>
   );
 }
@@ -765,18 +761,18 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
   const [shown, more] = useLimit(rows, 30, `${kind}|${focus}|${order}|${minGames}`);
 
   return (
-    <Card title={kind === 'synergy' ? '팀원 궁합 — 같은 팀일 때 승률' : '상대 전적 — 다른 팀일 때 승률'} Icon={kind === 'synergy' ? Handshake : Users}
+    <Card title={kind === 'synergy' ? '팀원 궁합 · 같은 팀 승률' : '상대 전적 · 맞붙었을 때 승률'} Icon={kind === 'synergy' ? Handshake : Users}
       right={
         <div className="flex items-center gap-2">
           <PlayerSelect players={players} value={focus} onChange={setFocus} />
-          <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)} className="rounded-md border border-border bg-background px-2 py-1 text-xs">
+          <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)} className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-white">
             <option value="games">판수 순</option>
             <option value="best">승률 높은 순</option>
             <option value="worst">승률 낮은 순</option>
           </select>
         </div>
       }>
-      <Table head={kind === 'synergy' ? ['선수', '팀원', '함께 한 판', '승률'] : ['선수', '상대', '맞붙은 판', '왼쪽 선수 승률']}>
+      <Table head={kind === 'synergy' ? ['선수', '팀원', '함께 한 판', '승률'] : ['선수', '상대', '맞붙은 판', '선수 승률']}>
         {shown.map((x) => (
           <tr key={`${x.a}|${x.b}`}>
             <td className={`${td} font-medium`}>{x.aName}</td>
@@ -787,7 +783,7 @@ function PairsView({ kind, summary, minGames, focus, setFocus, players }: {
         ))}
       </Table>
       {more}
-      {rows.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">조건에 맞는 기록이 없습니다</p>}
+      {rows.length === 0 && <p className="py-6 text-center text-xs text-white/45">기록 없음 · 최소 판수 낮추기</p>}
     </Card>
   );
 }
@@ -801,7 +797,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
   champ: (id: number) => { name: string; icon: string } | undefined;
 }) {
   const p = players.find((x) => x.key === focus) ?? players[0];
-  if (!p) return <p className="text-xs text-muted-foreground">선수가 없습니다.</p>;
+  if (!p) return <p className="text-xs text-white/40">선수 없음</p>;
   const groupKeys = new Set(players.map((x) => x.key));
   const mates = summary.synergy.filter((s) => (s.a === p.key || s.b === p.key) && s.games >= minGames)
     .map((s) => ({ name: s.a === p.key ? s.bName : s.aName, key: s.a === p.key ? s.b : s.a, games: s.games, wins: s.wins }))
@@ -821,29 +817,30 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <PlayerSelect players={players} value={p.key} onChange={setFocus} allowAll={false} />
-        <span className="text-xs text-muted-foreground">{p.accounts.join(', ')}</span>
+        <ConfidenceTag games={p.games} />
+        <span className="text-xs text-white/40">{p.accounts.join(', ')}</span>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
           ['추천 내부티어', p.suggestedTier ?? '판수 부족', `현재 ${p.internalTier ?? '-'}`],
-          ['퍼포먼스 체감', p.perfTier ?? '판수 부족', ''],
-          ['라인전 체감', p.laneTierAll ?? '판수 부족', ''],
-          ['승률', `${p.winRate}%`, `${p.games}전 ${p.wins}승`],
+          ['경기력 티어', p.perfTier ?? '판수 부족', ''],
+          ['라인전 티어', p.laneTierAll ?? '판수 부족', ''],
+          ['승률', `${p.winRate}%`, `${p.games}판 ${p.wins}승`],
           ['KDA', `${p.kda}`, `${p.kills}/${p.deaths}/${p.assists}`],
           ['AI 점수', `${p.avgAi}`, `MVP ${p.mvp} · ACE ${p.ace}`],
-        ].map(([label, value, sub]) => (
-          <div key={label} className="rounded-md border border-border bg-card p-3">
-            <div className="text-[11px] text-muted-foreground">{label}</div>
-            <div className="truncate text-base font-semibold tabular-nums">{value}</div>
-            {sub && <div className="truncate text-[11px] text-muted-foreground">{sub}</div>}
+        ].map(([label, value, sub], i) => (
+          <div key={label} className="scrim-panel scrim-rise p-3.5" style={{ animationDelay: `${i * 50}ms` }}>
+            <div className="text-[11px] text-white/45">{label}</div>
+            <div className="mt-1 truncate text-xl font-black tabular-nums tracking-tight text-white">{value}</div>
+            {sub && <div className="truncate text-[11px] text-white/40">{sub}</div>}
           </div>
         ))}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="라인별 성적" Icon={Crosshair}>
-          <Table head={['라인', '판', '승률', '라인전', '라인전 체감', '경기 체감']}>
+          <Table head={['라인', '판', '승률', '라인전', '라인전 티어', '경기 티어']}>
             {POS.filter((pos) => p.positions[pos]).map((pos) => {
               const s = p.positions[pos];
               return (
@@ -852,8 +849,8 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
                   <td className={td}>{s.games}</td>
                   <td className={td}><Rate w={s.wins} n={s.games} min={minGames} /></td>
                   <td className={td}><Rate w={s.laneWins} n={s.laneGames} min={minGames} /></td>
-                  <td className={td}><TierBadge tier={s.laneTier} /></td>
-                  <td className={td}><TierBadge tier={s.gameTier} /></td>
+                  <td className={td}><TierBadge tier={s.laneTier} games={s.laneGames} /></td>
+                  <td className={td}><TierBadge tier={s.gameTier} games={s.games} /></td>
                 </tr>
               );
             })}
@@ -880,17 +877,17 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
 
         <Card title="팀원 궁합" Icon={Handshake}>
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="text-[11px] text-muted-foreground">잘 맞는 팀원</div>
-            <div className="text-[11px] text-muted-foreground">안 맞는 팀원</div>
+            <div className="text-[11px] text-white/45">잘 맞는 팀원</div>
+            <div className="text-[11px] text-white/45">안 맞는 팀원</div>
             <div>{byRate(mates, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
             <div>{byRate(mates, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
         </Card>
 
-        <Card title="상대 전적 (다른 팀일 때)" Icon={Users}>
+        <Card title="상대 전적" Icon={Users}>
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="text-[11px] text-muted-foreground">내가 잘 이기는 상대</div>
-            <div className="text-[11px] text-muted-foreground">천적 (내가 자주 지는 상대)</div>
+            <div className="text-[11px] text-white/45">잘 이기는 상대</div>
+            <div className="text-[11px] text-white/45">천적 · 자주 지는 상대</div>
             <div>{byRate(foes, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
             <div>{byRate(foes, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
@@ -926,8 +923,8 @@ function Recent({ summary, champ, nameOf }: {
   return (
     <div className="space-y-3">
       {shown.map((g) => (
-        <div key={g.id} className="rounded-md border border-border bg-card p-3">
-          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+        <div key={g.id} className="scrim-panel scrim-rise p-3.5">
+          <div className="mb-2 flex items-center justify-between text-xs text-white/45">
             <span>{new Date(g.playedAt).toLocaleString('ko-KR')} · {g.name ?? '내전'} · {Math.floor(g.durationSec / 60)}분</span>
             <span>{g.id}</span>
           </div>
@@ -935,17 +932,17 @@ function Recent({ summary, champ, nameOf }: {
             {(['BLUE', 'RED'] as const).map((side) => {
               const won = side === 'BLUE' ? g.blueWin : !g.blueWin;
               return (
-                <div key={side} className={`rounded-md border p-2 ${won ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-rose-400/30 bg-rose-400/5'}`}>
-                  <div className={`mb-1 text-xs font-semibold ${won ? 'text-emerald-400' : 'text-rose-400'}`}>{side === 'BLUE' ? '블루' : '레드'} · {won ? '승리' : '패배'}</div>
+                <div key={side} className={`rounded-xl p-2.5 ring-1 ring-inset ${side === 'BLUE' ? 'bg-sky-500/[0.07]' : 'bg-rose-500/[0.07]'} ${won ? 'ring-emerald-300/40' : 'ring-white/[0.06] opacity-80'}`}>
+                  <div className="mb-1 flex items-center justify-between text-xs font-bold"><span className={side === 'BLUE' ? 'text-sky-300' : 'text-rose-300'}>{side === 'BLUE' ? 'BLUE' : 'RED'}</span><span className={won ? 'text-emerald-300' : 'text-white/40'}>{won ? '승리' : '패배'}</span></div>
                   {POS.map((pos) => {
                     const pl = g.players.find((x) => x.side === side && x.position === pos);
                     if (!pl) return null;
                     return (
                       <div key={pos} className="flex items-center gap-2 py-0.5 text-xs">
-                        <span className="w-8 text-muted-foreground">{POS_KR[pos]}</span>
+                        <span className="w-8 text-white/45">{POS_KR[pos]}</span>
                         {champ(pl.championId) && <img src={champ(pl.championId)!.icon} alt="" className="h-5 w-5 rounded" title={champ(pl.championId)!.name} />}
                         <span className="flex-1 truncate">{nameOf.get(pl.key) ?? pl.name}{pl.mvp && <Crown className="ml-1 inline h-3 w-3 text-amber-400" />}</span>
-                        <span className="tabular-nums text-muted-foreground">{pl.kills}/{pl.deaths}/{pl.assists}</span>
+                        <span className="tabular-nums text-white/45">{pl.kills}/{pl.deaths}/{pl.assists}</span>
                         <span className="w-10 text-right tabular-nums">{pl.aiScore}</span>
                       </div>
                     );
@@ -987,37 +984,37 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
     const r = await fetch(`/api/lolbugi/scrim-stats/accounts/${encodeURIComponent(puuid)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId }),
     });
-    if (r.ok) { toast.success('연결을 저장했습니다'); router.refresh(); } else toast.error('저장하지 못했습니다');
+    if (r.ok) { toast.success('연결 저장'); router.refresh(); } else toast.error('저장 실패');
   };
   const autoLink = async () => {
     const r = await fetch('/api/lolbugi/scrim-stats/accounts/auto-link', { method: 'POST' });
     const d = r.ok ? await r.json() : null;
-    toast.success(`롤 아이디가 같은 계정 ${d?.linked ?? 0}개를 연결했습니다`);
+    toast.success(`롤 아이디 일치 · ${d?.linked ?? 0}개 연결`);
     router.refresh();
   };
 
   return (
-    <Card title="딥롤 계정 ↔ 회원 연결 (부계정 묶기)" Icon={Link2}
+    <Card title="딥롤 계정 ↔ 회원 연결 · 부계정 묶기" Icon={Link2}
       right={
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
-            <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 그룹 밖 계정(용병)도 보기
+          <label className="flex items-center gap-1 text-xs text-white/45">
+            <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 그룹 밖 계정(용병) 포함
           </label>
-          <button type="button" onClick={autoLink} className="btn-ghost">롤 아이디로 자동 연결</button>
+          <button type="button" onClick={autoLink} className="scrim-ghost">롤 아이디로 자동 연결</button>
         </div>
       }>
       <Table head={['계정', '솔랭 티어', '내전 기록', '수집된 판', '과거 수집', '회원']}>
         {list.map((a) => (
           <tr key={a.puuid}>
-            <td className={`${td} font-medium`}>{a.riotName}<span className="text-muted-foreground">#{a.riotTag}</span>{!a.inGroup && <span className="ml-1 text-[10px] text-muted-foreground">(그룹 밖)</span>}</td>
+            <td className={`${td} font-medium`}>{a.riotName}<span className="text-white/45">#{a.riotTag}</span>{!a.inGroup && <span className="ml-1 text-[10px] text-white/45">(그룹 밖)</span>}</td>
             <td className={td}><TierBadge tier={deeplolTierLabel(a.soloTier, a.soloLp)} /></td>
-            <td className={td}>{a.groupGames != null ? `${a.groupGames}전 ${a.groupWins}승` : '-'}</td>
+            <td className={td}>{a.groupGames != null ? `${a.groupGames}판 ${a.groupWins}승` : '-'}</td>
             <td className={td}>{a._count.players}</td>
             <td className={td}>{a.inGroup ? (a.scanDone ? '완료' : <span className="text-amber-400">진행 중</span>) : '-'}</td>
             <td className={td}>
               <select value={a.memberId ?? ''} onChange={(e) => link(a.puuid, e.target.value ? Number(e.target.value) : null)}
                 className={`rounded-md border bg-background px-1.5 py-1 text-xs ${a.memberId ? 'border-border' : 'border-amber-400/50'}`}>
-                <option value="">— 미연결 —</option>
+                <option value="">미연결</option>
                 {members.filter((m) => m.status !== 'LEFT').sort((x, y) => x.name.localeCompare(y.name)).map((m) => (
                   <option key={m.id} value={m.id}>{m.name}{m.lolId ? ` (${m.lolId})` : ''}</option>
                 ))}

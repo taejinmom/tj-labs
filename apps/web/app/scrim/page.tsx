@@ -17,10 +17,10 @@ export default async function ScrimPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-8">
+    <main>
       {error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
-          멤버 로드 실패: {error}
+          회원 목록 불러오기 실패 · {error}
         </div>
       ) : (
         <ScrimClient members={members} />

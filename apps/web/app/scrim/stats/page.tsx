@@ -21,11 +21,11 @@ export default async function StatsPage() {
   ]);
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-8">
+    <main>
       {summary ? (
         <StatsClient summary={summary} champions={champions} accounts={accounts} members={members} />
       ) : (
-        <p className="text-sm text-muted-foreground">통계를 불러오지 못했습니다.</p>
+        <p className="text-sm text-white/50">통계 불러오기 실패</p>
       )}
     </main>
   );

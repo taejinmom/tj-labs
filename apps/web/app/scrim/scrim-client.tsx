@@ -8,12 +8,12 @@ import {
   type DragEndEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import {
-  Swords, Shuffle, RotateCcw, Search, Users, Scale,
-  ClipboardPaste, AlertTriangle, Plus, X, GripVertical, BarChart3,
-  Sword, Trees, Target, Crosshair, ShieldCheck, Handshake, Zap,
+  Shuffle, RotateCcw, Search, Users, ClipboardPaste, AlertTriangle, Plus, X,
+  Sword, Trees, Target, Crosshair, ShieldCheck, Handshake, Swords, Check, Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { tierRank, laneLabel, normalizeTier } from '@/lib/lol';
+import { tierRank, normalizeTier } from '@/lib/lol';
+import { TierChip, Panel, PageHeader, Chip } from './ui';
 
 export type ScrimMember = {
   id: number;
@@ -41,18 +41,8 @@ const LANE_ICONS: Record<Lane, typeof Users> = {
   SUPPORT: ShieldCheck,
 };
 
-function LaneTag({ lane, className = '' }: { lane: string | null; className?: string }) {
-  const first = (lane ?? '').split(',')[0].trim();
-  if (!first || !LANES.includes(first as Lane)) {
-    return <span className={`text-muted-foreground ${className}`}>-</span>;
-  }
-  const Icon = LANE_ICONS[first as Lane];
-  return (
-    <span className={`inline-flex items-center gap-0.5 ${className}`}>
-      <Icon className="h-3 w-3" strokeWidth={2} />
-      {LANE_KR[first as Lane]}
-    </span>
-  );
+function lanesOf(m: ScrimMember): string[] {
+  return [m.mainLane, m.subLane].flatMap((s) => (s ?? '').split(',')).map((s) => s.trim()).filter(Boolean);
 }
 
 function toScored(m: ScrimMember): Scored {
@@ -188,6 +178,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   const [recruitText, setRecruitText] = useState('');
   const [unmatchedNames, setUnmatchedNames] = useState<string[]>([]);
   const [draggingMember, setDraggingMember] = useState<Scored | null>(null);
+  const [round, setRound] = useState(0); // 새로 짤 때마다 등장 애니메이션 다시
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -221,19 +212,20 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   const handleParseRecruit = () => {
     const names = parseRecruitNames(recruitText);
     if (names.length === 0) {
-      toast.error('공고에서 이름을 찾지 못했습니다');
+      toast.error('구인글에서 @이름 못 찾음');
       return;
     }
     const { matched, unmatched } = matchMembers(names, members);
     setSelected(new Set(matched.map((m) => m.id)));
     setUnmatchedNames(unmatched);
     setLineups([]);
-    toast.success(`${matched.length}명 매칭됨${unmatched.length ? ` · 실패 ${unmatched.length}명` : ''}`);
+    toast.success(`${matched.length}명 선택${unmatched.length ? ` · ${unmatched.length}명 확인 필요` : ''}`);
   };
 
   const handleGenerate = () => {
     if (selectedList.length < 2) return;
     setLineups([buildLineup(selectedList)]);
+    setRound((r) => r + 1);
   };
 
   const handleReshuffleVariant = (idx: number) => {
@@ -243,6 +235,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
       next[idx] = buildLineup(selectedList);
       return next;
     });
+    setRound((r) => r + 1);
   };
 
   const handleAddVariant = () => {
@@ -284,19 +277,20 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   };
 
   const canRun = selectedList.length >= 2;
-  const idealTen = selectedList.length === 10;
+  const count = selectedList.length;
 
   return (
     <>
-      <div className="mb-6 flex items-center gap-3">
-        <Swords className="h-6 w-6 text-rose-400" />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">내전 팀 짜기</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            5라인 배치 · 카드를 끌어서 라인을 바꿔보세요
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        kicker="Scrim · Team Builder"
+        title="내전 팀 짜기"
+        sub={
+          <>
+            <Chip>티어 · 내전 기록 기반 밸런스</Chip>
+            <Chip>카드 드래그 · 자리 교체</Chip>
+          </>
+        }
+      />
 
       <DndContext
         sensors={sensors}
@@ -305,152 +299,126 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDraggingMember(null)}
       >
-        {/* 상단: 공고 + 참가자 좌우 분할 */}
-        <div className="mb-4 grid gap-4 lg:grid-cols-2">
-          {/* 구인공고 */}
-          <section className="rounded-md border border-border bg-card p-4">
-            <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-              <ClipboardPaste className="h-4 w-4 text-sky-400" /> 구인공고 붙여넣기
-              <span className="text-xs text-muted-foreground font-normal">@이름 자동 매칭</span>
-            </h2>
+        <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          {/* 구인글 */}
+          <Panel title="구인글 붙여넣기" Icon={ClipboardPaste} accent="text-sky-300" delay={60}
+            right={<span className="text-[11px] text-white/40">@이름 자동 선택</span>}>
             <textarea
               value={recruitText}
               onChange={(e) => setRecruitText(e.target.value)}
-              rows={9}
-              placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...\n...`}
-              className="form-input font-mono text-xs"
-              style={{ lineHeight: 1.5 }}
+              rows={10}
+              placeholder={`😆내전 하실분 모집합니다😆\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...`}
+              className="scrim-input font-mono text-xs leading-relaxed"
             />
-            <div className="mt-2 flex items-center gap-2">
-              <button type="button" onClick={handleParseRecruit} className="btn-primary flex-1">
-                <ClipboardPaste className="h-3.5 w-3.5" /> 파싱 → 자동 선택
+            <div className="mt-3 flex items-center gap-2">
+              <button type="button" onClick={handleParseRecruit} className="scrim-btn flex-1">
+                <Sparkles className="h-4 w-4" /> 자동 선택
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setRecruitText('');
-                  setUnmatchedNames([]);
-                }}
-                className="btn-ghost"
+                onClick={() => { setRecruitText(''); setUnmatchedNames([]); }}
+                className="scrim-ghost"
                 title="입력 비우기"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
             {unmatchedNames.length > 0 && (
-              <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-400/5 p-2.5">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-400" />
-                <div className="flex-1 text-xs">
-                  <div className="font-medium text-amber-400">매칭 실패 {unmatchedNames.length}명</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {unmatchedNames.map((n, i) => (
-                      <code key={i} className="rounded bg-background px-1.5 py-0.5">@{n}</code>
-                    ))}
-                  </div>
+              <div className="scrim-pop mt-3 rounded-xl bg-amber-400/[0.07] p-3 ring-1 ring-inset ring-amber-300/30">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                  <AlertTriangle className="h-3.5 w-3.5" /> 확인 필요 {unmatchedNames.length}명 · 회원 목록에 없는 이름
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {unmatchedNames.map((n, i) => (
+                    <span key={i} className="rounded-md bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-amber-100/80">@{n}</span>
+                  ))}
                 </div>
               </div>
             )}
-          </section>
+          </Panel>
 
-          {/* 참가자 선택 */}
-          <section className="rounded-md border border-border bg-card p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-                <Users className="h-4 w-4 text-sky-400" /> 참가자
-              </h2>
-              <span
-                className={
-                  idealTen
-                    ? 'text-xs font-semibold text-emerald-400'
-                    : 'text-xs text-muted-foreground'
-                }
-              >
-                {selectedList.length} / 10
-              </span>
-            </div>
-
-            <div className="relative mb-2">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          {/* 참가자 */}
+          <Panel
+            title="참가자"
+            Icon={Users}
+            accent="text-violet-300"
+            delay={120}
+            right={<Counter count={count} />}
+          >
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="이름 검색"
-                className="w-full rounded-md border border-border bg-background py-1.5 pl-7 pr-2 text-sm"
+                className="scrim-input !pl-8"
               />
             </div>
 
-            <div
-              className="overflow-y-auto rounded-md border border-border"
-              style={{ maxHeight: 360 }}
-            >
+            <div className="-mx-1 overflow-y-auto px-1" style={{ maxHeight: 300 }}>
               {filteredList.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">검색 결과 없음</div>
+                <div className="py-10 text-center text-xs text-white/40">검색 결과 없음</div>
               ) : (
-                <ul className="divide-y divide-border">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   {filteredList.map((m) => {
-                    const checked = selected.has(m.id);
+                    const on = selected.has(m.id);
+                    const first = m.laneFirst as Lane;
+                    const Icon = LANES.includes(first) ? LANE_ICONS[first] : null;
                     return (
-                      <li key={m.id}>
-                        <label
-                          className={
-                            checked
-                              ? 'flex cursor-pointer items-center gap-2 bg-[var(--legacy-accent)]/10 px-2.5 py-1.5 text-sm'
-                              : 'flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-sm hover:bg-muted/30'
-                          }
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggle(m.id)}
-                            className="h-4 w-4"
-                          />
-                          <span className="flex-1 truncate font-medium">{m.name}</span>
-                          <LaneTag lane={m.mainLane} className="w-12 text-xs text-muted-foreground" />
-                          <span className="w-16 truncate text-right text-[11px] text-muted-foreground">
-                            {m.tierDisplay}
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => toggle(m.id)}
+                        className={`group relative flex items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-all ${
+                          on
+                            ? 'bg-gradient-to-r from-violet-500/25 to-sky-500/15 ring-1 ring-inset ring-violet-300/50'
+                            : 'bg-white/[0.03] ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'
+                        }`}
+                      >
+                        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md transition-colors ${on ? 'bg-violet-400 text-black' : 'bg-white/5 text-white/30'}`}>
+                          {on ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : Icon ? <Icon className="h-3 w-3" /> : null}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-[13px] font-semibold ${on ? 'text-white' : 'text-white/80'}`}>{m.name}</span>
+                          <span className="block truncate text-[10px] text-white/40">
+                            {LANES.includes(first) ? LANE_KR[first] : '라인 미정'} · {m.tierDisplay}
                           </span>
-                        </label>
-                      </li>
+                        </span>
+                      </button>
                     );
                   })}
-                </ul>
+                </div>
               )}
             </div>
 
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={!canRun}
-                className="btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Shuffle className="h-3.5 w-3.5" /> 팀 짜기
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={handleGenerate} disabled={!canRun} className="scrim-btn flex-1 !py-3 text-base">
+                <Shuffle className="h-4 w-4" /> 팀 짜기
               </button>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="btn-ghost"
-                title="선택 초기화"
-              >
+              <button type="button" onClick={handleReset} className="scrim-ghost" title="선택 초기화">
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
-          </section>
+          </Panel>
         </div>
 
-        {/* 하단: 결과 (전체 폭) */}
+        {/* 결과 */}
         <section>
           {lineups.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-border bg-card py-16 text-center text-sm text-muted-foreground">
-              <Swords className="h-8 w-8 opacity-40" />
-              <p>위에서 참가자를 선택하고 &quot;팀 짜기&quot; 버튼을 눌러주세요</p>
+            <div className="scrim-panel scrim-rise flex flex-col items-center justify-center gap-3 py-16 text-center" style={{ animationDelay: '180ms' }}>
+              <div className="flex items-center gap-3 text-3xl font-black tracking-tight">
+                <span className="text-sky-400/70">BLUE</span>
+                <Swords className="h-7 w-7 text-white/30" />
+                <span className="text-rose-400/70">RED</span>
+              </div>
+              <p className="text-sm text-white/40">참가자 선택 → 팀 짜기</p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-5">
               {lineups.map((lineup, idx) => (
-                <LineupPanel
-                  key={idx}
+                <LineupBoard
+                  key={`${idx}-${round}`}
                   variantIdx={idx}
                   lineup={lineup}
                   onReshuffle={() => handleReshuffleVariant(idx)}
@@ -462,9 +430,9 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                 type="button"
                 onClick={handleAddVariant}
                 disabled={!canRun}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-card/50 px-3 py-3 text-xs text-muted-foreground hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/10 py-4 text-sm text-white/40 transition-colors hover:border-white/25 hover:bg-white/[0.03] hover:text-white disabled:opacity-30"
               >
-                <Plus className="h-3.5 w-3.5" /> {lineups.length + 1}안 추가
+                <Plus className="h-4 w-4" /> {lineups.length + 1}안 추가
               </button>
             </div>
           )}
@@ -478,7 +446,25 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   );
 }
 
-function LineupPanel({
+function Counter({ count }: { count: number }) {
+  const full = count === 10;
+  const over = count > 10;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
+        <span
+          className={`block h-full rounded-full transition-all duration-500 ${over ? 'bg-amber-400' : full ? 'bg-emerald-400' : 'bg-violet-400'}`}
+          style={{ width: `${Math.min(100, count * 10)}%` }}
+        />
+      </span>
+      <span className={`text-xs font-bold tabular-nums ${over ? 'text-amber-300' : full ? 'text-emerald-300' : 'text-white/60'}`}>
+        {count}<span className="font-normal text-white/30"> / 10</span>
+      </span>
+    </span>
+  );
+}
+
+function LineupBoard({
   variantIdx,
   lineup,
   onReshuffle,
@@ -493,176 +479,100 @@ function LineupPanel({
 }) {
   const statA = teamStat(lineup.A);
   const statB = teamStat(lineup.B);
-  const diff = Math.round(Math.abs(statA.total - statB.total) * 10) / 10;
-  const roundTotal = (n: number) => Math.round(n * 10) / 10;
 
   return (
-    <div className="rounded-md border border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-[var(--legacy-accent)] px-2 py-0.5 text-xs font-semibold text-black">
-            {variantIdx + 1}안
-          </span>
-          <span
-            className={
-              diff === 0
-                ? 'inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-400'
-                : diff <= 2
-                  ? 'inline-flex items-center gap-1 rounded-md border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[11px] text-sky-400'
-                  : 'inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[11px] text-amber-400'
-            }
-          >
-            <Scale className="h-3 w-3" />
-            {roundTotal(statA.total)} vs {roundTotal(statB.total)} · 차이 {diff}
-            {diff === 0 && ' · 완벽'}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onReshuffle}
-            disabled={!canReshuffle}
-            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-            title="이 안 재추첨"
-          >
-            <Shuffle className="h-3 w-3" /> 재추첨
+    <div className="scrim-panel scrim-rise overflow-hidden" style={{ animationDelay: `${variantIdx * 80}ms` }}>
+      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-3 sm:px-5">
+        <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-black tracking-wide text-white">{variantIdx + 1}안</span>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={onReshuffle} disabled={!canReshuffle} className="scrim-ghost !py-1.5 text-xs" title="이 안 다시 짜기">
+            <Shuffle className="h-3.5 w-3.5" /> 다시 짜기
           </button>
           {onRemove && (
-            <button
-              type="button"
-              onClick={onRemove}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:border-destructive/60 hover:text-destructive"
-              title="이 안 삭제"
-            >
+            <button type="button" onClick={onRemove} className="scrim-ghost !px-2 !py-1.5 hover:!text-rose-300" title="이 안 삭제">
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      <Prediction lineup={lineup} />
+      <Prediction lineup={lineup} statA={statA} statB={statB} />
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <TeamPanel
-          variantIdx={variantIdx}
-          side="A"
-          team={lineup.A}
-          stat={statA}
-          accent="border-sky-400/40"
-          labelColor="text-sky-400"
-        />
-        <TeamPanel
-          variantIdx={variantIdx}
-          side="B"
-          team={lineup.B}
-          stat={statB}
-          accent="border-rose-400/40"
-          labelColor="text-rose-400"
-        />
+      {/* 라인별 맞대결 */}
+      <div className="space-y-1.5 px-3 pb-4 sm:px-5">
+        {LANES.map((lane, i) => {
+          const Icon = LANE_ICONS[lane];
+          return (
+            <div key={lane} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+              <Slot id={slotId(variantIdx, 'A', lane)} lane={lane} side="A" member={lineup.A[lane]} order={i} />
+              <div className="flex w-12 flex-col items-center gap-0.5 sm:w-14">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/10">
+                  <Icon className="h-4 w-4 text-white/70" />
+                </span>
+                <span className="text-[10px] font-semibold text-white/40">{LANE_KR[lane]}</span>
+              </div>
+              <Slot id={slotId(variantIdx, 'B', lane)} lane={lane} side="B" member={lineup.B[lane]} order={i} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function TeamPanel({
-  variantIdx,
-  side,
-  team,
-  stat,
-  accent,
-  labelColor,
-}: {
-  variantIdx: number;
-  side: Side;
-  team: Team;
-  stat: { total: number; count: number; avg: number };
-  accent: string;
-  labelColor: string;
-}) {
-  return (
-    <div className={`rounded-md border ${accent} bg-background/50 p-3`}>
-      <div className="mb-2 flex items-baseline justify-between">
-        <div className={`text-sm font-bold ${labelColor}`}>
-          {side} 팀 <span className="text-xs text-muted-foreground">({stat.count}명)</span>
-        </div>
-        <div className="text-xs text-muted-foreground">
-          합 <b className="text-foreground">{stat.total}</b>
-          {' · 평 '}<b className="text-foreground">{stat.avg.toFixed(1)}</b>
-        </div>
-      </div>
-
-      <ul className="space-y-1">
-        {LANES.map((lane) => (
-          <Slot
-            key={lane}
-            id={slotId(variantIdx, side, lane)}
-            lane={lane}
-            member={team[lane]}
-          />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function Slot({ id, lane, member }: { id: string; lane: Lane; member: Scored | null }) {
+function Slot({ id, lane, side, member, order }: { id: string; lane: Lane; side: Side; member: Scored | null; order: number }) {
   const { isOver, setNodeRef } = useDroppable({ id });
-
+  const ring = side === 'A' ? 'ring-sky-300/70 bg-sky-400/10' : 'ring-rose-300/70 bg-rose-400/10';
   return (
-    <li
-      ref={setNodeRef}
-      className={
-        isOver
-          ? 'rounded-md border border-[var(--legacy-accent)] bg-[var(--legacy-accent)]/15 transition-colors'
-          : 'rounded-md border border-transparent transition-colors'
-      }
-    >
-      <div className="flex items-center gap-2 px-1 py-0.5">
-        <span className="w-10 flex-shrink-0 font-mono text-[10px] text-muted-foreground">
-          {LANE_KR[lane]}
-        </span>
-        {member ? (
-          <DraggableCard id={id} member={member} />
-        ) : (
-          <div className="flex-1 rounded-md border border-dashed border-border bg-background/30 px-2.5 py-1.5 text-xs italic text-muted-foreground">
-            — 비어있음 —
-          </div>
-        )}
-      </div>
-    </li>
+    <div ref={setNodeRef} className={`rounded-xl transition-all ${isOver ? `ring-2 ${ring}` : ''}`}>
+      {member ? (
+        <DraggableCard key={member.id} id={id} member={member} side={side} lane={lane} order={order} />
+      ) : (
+        <div className={`flex h-[58px] items-center rounded-xl border border-dashed border-white/10 px-3 text-xs text-white/30 ${side === 'A' ? 'justify-end' : ''}`}>
+          빈 자리
+        </div>
+      )}
+    </div>
   );
 }
 
-function DraggableCard({ id, member }: { id: string; member: Scored }) {
+function DraggableCard({ id, member, side, lane, order }: { id: string; member: Scored; side: Side; lane: Lane; order: number }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
+  const offLane = !lanesOf(member).includes(lane);
+  const blue = side === 'A';
   return (
     <div
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      className={
-        isDragging
-          ? 'flex flex-1 cursor-grabbing items-center gap-2 rounded-md border border-[var(--legacy-accent)] bg-background px-2.5 py-1.5 text-xs opacity-30 shadow-sm'
-          : 'flex flex-1 cursor-grab items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs transition-colors hover:border-[var(--legacy-accent)]/60 active:cursor-grabbing'
-      }
+      className={`scrim-pop relative flex h-[58px] cursor-grab items-center gap-3 overflow-hidden rounded-xl px-3 ring-1 ring-inset transition-all active:cursor-grabbing ${
+        blue
+          ? 'flex-row-reverse bg-gradient-to-l from-sky-500/[0.18] to-sky-500/[0.03] ring-sky-300/20 hover:ring-sky-300/50'
+          : 'bg-gradient-to-r from-rose-500/[0.18] to-rose-500/[0.03] ring-rose-300/20 hover:ring-rose-300/50'
+      } ${isDragging ? 'opacity-30' : ''}`}
+      style={{ animationDelay: `${order * 60 + (blue ? 0 : 30)}ms` }}
     >
-      <GripVertical className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-      <span className="flex-1 truncate font-medium">{member.name}</span>
-      <LaneTag lane={member.mainLane} className="text-[10px] text-muted-foreground" />
-      <span className="w-16 truncate text-right text-[10px] text-muted-foreground">
-        {member.tierDisplay}
-      </span>
+      <span className={`absolute inset-y-2 w-1 rounded-full ${blue ? 'right-0 bg-sky-400' : 'left-0 bg-rose-400'}`} />
+      <div className={`min-w-0 flex-1 ${blue ? 'text-right' : ''}`}>
+        <div className="truncate text-[15px] font-bold tracking-tight text-white">{member.name}</div>
+        <div className={`mt-0.5 flex items-center gap-1.5 ${blue ? 'justify-end' : ''}`}>
+          <TierChip tier={member.tierDisplay} size="xs" />
+          {offLane && (
+            <span className="whitespace-nowrap text-[10px] text-amber-200/80">
+              주 {LANES.includes(member.laneFirst as Lane) ? LANE_KR[member.laneFirst as Lane] : '라인 미정'}
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
 function DragCard({ member }: { member: Scored }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-[var(--legacy-accent)] bg-background px-2.5 py-1.5 text-xs shadow-lg">
-      <GripVertical className="h-3 w-3 flex-shrink-0 text-[var(--legacy-accent)]" />
-      <span className="font-medium">{member.name}</span>
-      <LaneTag lane={member.mainLane} className="text-[10px] text-muted-foreground" />
-      <span className="text-[10px] text-muted-foreground">{member.tierDisplay}</span>
+    <div className="flex items-center gap-2 rounded-xl bg-violet-500/30 px-3 py-2 text-sm font-bold text-white shadow-2xl ring-1 ring-violet-300/60 backdrop-blur">
+      {member.name}
+      <TierChip tier={member.tierDisplay} size="xs" />
     </div>
   );
 }
@@ -673,7 +583,11 @@ type PredictResult = {
   notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[];
 };
 
-function Prediction({ lineup }: { lineup: Lineup }) {
+function Prediction({ lineup, statA, statB }: {
+  lineup: Lineup;
+  statA: { total: number; count: number; avg: number };
+  statB: { total: number; count: number; avg: number };
+}) {
   const [result, setResult] = useState<PredictResult | null>(null);
   const toSlots = (team: Team) =>
     LANES.flatMap((lane) => (team[lane] ? [{ memberId: team[lane]!.id, lane }] : []));
@@ -697,105 +611,84 @@ function Prediction({ lineup }: { lineup: Lineup }) {
     };
   }, [body]);
 
-  if (!result) return null;
-  const probA = Math.round(result.probA * 10) / 10;
-  const probB = Math.round((100 - result.probA) * 10) / 10;
+  const probA = result ? Math.round(result.probA * 10) / 10 : 50;
+  const probB = Math.round((100 - probA) * 10) / 10;
   const skew = Math.abs(probA - 50);
-  const skewTone =
-    skew < 5 ? 'emerald' : skew < 10 ? 'sky' : skew < 20 ? 'amber' : 'rose';
-  const skewLabel =
-    skew < 5 ? '완벽 밸런스' :
-    skew < 10 ? '밸런스 좋음' :
-    skew < 20 ? '한쪽 우세' : '큰 격차';
-  // (주: "재추첨 추천" 문구는 제거)
-  const synergyNotes = result.notes.filter((n) => n.kind === 'synergy');
-  const matchupNotes = result.notes.filter((n) => n.kind === 'matchup');
+  const verdict =
+    !result ? { label: '계산 중', tone: 'text-white/50 ring-white/10' } :
+    skew < 5 ? { label: '팽팽함', tone: 'text-emerald-200 ring-emerald-300/40 bg-emerald-400/10' } :
+    skew < 10 ? { label: '균형 좋음', tone: 'text-sky-200 ring-sky-300/40 bg-sky-400/10' } :
+    skew < 20 ? { label: `${probA > 50 ? '블루' : '레드'} 우세`, tone: 'text-amber-200 ring-amber-300/40 bg-amber-400/10' } :
+    { label: `${probA > 50 ? '블루' : '레드'} 크게 우세 · 다시 짜기 권장`, tone: 'text-rose-200 ring-rose-300/40 bg-rose-400/10' };
+  const synergyNotes = result?.notes.filter((n) => n.kind === 'synergy') ?? [];
+  const matchupNotes = result?.notes.filter((n) => n.kind === 'matchup') ?? [];
 
   return (
-    <div className="mb-3 overflow-hidden rounded-lg border border-border bg-gradient-to-r from-sky-500/5 via-background to-rose-500/5">
-      {/* 승률 바 */}
-      <div className="px-3.5 pt-3 pb-2.5">
-        <div className="mb-1.5 flex items-center justify-between text-[10px]">
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold text-sky-400">A팀</span>
-            <span className="text-muted-foreground">· {result.tierA}</span>
-          </div>
-          <div className="flex items-center gap-1 text-muted-foreground">
-            <BarChart3 className="h-3 w-3 text-violet-400" />
-            예상 승률
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">{result.tierB} ·</span>
-            <span className="font-bold text-rose-400">B팀</span>
+    <div className="px-4 pb-4 pt-4 sm:px-5">
+      {/* 팀 이름 + 평균 티어 */}
+      <div className="mb-2 flex items-end justify-between">
+        <div>
+          <div className="text-2xl font-black tracking-tight text-sky-400 sm:text-3xl">BLUE</div>
+          <div className="mt-0.5 text-[11px] text-white/45">
+            평균 {result?.tierA ?? '-'} · {statA.count}명
           </div>
         </div>
-
-        <div className="relative h-6 overflow-hidden rounded-md bg-rose-500/25">
-          <div
-            className="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-500 to-sky-400"
-            style={{ width: `${probA}%` }}
-          />
-          <div className="relative flex h-full items-center justify-between px-3 text-[11px] font-bold">
-            <span className="text-black drop-shadow-sm">{probA}%</span>
-            <span className="text-white drop-shadow-sm">{probB}%</span>
+        <span className={`mb-1 rounded-full px-3 py-1 text-xs font-bold ring-1 ring-inset ${verdict.tone}`}>{verdict.label}</span>
+        <div className="text-right">
+          <div className="text-2xl font-black tracking-tight text-rose-400 sm:text-3xl">RED</div>
+          <div className="mt-0.5 text-[11px] text-white/45">
+            {statB.count}명 · 평균 {result?.tierB ?? '-'}
           </div>
-        </div>
-
-        <div className="mt-2 flex items-center justify-center">
-          <span
-            className={
-              skewTone === 'emerald'
-                ? 'inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400'
-                : skewTone === 'sky'
-                  ? 'inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-400'
-                  : skewTone === 'amber'
-                    ? 'inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-400'
-                    : 'inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-400/10 px-2 py-0.5 text-[10px] font-semibold text-rose-400'
-            }
-          >
-            {skewTone === 'emerald' || skewTone === 'sky'
-              ? <Zap className="h-2.5 w-2.5" />
-              : <AlertTriangle className="h-2.5 w-2.5" />}
-            {skewLabel}
-          </span>
         </div>
       </div>
 
-      {/* 노트 */}
+      {/* 승률 바 */}
+      <div className="relative h-9 overflow-hidden rounded-xl bg-rose-500/80 shadow-[0_0_30px_-8px] shadow-violet-500/50">
+        <div
+          className="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-600 to-sky-400 transition-[width] duration-700 ease-out"
+          style={{ width: `${probA}%` }}
+        />
+        <div className="absolute inset-y-0 w-0.5 bg-white/80 transition-[left] duration-700 ease-out" style={{ left: `calc(${probA}% - 1px)` }} />
+        <div className="relative flex h-full items-center justify-between px-4 text-sm font-black tabular-nums text-white drop-shadow">
+          <span>{probA}%</span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">예상 승률</span>
+          <span>{probB}%</span>
+        </div>
+      </div>
+      <p className="mt-1.5 text-center text-[10px] text-white/35">티어 · 내전 기록 기준 예측</p>
+
       {(synergyNotes.length > 0 || matchupNotes.length > 0) && (
-        <div className="grid border-t border-border bg-background/40 md:grid-cols-2 md:divide-x md:divide-border">
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
           {synergyNotes.length > 0 && (
-            <div className="px-3.5 py-2.5">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <Handshake className="h-3 w-3 text-emerald-400" /> 궁합 {synergyNotes.length}건
-              </div>
-              <ul className="space-y-0.5 text-[11px]">
-                {synergyNotes.map((n, i) => (
-                  <li key={i} className="flex items-start gap-1.5">
-                    <span className={n.favor === 'A' ? 'text-sky-400' : 'text-rose-400'}>●</span>
-                    <span className="text-foreground/80">{n.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <NoteList title="같은 팀 궁합" Icon={Handshake} notes={synergyNotes} />
           )}
           {matchupNotes.length > 0 && (
-            <div className="px-3.5 py-2.5">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <Swords className="h-3 w-3 text-amber-400" /> 맞라인 {matchupNotes.length}건
-              </div>
-              <ul className="space-y-0.5 text-[11px]">
-                {matchupNotes.map((n, i) => (
-                  <li key={i} className="flex items-start gap-1.5">
-                    <span className={n.favor === 'A' ? 'text-sky-400' : n.favor === 'B' ? 'text-rose-400' : 'text-muted-foreground'}>●</span>
-                    <span className="text-foreground/80">{n.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <NoteList title="맞라인 전적" Icon={Swords} notes={matchupNotes} />
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function NoteList({ title, Icon, notes }: {
+  title: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  notes: { text: string; favor: 'A' | 'B' | null }[];
+}) {
+  return (
+    <div className="rounded-xl bg-black/20 p-3 ring-1 ring-inset ring-white/[0.05]">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-white/50">
+        <Icon className="h-3.5 w-3.5" /> {title} · {notes.length}
+      </div>
+      <ul className="space-y-1 text-xs">
+        {notes.map((n, i) => (
+          <li key={i} className="flex items-start gap-2">
+            <span className={`mt-1 h-2 w-2 flex-shrink-0 rounded-full ${n.favor === 'A' ? 'bg-sky-400' : n.favor === 'B' ? 'bg-rose-400' : 'bg-white/30'}`} />
+            <span className="text-white/75">{n.text}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
