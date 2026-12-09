@@ -6,10 +6,12 @@ import {
   BarChart3, RefreshCw, Trophy, Users, Swords, Handshake, Crosshair, UserRound,
   History, Link2, CalendarDays, Activity, Crown, Flame, Snowflake,
   Settings as SettingsIcon, Eye, EyeOff, X as XIcon,
+  Search,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deeplolTierLabel } from '@/lib/lol';
 import { TierChip, ConfidenceTag, PageHeader, Chip } from '../ui';
+import SearchSelect, { matches } from '../search-select';
 
 // ============================================================================
 // 타입 (API 응답)
@@ -568,6 +570,7 @@ type SortKey = 'rating' | 'winRate' | 'games' | 'kda' | 'avgAi' | 'tierDelta';
 function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: number; onPick: (k: string) => void }) {
   const router = useRouter();
   const [sort, setSort] = useState<SortKey>('rating');
+  const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = players.filter((p) => p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier);
 
@@ -585,7 +588,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
     toast.success(`내부티어 저장 · ${d.applied.length}명`);
     router.refresh();
   };
-  const list = players.filter((p) => p.games >= minGames).sort((a, b) => ((b[sort] ?? -99) as number) - ((a[sort] ?? -99) as number));
+  const list = players.filter((p) => p.games >= minGames && matches(p.name, q)).sort((a, b) => ((b[sort] ?? -99) as number) - ((a[sort] ?? -99) as number));
   const SortBtn = ({ k, label }: { k: SortKey; label: string }) => (
     <button type="button" onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-foreground' : ''}>{label}{sort === k ? ' ▼' : ''}</button>
   );
@@ -593,6 +596,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
     <Card title="티어 · 랭킹" Icon={Trophy}
       right={
         <div className="flex items-center gap-2">
+          <SearchBox value={q} onChange={setQ} placeholder="선수 검색" />
           <span className="text-[11px] text-white/40">추천은 5판 이상 · 15판 미만 잠정</span>
           <button type="button" onClick={() => apply()} disabled={busy || pending.length === 0} className="scrim-btn whitespace-nowrap disabled:opacity-40">
             추천 티어 일괄 반영 · {pending.length}명
@@ -677,12 +681,13 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
 
 function PlayerSelect({ players, value, onChange, allowAll = true }: { players: Player[]; value: string; onChange: (v: string) => void; allowAll?: boolean }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-white">
-      {allowAll && <option value="">전체 선수</option>}
-      {[...players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
-        <option key={p.key} value={p.key}>{p.name} ({p.games}판)</option>
-      ))}
-    </select>
+    <SearchSelect
+      value={value}
+      onChange={onChange}
+      emptyLabel={allowAll ? '전체 선수' : undefined}
+      placeholder="선수 검색"
+      options={[...players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.key, label: p.name, sub: `${p.games}판` }))}
+    />
   );
 }
 
@@ -966,6 +971,14 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
   const router = useRouter();
   const [showAll, setShowAll] = useState(false);
   const [list, setList] = useState<Account[]>(accounts);
+  const [q, setQ] = useState('');
+  const memberOptions = useMemo(
+    () => members.filter((m) => m.status !== 'LEFT').sort((x, y) => x.name.localeCompare(y.name))
+      .map((m) => ({ value: String(m.id), label: m.name, sub: m.lolId ?? undefined })),
+    [members],
+  );
+  const shownAccounts = list.filter((a) =>
+    matches(`${a.riotName}#${a.riotTag}`, q) || (a.member ? matches(a.member.name, q) : false));
 
   useEffect(() => { setList(accounts); }, [accounts]);
 
@@ -1005,6 +1018,7 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
     <Card title="딥롤 계정 ↔ 회원 연결 · 부계정 묶기" Icon={Link2}
       right={
         <div className="flex items-center gap-2">
+          <SearchBox value={q} onChange={setQ} placeholder="계정 · 회원 검색" />
           <label className="flex items-center gap-1 text-xs text-white/45">
             <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 그룹 밖 계정(용병) 포함
           </label>
@@ -1012,7 +1026,7 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
         </div>
       }>
       <Table head={['계정', '솔랭 티어', '내전 기록', '수집된 판', '과거 수집', '회원']}>
-        {list.map((a) => (
+        {shownAccounts.map((a) => (
           <tr key={a.puuid}>
             <td className={`${td} font-medium`}>{a.riotName}<span className="text-white/45">#{a.riotTag}</span>{!a.inGroup && <span className="ml-1 text-[10px] text-white/45">(그룹 밖)</span>}</td>
             <td className={td}><TierBadge tier={deeplolTierLabel(a.soloTier, a.soloLp)} /></td>
@@ -1020,17 +1034,34 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
             <td className={td}>{a._count.players}</td>
             <td className={td}>{a.inGroup ? (a.scanDone ? '완료' : <span className="text-amber-400">진행 중</span>) : '-'}</td>
             <td className={td}>
-              <select value={a.memberId ?? ''} onChange={(e) => link(a.puuid, e.target.value ? Number(e.target.value) : null)}
-                className={`rounded-md border bg-background px-1.5 py-1 text-xs ${a.memberId ? 'border-border' : 'border-amber-400/50'}`}>
-                <option value="">미연결</option>
-                {members.filter((m) => m.status !== 'LEFT').sort((x, y) => x.name.localeCompare(y.name)).map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}{m.lolId ? ` (${m.lolId})` : ''}</option>
-                ))}
-              </select>
+              <SearchSelect
+                value={a.memberId ? String(a.memberId) : ''}
+                onChange={(v) => link(a.puuid, v ? Number(v) : null)}
+                emptyLabel="미연결"
+                placeholder="회원 검색"
+                tone="warn"
+                width="w-44"
+                options={memberOptions}
+              />
             </td>
           </tr>
         ))}
       </Table>
     </Card>
+  );
+}
+
+// 표 위 이름 검색 (초성도 됨)
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-40 rounded-lg border border-white/10 bg-black/40 py-1.5 pl-7 pr-2 text-xs text-white outline-none placeholder:text-white/30 focus:border-white/25"
+      />
+    </div>
   );
 }

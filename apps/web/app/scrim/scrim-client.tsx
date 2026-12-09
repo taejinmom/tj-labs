@@ -644,8 +644,14 @@ function DragCard({ member }: { member: Scored }) {
 // 내전 기록 기반 예상 승률 + 같은 팀 궁합 · 맞라인 전적
 type PredictResult = {
   probA: number; tierA: string; tierB: string;
-  notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[];
+  notes: PredictNote[];
 };
+type SynergyNote = { kind: 'synergy'; side: 'A' | 'B'; names: [string, string]; games: number; wins: number; winRate: number };
+type MatchupNote = {
+  kind: 'matchup'; laneKr: string; blue: string; red: string; games: number;
+  laneGames: number; laneBlue: number; laneRed: number; winBlue: number; winRed: number;
+};
+type PredictNote = SynergyNote | MatchupNote;
 
 function Prediction({ lineup, statA, statB }: {
   lineup: Lineup;
@@ -684,8 +690,8 @@ function Prediction({ lineup, statA, statB }: {
     skew < 10 ? { label: '균형 좋음', tone: 'text-sky-200 ring-sky-300/40 bg-sky-400/10' } :
     skew < 20 ? { label: `${probA > 50 ? '블루' : '레드'} 우세`, tone: 'text-amber-200 ring-amber-300/40 bg-amber-400/10' } :
     { label: `${probA > 50 ? '블루' : '레드'} 크게 우세 · 다시 짜기 권장`, tone: 'text-rose-200 ring-rose-300/40 bg-rose-400/10' };
-  const synergyNotes = result?.notes.filter((n) => n.kind === 'synergy') ?? [];
-  const matchupNotes = result?.notes.filter((n) => n.kind === 'matchup') ?? [];
+  const synergyNotes = (result?.notes.filter((n) => n.kind === 'synergy') ?? []) as SynergyNote[];
+  const matchupNotes = (result?.notes.filter((n) => n.kind === 'matchup') ?? []) as MatchupNote[];
 
   return (
     <div className="px-4 pb-4 pt-4 sm:px-5">
@@ -722,37 +728,101 @@ function Prediction({ lineup, statA, statB }: {
       <p className="mt-1.5 text-center text-[10px] text-white/35">티어 · 내전 기록 기준 예측</p>
 
       {(synergyNotes.length > 0 || matchupNotes.length > 0) && (
-        <div className="mt-3 grid gap-2 md:grid-cols-2">
-          {synergyNotes.length > 0 && (
-            <NoteList title="같은 팀 궁합" Icon={Handshake} notes={synergyNotes} />
-          )}
-          {matchupNotes.length > 0 && (
-            <NoteList title="맞라인 전적" Icon={Swords} notes={matchupNotes} />
-          )}
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {synergyNotes.length > 0 && <SynergyBox notes={synergyNotes} />}
+          {matchupNotes.length > 0 && <MatchupBox notes={matchupNotes} />}
         </div>
       )}
     </div>
   );
 }
 
-function NoteList({ title, Icon, notes }: {
-  title: string;
-  Icon: React.ComponentType<{ className?: string }>;
-  notes: { text: string; favor: 'A' | 'B' | null }[];
-}) {
+// 같은 팀 궁합 — 이번 조합 안에서 예전에 같은 팀으로 3판 이상, 승률이 아주 높거나 낮았던 두 사람
+function SynergyBox({ notes }: { notes: SynergyNote[] }) {
   return (
-    <div className="rounded-xl bg-black/20 p-3 ring-1 ring-inset ring-white/[0.05]">
-      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-white/50">
-        <Icon className="h-3.5 w-3.5" /> {title} · {notes.length}
+    <div className="rounded-xl bg-black/20 p-3.5 ring-1 ring-inset ring-white/[0.05]">
+      <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white/70">
+        <Handshake className="h-3.5 w-3.5" /> 같은 팀 궁합
       </div>
-      <ul className="space-y-1 text-xs">
-        {notes.map((n, i) => (
-          <li key={i} className="flex items-start gap-2">
-            <span className={`mt-1 h-2 w-2 flex-shrink-0 rounded-full ${n.favor === 'A' ? 'bg-sky-400' : n.favor === 'B' ? 'bg-rose-400' : 'bg-white/30'}`} />
-            <span className="text-white/75">{n.text}</span>
-          </li>
-        ))}
-      </ul>
+      <p className="mb-2.5 text-[11px] text-white/35">같은 팀으로 3판 이상 · 승률 65% 이상이면 잘 맞음, 35% 이하면 안 맞음</p>
+      <div className="space-y-3">
+        {(['A', 'B'] as const).map((side) => {
+          const list = notes.filter((n) => n.side === side);
+          if (list.length === 0) return null;
+          return (
+            <div key={side}>
+              <div className={`mb-1 text-[11px] font-bold ${side === 'A' ? 'text-sky-300' : 'text-rose-300'}`}>{side === 'A' ? 'BLUE' : 'RED'}</div>
+              <table className="w-full text-xs">
+                <tbody>
+                  {list.map((n, i) => {
+                    const good = n.winRate >= 50;
+                    return (
+                      <tr key={i} className="border-t border-white/[0.04] first:border-0">
+                        <td className="py-1 pr-2 text-white/85">{n.names[0]} <span className="text-white/30">+</span> {n.names[1]}</td>
+                        <td className="w-12 py-1 text-right tabular-nums text-white/45">{n.games}판</td>
+                        <td className="w-14 py-1 text-right font-semibold tabular-nums text-white/85">{n.winRate}%</td>
+                        <td className="w-16 py-1 text-right">
+                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${good ? 'bg-emerald-400/10 text-emerald-200' : 'bg-white/[0.06] text-white/50'}`}>
+                            {good ? '잘 맞음' : '안 맞음'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
+}
+
+// 맞라인 전적 — 같은 라인에 서는 두 사람이 예전에 맞붙은 기록 (2판 이상)
+function MatchupBox({ notes }: { notes: MatchupNote[] }) {
+  const score = (b: number, r: number) => (
+    <span className="tabular-nums">
+      <span className={b > r ? 'font-bold text-white' : 'text-white/45'}>{fmt(b)}</span>
+      <span className="text-white/25"> : </span>
+      <span className={r > b ? 'font-bold text-white' : 'text-white/45'}>{fmt(r)}</span>
+    </span>
+  );
+  return (
+    <div className="rounded-xl bg-black/20 p-3.5 ring-1 ring-inset ring-white/[0.05]">
+      <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white/70">
+        <Swords className="h-3.5 w-3.5" /> 맞라인 전적
+      </div>
+      <p className="mb-2.5 text-[11px] text-white/35">같은 라인으로 맞붙은 기록 · 왼쪽 블루 : 오른쪽 레드</p>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-[10px] text-white/35">
+            <th className="pb-1 text-left font-normal">라인</th>
+            <th className="pb-1 text-right font-normal">블루</th>
+            <th className="pb-1 text-center font-normal">라인전</th>
+            <th className="pb-1 text-center font-normal">경기</th>
+            <th className="pb-1 text-left font-normal">레드</th>
+            <th className="pb-1 text-right font-normal">판</th>
+          </tr>
+        </thead>
+        <tbody>
+          {notes.map((n, i) => (
+            <tr key={i} className="border-t border-white/[0.04]">
+              <td className="py-1.5 text-white/50">{n.laneKr}</td>
+              <td className="py-1.5 text-right font-semibold text-sky-200">{n.blue}</td>
+              <td className="py-1.5 text-center">{score(n.laneBlue, n.laneRed)}</td>
+              <td className="py-1.5 text-center">{score(n.winBlue, n.winRed)}</td>
+              <td className="py-1.5 font-semibold text-rose-200">{n.red}</td>
+              <td className="py-1.5 text-right tabular-nums text-white/45">{n.games}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// 라인전 무승부는 0.5 로 세므로 소수 한 자리까지
+function fmt(v: number) {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }

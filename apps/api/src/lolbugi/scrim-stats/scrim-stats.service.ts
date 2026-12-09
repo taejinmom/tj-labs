@@ -504,7 +504,12 @@ export class ScrimStatsService {
     const avgR = (t: { memberId: number; lane?: string }[]) => t.reduce((x, m) => x + ratingOf(m.memberId, m.lane), 0) / Math.max(t.length, 1);
     const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / ELO_SCALE));
     const keyOf = (id: number) => `m:${id}`;
-    const notes: { kind: 'synergy' | 'matchup'; text: string; favor: 'A' | 'B' | null }[] = [];
+    // 화면이 표로 그릴 수 있게 숫자를 따로 준다 (text 는 예전 화면 호환용)
+    type Note =
+      | { kind: 'synergy'; text: string; favor: 'A' | 'B' | null; side: 'A' | 'B'; names: [string, string]; games: number; wins: number; winRate: number }
+      | { kind: 'matchup'; text: string; favor: 'A' | 'B' | null; lane: string; laneKr: string; blue: string; red: string; games: number;
+          laneGames: number; laneBlue: number; laneRed: number; winBlue: number; winRed: number };
+    const notes: Note[] = [];
 
     for (const [team, label] of [[teamA, 'A'], [teamB, 'B']] as const) {
       for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
@@ -515,6 +520,7 @@ export class ScrimStatsService {
             kind: 'synergy',
             favor: syn.winRate >= 65 ? label : label === 'A' ? 'B' : 'A',
             text: `${label === 'A' ? '블루' : '레드'} ${syn.aName}·${syn.bName} · 같은 팀 ${syn.games}판 ${syn.wins}승 ${syn.winRate}%`,
+            side: label, names: [syn.aName, syn.bName], games: syn.games, wins: syn.wins, winRate: syn.winRate,
           });
         }
       }
@@ -534,6 +540,8 @@ export class ScrimStatsService {
         kind: 'matchup',
         favor: aLane > mu.laneGames / 2 ? 'A' : aLane < mu.laneGames / 2 ? 'B' : null,
         text: `${LANE_KR[a.lane] ?? a.lane} ${nameA} vs ${nameB} · ${mu.games}판 · 라인전 ${aLane}:${mu.laneGames - aLane} · 경기 ${aWins}:${mu.games - aWins}`,
+        lane: a.lane, laneKr: LANE_KR[a.lane] ?? a.lane, blue: nameA, red: nameB, games: mu.games,
+        laneGames: mu.laneGames, laneBlue: aLane, laneRed: mu.laneGames - aLane, winBlue: aWins, winRed: mu.games - aWins,
       });
     }
     return {

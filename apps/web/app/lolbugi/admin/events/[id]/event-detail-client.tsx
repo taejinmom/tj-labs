@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import SearchSelect from '@/app/scrim/search-select';
 import { useTable } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
@@ -195,15 +196,14 @@ export default function EventDetailClient({
           <form onSubmit={handleAddParticipation} className="mt-3 flex flex-wrap items-end gap-2">
             <label className="flex flex-1 flex-col gap-1" style={{ minWidth: 150 }}>
               <span className="text-xs text-muted-foreground">회원</span>
-              <select
-                value={newMemberId}
-                onChange={(e) => setNewMemberId(e.target.value)}
-                required
-                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
-              >
-                <option value="">선택</option>
-                {availableMembers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
+              <SearchSelect
+                variant="plain"
+                width="w-full"
+                value={String(newMemberId ?? '')}
+                onChange={(v) => setNewMemberId(v)}
+                placeholder="회원 검색"
+                options={availableMembers.map((m) => ({ value: String(m.id), label: m.name }))}
+              />
             </label>
             <label className="flex flex-col gap-1" style={{ flex: '0 0 120px' }}>
               <span className="text-xs text-muted-foreground">금액</span>
