@@ -25,7 +25,7 @@ export default function ScrimNav() {
     <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07080d]/70 backdrop-blur-xl">
       <div className="mx-auto flex max-w-6xl items-center gap-5 px-4 py-3 sm:px-6">
         <Link href="/scrim" className="group flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 via-violet-500 to-rose-500 shadow-[0_0_20px_-4px] shadow-violet-500/70 transition-transform group-hover:rotate-6">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 ring-1 ring-inset ring-white/15 transition-transform group-hover:rotate-6">
             <Swords className="h-4 w-4 text-white" />
           </span>
           <span className="text-[15px] font-black tracking-tight text-white">

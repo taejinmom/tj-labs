@@ -436,11 +436,11 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                         onClick={() => toggle(m.id)}
                         className={`group relative flex items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-all ${
                           on
-                            ? 'bg-gradient-to-r from-violet-500/25 to-sky-500/15 ring-1 ring-inset ring-violet-300/50'
+                            ? 'bg-white/10 ring-1 ring-inset ring-white/30'
                             : 'bg-white/[0.03] ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'
                         }`}
                       >
-                        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md transition-colors ${on ? 'bg-violet-400 text-black' : 'bg-white/5 text-white/30'}`}>
+                        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md transition-colors ${on ? 'bg-white/85 text-black' : 'bg-white/5 text-white/30'}`}>
                           {on ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : Icon ? <Icon className="h-3 w-3" /> : null}
                         </span>
                         <span className="min-w-0 flex-1">
@@ -517,7 +517,7 @@ function Counter({ count }: { count: number }) {
     <span className="flex items-center gap-2">
       <span className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
         <span
-          className={`block h-full rounded-full transition-all duration-500 ${over ? 'bg-amber-400' : full ? 'bg-emerald-400' : 'bg-violet-400'}`}
+          className={`block h-full rounded-full transition-all duration-500 ${over ? 'bg-amber-400' : full ? 'bg-emerald-400' : 'bg-white/60'}`}
           style={{ width: `${Math.min(100, count * 10)}%` }}
         />
       </span>
@@ -707,9 +707,9 @@ function Prediction({ lineup, statA, statB }: {
       </div>
 
       {/* 승률 바 */}
-      <div className="relative h-9 overflow-hidden rounded-xl bg-rose-500/80 shadow-[0_0_30px_-8px] shadow-violet-500/50">
+      <div className="relative h-9 overflow-hidden rounded-xl bg-rose-500/55">
         <div
-          className="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-600 to-sky-400 transition-[width] duration-700 ease-out"
+          className="absolute inset-y-0 left-0 bg-sky-600/80 transition-[width] duration-700 ease-out"
           style={{ width: `${probA}%` }}
         />
         <div className="absolute inset-y-0 w-0.5 bg-white/80 transition-[left] duration-700 ease-out" style={{ left: `calc(${probA}% - 1px)` }} />

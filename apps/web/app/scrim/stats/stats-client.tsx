@@ -356,7 +356,7 @@ export default function StatsClient({
         {TABS.filter((t) => tabVis[t.id] || (isSuper && settingsOpen)).map(({ id, label, Icon }) => (
           <button key={id} type="button" onClick={() => setTab(id)}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs transition-all ${
-              tab === id ? 'bg-gradient-to-r from-violet-500/30 to-sky-500/20 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)]' : 'text-white/50 hover:bg-white/[0.04] hover:text-white'}`}>
+              tab === id ? 'bg-white/10 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)]' : 'text-white/50 hover:bg-white/[0.04] hover:text-white'}`}>
             <Icon className="h-3.5 w-3.5" /> {label}
             {!tabVis[id] && isSuper && (
               <span className="rounded border border-rose-400/40 bg-rose-400/10 px-1 text-[9px] text-rose-400">숨김</span>

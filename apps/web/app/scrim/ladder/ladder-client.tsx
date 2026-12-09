@@ -7,15 +7,16 @@ import { Panel, PageHeader, Chip } from '../ui';
 
 // 사다리 타기 — 방송용. 아래 결과는 보이고, 가운데 사다리는 첫 출발 전까지 가려 둔다.
 
-const COLORS = ['#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#22d3ee', '#c084fc', '#4ade80', '#f97316', '#60a5fa', '#e879f9'];
+// 방송에서 눈이 아프지 않게 채도를 낮춘 색
+const COLORS = ['#7f9cc0', '#c08a9a', '#9a8fc2', '#7fae98', '#c2a774', '#bf8580', '#74aab0', '#a98cbb', '#93b07f', '#c09a78', '#8a9ccc', '#b48aa8'];
 const ROWS = 12;
 const COL_W = 100;
 const ROW_H = 34;
 const TOP = 20;
 const MAX_PLAYERS = 12;
 
-type Preset = 'team' | 'one' | 'order' | 'custom';
-const PRESET_LABEL: Record<Preset, string> = { team: '블루 / 레드', one: '당첨 1명', order: '순서 정하기', custom: '직접 입력' };
+type Preset = 'one' | 'order' | 'custom';
+const PRESET_LABEL: Record<Preset, string> = { one: '당첨 1명', order: '순서 정하기', custom: '직접 입력' };
 
 function parseNames(text: string): string[] {
   const at = [...text.matchAll(/@([^\s/#]+)/g)].map((m) => m[1].trim());
@@ -24,7 +25,6 @@ function parseNames(text: string): string[] {
 }
 
 function presetOutcomes(p: Preset, n: number, custom: string): string[] {
-  if (p === 'team') return Array.from({ length: n }, (_, i) => (i < Math.ceil(n / 2) ? '블루' : '레드'));
   if (p === 'one') return Array.from({ length: n }, (_, i) => (i === 0 ? '당첨' : '통과'));
   if (p === 'order') return Array.from({ length: n }, (_, i) => `${i + 1}번`);
   const list = custom.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
@@ -77,7 +77,7 @@ const lengthOf = (pts: [number, number][]) =>
 
 export default function LadderClient({ memberNames }: { memberNames: string[] }) {
   const [input, setInput] = useState('');
-  const [preset, setPreset] = useState<Preset>('team');
+  const [preset, setPreset] = useState<Preset>('one');
   const [custom, setCustom] = useState('');
   const [names, setNames] = useState<string[]>([]);
   const [outcomes, setOutcomes] = useState<string[]>([]);
@@ -139,7 +139,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
       <PageHeader
         kicker="Scrim · Ladder"
         title="사다리 타기"
-        sub={<><Chip>팀 나누기 · 당첨 · 순서 정하기</Chip><Chip>이름 누르면 출발</Chip></>}
+        sub={<><Chip>당첨 · 순서 · 직접 입력</Chip><Chip>이름 누르면 출발</Chip></>}
       />
 
       <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -164,12 +164,12 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
         </Panel>
 
         <Panel title="결과 종류" Icon={Trophy} accent="text-amber-300" delay={120}>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="grid grid-cols-3 gap-1.5">
             {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => (
               <button key={p} type="button" onClick={() => setPreset(p)}
                 className={`rounded-xl px-3 py-2.5 text-sm transition-all ${
                   preset === p
-                    ? 'bg-gradient-to-r from-violet-500/30 to-sky-500/20 font-semibold text-white ring-1 ring-inset ring-violet-300/50'
+                    ? 'bg-white/10 font-semibold text-white ring-1 ring-inset ring-white/25'
                     : 'bg-white/[0.03] text-white/60 ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'}`}>
                 {PRESET_LABEL[p]}
               </button>
@@ -216,9 +216,9 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
                     <button key={i} type="button" onClick={() => go(i)} disabled={on || running}
                       className="mx-1 truncate rounded-xl px-1 py-2 text-sm font-bold transition-all disabled:cursor-default"
                       style={{
-                        color: on ? '#0b0c12' : COLORS[i % COLORS.length],
-                        background: on ? COLORS[i % COLORS.length] : 'rgb(255 255 255 / 0.04)',
-                        boxShadow: on ? `0 0 24px -6px ${COLORS[i % COLORS.length]}` : `inset 0 0 0 1px ${COLORS[i % COLORS.length]}55`,
+                        color: on ? '#fff' : 'rgb(255 255 255 / 0.8)',
+                        background: on ? `${COLORS[i % COLORS.length]}40` : 'rgb(255 255 255 / 0.04)',
+                        boxShadow: `inset 0 0 0 1px ${on ? COLORS[i % COLORS.length] : 'rgb(255 255 255 / 0.1)'}`,
                       }}>
                       {nm}
                     </button>
@@ -256,9 +256,9 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
                   return (
                     <div key={c} className="mx-1 rounded-xl px-1 py-2 text-center text-sm font-bold transition-all"
                       style={{
-                        background: color ? `${color}22` : outcomeBg(o),
-                        boxShadow: color ? `inset 0 0 0 2px ${color}` : 'inset 0 0 0 1px rgb(255 255 255 / 0.08)',
-                        color: color ?? outcomeColor(o),
+                        background: color ? `${color}30` : o === '당첨' ? 'rgb(255 255 255 / 0.08)' : 'rgb(255 255 255 / 0.03)',
+                        boxShadow: `inset 0 0 0 1px ${color ?? 'rgb(255 255 255 / 0.08)'}`,
+                        color: color ? '#fff' : o === '당첨' ? '#e9d8a6' : 'rgb(255 255 255 / 0.65)',
                       }}>
                       <div className="truncate">{o}</div>
                       <div className="h-4 truncate text-[11px] font-semibold text-white/80">{who != null ? names[who] : ''}</div>
@@ -272,20 +272,10 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
           {revealed.length > 0 && (
             <div className="mt-5 flex flex-wrap gap-1.5">
               {revealed.map((i) => (
-                <span key={i} className="scrim-pop rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset"
-                  style={{ color: COLORS[i % COLORS.length], boxShadow: `inset 0 0 0 1px ${COLORS[i % COLORS.length]}66` }}>
+                <span key={i} className="scrim-pop rounded-full bg-white/[0.04] px-3 py-1 text-xs font-semibold text-white/85"
+                  style={{ boxShadow: `inset 0 0 0 1px ${COLORS[i % COLORS.length]}99` }}>
                   {names[i]} → {resultOf(i)}
                 </span>
-              ))}
-            </div>
-          )}
-          {done && preset === 'team' && (
-            <div className="scrim-pop mt-4 grid gap-2 sm:grid-cols-2">
-              {(['블루', '레드'] as const).map((side) => (
-                <div key={side} className={`rounded-xl p-3 ring-1 ring-inset ${side === '블루' ? 'bg-sky-500/10 ring-sky-300/30' : 'bg-rose-500/10 ring-rose-300/30'}`}>
-                  <div className={`mb-1 text-lg font-black ${side === '블루' ? 'text-sky-300' : 'text-rose-300'}`}>{side === '블루' ? 'BLUE' : 'RED'}</div>
-                  <div className="text-sm text-white/85">{names.filter((_, i) => resultOf(i) === side).join(' · ')}</div>
-                </div>
               ))}
             </div>
           )}
@@ -300,18 +290,6 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
   );
 }
 
-function outcomeBg(o: string) {
-  if (o === '블루') return 'rgb(56 189 248 / 0.1)';
-  if (o === '레드') return 'rgb(244 63 94 / 0.1)';
-  if (o === '당첨') return 'rgb(251 191 36 / 0.12)';
-  return 'rgb(255 255 255 / 0.04)';
-}
-function outcomeColor(o: string) {
-  if (o === '블루') return '#7dd3fc';
-  if (o === '레드') return '#fda4af';
-  if (o === '당첨') return '#fcd34d';
-  return 'rgb(255 255 255 / 0.7)';
-}
 
 // 지나간 길을 선으로 그려 나간다
 function Trail({ points, color }: { points: [number, number][]; color: string }) {
@@ -326,12 +304,13 @@ function Trail({ points, color }: { points: [number, number][]; color: string })
       points={points.map((p) => p.join(',')).join(' ')}
       fill="none"
       stroke={color}
-      strokeWidth={6}
+      strokeWidth={4}
+      strokeOpacity={0.9}
       strokeLinejoin="round"
       strokeLinecap="round"
       strokeDasharray={len}
       strokeDashoffset={offset}
-      style={{ transition: 'stroke-dashoffset 1.3s ease-in-out', filter: `drop-shadow(0 0 6px ${color})` }}
+      style={{ transition: 'stroke-dashoffset 1.3s ease-in-out' }}
     />
   );
 }
