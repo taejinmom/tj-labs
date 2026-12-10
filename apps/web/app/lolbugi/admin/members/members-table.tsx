@@ -16,7 +16,7 @@ export type Member = {
   lolId: string | null;
   mainLane: string | null;
   currentTier: string | null;
-  internalTier: { internalTier: string } | null;
+  internalTier: { internalTier: string; locked?: boolean } | null;
 };
 
 type Row = Member & {
@@ -120,7 +120,10 @@ export default function MembersTable({ members }: { members: Member[] }) {
                 <td className="px-3 py-2 text-xs text-muted-foreground">{m.lolId ?? '-'}</td>
                 <td className="px-3 py-2">{laneLabel(m.mainLane)}</td>
                 <td className="px-3 py-2">{normalizeTier(m.currentTier) ?? '-'}</td>
-                <td className="px-3 py-2">{normalizeTier(m._internalTierText) ?? '-'}</td>
+                <td className="px-3 py-2">
+                  {normalizeTier(m._internalTierText) ?? '-'}
+                  {m.internalTier?.locked && <span className="ml-1 text-[10px] text-muted-foreground" title="운영진이 정한 값 — 자동 갱신 안 함">고정</span>}
+                </td>
                 <td className="px-3 py-2">
                   <div className="flex items-center justify-end gap-2">
                     <a

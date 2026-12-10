@@ -17,6 +17,8 @@ const RATING_ZERO = 1000;
 const PER_DIVISION = 25;
 const DEFAULT_TIER_SCORE = 15; // 티어 정보가 전혀 없으면 골드1 로 본다
 const MIN_GAMES_FOR_TIER = 5;
+// 내부티어 자동 갱신은 판수가 충분한 회원만 (5판짜리 '잠정' 추천으로 내부티어가 흔들리지 않게)
+const AUTO_TIER_MIN_GAMES = 10;
 const MIN_LANE_GAMES_FOR_TIER = 3;
 const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
 const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
@@ -79,19 +81,21 @@ export class ScrimStatsService {
       return a?.memberId ? `m:${a.memberId}` : `p:${puuid}`;
     };
     // 선수 이름표
-    const players = new Map<string, { key: string; name: string; memberId: number | null; accounts: string[]; inGroup: boolean; soloScore: number | null; memberScore: number | null }>();
+    const players = new Map<string, { key: string; name: string; memberId: number | null; accounts: string[]; inGroup: boolean; departed: boolean; soloScore: number | null; memberScore: number | null }>();
     for (const a of accounts) {
       const key = keyOf(a.puuid);
       const member = a.memberId ? memberById.get(a.memberId) : undefined;
       const p = players.get(key) ?? {
         key, name: member?.name ?? a.riotName, memberId: a.memberId ?? null, accounts: [], inGroup: false,
+        departed: !a.memberId && a.departed,
         // 내부티어는 이 계산의 '결과'를 적용해 두는 칸이라 출발점으로 쓰지 않는다 (이중 반영 방지)
         soloScore: null, memberScore: tierScore(member?.currentTier),
       };
       p.accounts.push(`${a.riotName}#${a.riotTag}`);
       const solo = tierScore(a.soloTier, a.soloLp);
       if (solo != null && (p.soloScore == null || solo > p.soloScore)) p.soloScore = solo;
-      p.inGroup = p.inGroup || a.inGroup || !!a.memberId;
+      // 나간 사람으로 표시한 미연결 계정은 클랜 선수로 치지 않는다 (함께 뛴 판은 다른 사람 통계에 그대로 남음)
+      p.inGroup = p.inGroup || (a.inGroup && !(a.departed && !a.memberId)) || !!a.memberId;
       players.set(key, p);
     }
     return { matches, players, members, keyOf };
@@ -299,6 +303,7 @@ export class ScrimStatsService {
         memberId: info?.memberId ?? null,
         accounts: info?.accounts ?? [],
         inGroup: info?.inGroup ?? false,
+        departed: info?.departed ?? false,
         games: v.all.games, wins: v.all.wins, winRate: rate(v.all),
         kills: v.k, deaths: v.d, assists: v.a,
         kda: Math.round(((v.k + v.a) / Math.max(v.d, 1)) * 100) / 100,
@@ -578,6 +583,32 @@ export class ScrimStatsService {
     };
   }
 
+  /**
+   * 매일 수집 뒤 자동 갱신 — 내전 AUTO_TIER_MIN_GAMES 판 이상인 활동 회원의 내부티어를 추천 티어로 맞춘다.
+   * 운영진이 직접 정한 값(locked)은 건드리지 않는다.
+   */
+  async autoUpdateInternalTiers() {
+    const s = await this.summary();
+    const locked = new Set(
+      (await this.prisma.internalTier.findMany({ where: { locked: true }, select: { memberId: true } })).map((t) => t.memberId),
+    );
+    const active = new Set(
+      (await this.prisma.member.findMany({ where: { status: 'ACTIVE' }, select: { id: true } })).map((m) => m.id),
+    );
+    const targets = s.players.filter(
+      (p) => p.memberId && active.has(p.memberId) && !locked.has(p.memberId) &&
+        p.games >= AUTO_TIER_MIN_GAMES && p.suggestedTier && p.suggestedTier !== p.internalTier,
+    );
+    for (const p of targets) {
+      await this.prisma.internalTier.upsert({
+        where: { memberId: p.memberId! },
+        create: { memberId: p.memberId!, internalTier: p.suggestedTier!, updatedBy: '자동', locked: false },
+        update: { internalTier: p.suggestedTier!, updatedBy: '자동' },
+      });
+    }
+    return targets.map((p) => ({ name: p.name, from: p.internalTier, to: p.suggestedTier }));
+  }
+
   /** 추천 내부티어를 회원의 내부티어로 저장. memberIds 없으면 5판 이상 + 값이 다른 회원 전체 */
   async applySuggestedTiers(memberIds: number[] | undefined, adminName: string) {
     const s = await this.summary();
@@ -610,10 +641,18 @@ export class ScrimStatsService {
     return list.filter((a) => !a.member || a.member.status !== 'LEFT');
   }
 
+  /** 미연결 계정을 '나간 사람'으로 표시하거나 되돌린다 */
+  async setDeparted(puuid: string, departed: boolean) {
+    return this.prisma.lolAccount.update({ where: { puuid }, data: { departed } });
+  }
+
   /** 계정 ↔ 회원 연결. 연결하면 그 회원의 롤 아이디·현재 티어를 연결 계정 기준으로 맞춘다 */
   async linkAccount(puuid: string, memberId: number | null) {
     const before = await this.prisma.lolAccount.findUnique({ where: { puuid }, select: { memberId: true } });
-    const account = await this.prisma.lolAccount.update({ where: { puuid }, data: { memberId } });
+    const account = await this.prisma.lolAccount.update({
+      where: { puuid },
+      data: { memberId, ...(memberId ? { departed: false } : {}) },
+    });
     const profile = memberId ? await syncMemberProfile(this.prisma, memberId) : null;
     // 다른 회원에게서 떼어 온 경우 그 회원도 남은 계정 기준으로 다시 맞춘다
     if (before?.memberId && before.memberId !== memberId) await syncMemberProfile(this.prisma, before.memberId);

@@ -6,7 +6,7 @@ import {
   BarChart3, RefreshCw, Trophy, Users, Swords, Handshake, Crosshair, UserRound,
   History, Link2, CalendarDays, Activity, Crown, Flame, Snowflake,
   Settings as SettingsIcon, Eye, EyeOff, X as XIcon,
-  Search,
+  Search, ChevronDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deeplolTierLabel } from '@/lib/lol';
@@ -68,6 +68,7 @@ export type Champions = { version: string; champions: Record<string, { name: str
 export type Account = {
   puuid: string; riotName: string; riotTag: string; memberId: number | null; inGroup: boolean;
   soloTier: string | null; soloLp: number | null; groupGames: number | null; groupWins: number | null; scanDone: boolean;
+  departed: boolean;
   member: { id: number; name: string } | null; _count: { players: number };
 };
 
@@ -925,13 +926,18 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
   const [showAll, setShowAll] = useState(false);
   const [list, setList] = useState<Account[]>(accounts);
   const [q, setQ] = useState('');
+  const [showDeparted, setShowDeparted] = useState(false);
   const memberOptions = useMemo(
     () => members.filter((m) => m.status !== 'LEFT').sort((x, y) => x.name.localeCompare(y.name))
       .map((m) => ({ value: String(m.id), label: m.name, sub: m.lolId ?? undefined })),
     [members],
   );
-  const shownAccounts = list.filter((a) =>
+  const searched = list.filter((a) =>
     matches(`${a.riotName}#${a.riotTag}`, q) || (a.member ? matches(a.member.name, q) : false));
+  // 나간 사람으로 표시한 미연결 계정은 아래 접힌 묶음으로 뺀다
+  const isDeparted = (a: Account) => a.departed && !a.memberId;
+  const shownAccounts = searched.filter((a) => !isDeparted(a));
+  const departedAccounts = searched.filter(isDeparted);
 
   useEffect(() => { setList(accounts); }, [accounts]);
 
@@ -958,6 +964,15 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
       ch.currentTier && `현재 티어 ${ch.currentTier[0] ?? '-'} → ${ch.currentTier[1] ?? '-'}`,
     ].filter(Boolean);
     toast.success(parts.length ? `연결 저장 · 회원 정보 갱신 · ${parts.join(' · ')}` : '연결 저장');
+    router.refresh();
+  };
+  const setDeparted = async (a: Account, departed: boolean) => {
+    const r = await fetch(`/api/lolbugi/scrim-stats/accounts/${encodeURIComponent(a.puuid)}/departed`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ departed }),
+    });
+    if (!r.ok) { toast.error('저장 실패'); return; }
+    setList((prev) => prev.map((x) => (x.puuid === a.puuid ? { ...x, departed } : x)));
+    toast.success(departed ? `${a.riotName} · 나간 사람으로 옮김` : `${a.riotName} · 미연결로 되돌림`);
     router.refresh();
   };
   const autoLink = async () => {
@@ -987,19 +1002,53 @@ function Accounts({ accounts, members }: { accounts: Account[]; members: MemberL
             <td className={td}>{a._count.players}</td>
             <td className={td}>{a.inGroup ? (a.scanDone ? '완료' : <span className="text-amber-400">진행 중</span>) : '-'}</td>
             <td className={td}>
-              <SearchSelect
-                value={a.memberId ? String(a.memberId) : ''}
-                onChange={(v) => link(a.puuid, v ? Number(v) : null)}
-                emptyLabel="미연결"
-                placeholder="회원 검색"
-                tone="warn"
-                width="w-44"
-                options={memberOptions}
-              />
+              <div className="flex items-center gap-1.5">
+                <SearchSelect
+                  value={a.memberId ? String(a.memberId) : ''}
+                  onChange={(v) => link(a.puuid, v ? Number(v) : null)}
+                  emptyLabel="미연결"
+                  placeholder="회원 검색"
+                  tone="warn"
+                  width="w-44"
+                  options={memberOptions}
+                />
+                {!a.memberId && (
+                  <button type="button" onClick={() => setDeparted(a, true)} className="scrim-ghost whitespace-nowrap text-[11px]"
+                    title="모임을 나간 사람 — 미연결 목록·랭킹에서 빠지고, 함께 뛴 판은 다른 사람 통계에 그대로 남음">
+                    나간 사람
+                  </button>
+                )}
+              </div>
             </td>
           </tr>
         ))}
       </Table>
+      {departedAccounts.length > 0 && (
+        <div className="mt-4">
+          <button type="button" onClick={() => setShowDeparted((v) => !v)}
+            className="flex items-center gap-1 text-xs text-white/55 hover:text-white/80">
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showDeparted ? '' : '-rotate-90'}`} />
+            나간 사람 {departedAccounts.length}
+          </button>
+          {showDeparted && (
+            <div className="mt-2">
+              <Table head={['계정', '솔랭 티어', '내전 기록', '수집된 판', '']}>
+                {departedAccounts.map((a) => (
+                  <tr key={a.puuid} className="text-white/55">
+                    <td className={td}>{a.riotName}<span className="text-white/35">#{a.riotTag}</span></td>
+                    <td className={td}><TierBadge tier={deeplolTierLabel(a.soloTier, a.soloLp)} /></td>
+                    <td className={td}>{a.groupGames != null ? `${a.groupGames}판 ${a.groupWins}승` : '-'}</td>
+                    <td className={td}>{a._count.players}</td>
+                    <td className={td}>
+                      <button type="button" onClick={() => setDeparted(a, false)} className="scrim-ghost text-[11px]">되돌리기</button>
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

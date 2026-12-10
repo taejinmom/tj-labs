@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsArray, IsInt, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ScrimStatsService } from './scrim-stats.service';
@@ -19,6 +19,9 @@ class ApplyTiersDto {
 }
 class LinkDto {
   @IsOptional() @IsInt() memberId!: number | null;
+}
+class DepartedDto {
+  @IsBoolean() departed!: boolean;
 }
 
 @Controller('lolbugi/scrim-stats')
@@ -64,6 +67,11 @@ export class ScrimStatsController {
   @Patch('accounts/:puuid')
   link(@Param('puuid') puuid: string, @Body() dto: LinkDto) {
     return this.stats.linkAccount(puuid, dto.memberId ?? null);
+  }
+
+  @Patch('accounts/:puuid/departed')
+  departed(@Param('puuid') puuid: string, @Body() dto: DepartedDto) {
+    return this.stats.setDeparted(puuid, dto.departed);
   }
 
   @Post('accounts/auto-link')

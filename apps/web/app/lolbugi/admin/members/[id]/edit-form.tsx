@@ -22,7 +22,7 @@ type Member = {
   noticeChat: boolean;
   recruitChat: boolean;
   mainChat: boolean;
-  internalTier: { internalTier: string } | null;
+  internalTier: { internalTier: string; locked: boolean; updatedAt: string; updatedBy: string | null } | null;
   status: string;
   joinedAt: string;
   leftAt: string | null;
@@ -44,6 +44,7 @@ type FormState = {
   mbti: string;
   intro: string;
   internalTier: string;
+  internalTierAuto: boolean;
   noticeChat: boolean;
   recruitChat: boolean;
   mainChat: boolean;
@@ -64,6 +65,7 @@ function toFormState(m: Member): FormState {
     mbti: m.mbti ?? '',
     intro: m.intro ?? '',
     internalTier: m.internalTier?.internalTier ?? '',
+    internalTierAuto: !m.internalTier?.locked,
     noticeChat: m.noticeChat,
     recruitChat: m.recruitChat,
     mainChat: m.mainChat,
@@ -155,7 +157,24 @@ export default function EditForm({ member, returnUrl }: { member: Member; return
         <SelectField label="부라인" value={form.subLane} onChange={(v) => handleChange('subLane', v)} options={LANES} allowCustom />
         <Field label="탑티어" value={form.peakTier} onChange={(v) => handleChange('peakTier', v)} />
         <Field label="현티어" value={form.currentTier} onChange={(v) => handleChange('currentTier', v)} />
-        <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
+        <div className="flex flex-col gap-1">
+          <Field
+            label="내부티어 (소모임 평가)"
+            value={form.internalTier}
+            // 직접 고치면 그 값으로 고정 — 다시 자동으로 돌리려면 아래 체크
+            onChange={(v) => setForm((prev) => ({ ...prev, internalTier: v, internalTierAuto: false }))}
+          />
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <input type="checkbox" checked={form.internalTierAuto} onChange={(e) => handleChange('internalTierAuto', e.target.checked)} />
+            내전 기록으로 매일 자동 갱신 (10판 이상)
+          </label>
+          {member.internalTier && (
+            <span className="text-[11px] text-muted-foreground">
+              {member.internalTier.locked ? '고정' : '자동'} · 마지막 변경 {kstDate(member.internalTier.updatedAt)}
+              {member.internalTier.updatedBy ? ` (${member.internalTier.updatedBy})` : ''}
+            </span>
+          )}
+        </div>
         <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
         <Field label="가입일 (회비 월할 계산 기준)" type="date" value={form.joinedAt} onChange={(v) => handleChange('joinedAt', v)} />
         <label className="flex flex-col gap-1">

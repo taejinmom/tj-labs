@@ -83,4 +83,9 @@ export class CreateMemberDto {
   @IsOptional()
   @IsString()
   internalTier?: string;
+
+  // false = 운영진이 정한 값으로 고정(매일 자동 갱신 안 함), true = 내전 기록으로 매일 자동 갱신
+  @IsOptional()
+  @IsBoolean()
+  internalTierAuto?: boolean;
 }

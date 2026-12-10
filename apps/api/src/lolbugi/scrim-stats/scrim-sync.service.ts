@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { DeeplolClient, DeeplolMatch, isDeeplolCustom } from './deeplol.client';
 import { syncAllMemberProfiles } from './member-profile';
+import { ScrimStatsService } from './scrim-stats.service';
 
 // 딥롤 내전 통계가 제공되는 시작일 — 이보다 오래된 경기는 훑지 않는다
 const GROUP_STATS_START = new Date('2024-04-18T00:00:00+09:00').getTime();
@@ -28,6 +29,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly stats: ScrimStatsService,
   ) {}
 
   onApplicationBootstrap() {
@@ -84,6 +86,17 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     try {
       const r = await this.run(client);
       newMatches = r.newMatches;
+      // 내부티어 자동 갱신 (운영진이 고정한 회원 제외). 실패해도 수집 결과는 그대로 남긴다
+      try {
+        this.progress = '내부티어 자동 갱신';
+        const changed = await this.stats.autoUpdateInternalTiers();
+        if (changed.length) {
+          r.message += ` · 내부티어 ${changed.length}명 갱신`;
+          this.logger.log(`내부티어 자동 갱신 ${changed.length}명: ${changed.map((c) => `${c.name} ${c.from ?? '-'}→${c.to}`).join(', ')}`);
+        }
+      } catch (e) {
+        this.logger.warn(`내부티어 자동 갱신 실패: ${(e as Error).message}`);
+      }
       await this.prisma.scrimSyncLog.update({
         where: { id: log.id },
         data: { status: 'DONE', finishedAt: new Date(), newMatches, requests: client.requests, message: r.message },

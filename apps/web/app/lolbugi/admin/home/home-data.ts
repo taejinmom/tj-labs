@@ -22,7 +22,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     get<{ rows: { memberId: number; status: string; byPeriod: Record<string, { status: string } | null> }[]; summary: { currentPeriod: { year: number; quarter: number } } } | null>('/api/lolbugi/fees/pivot?count=1', null),
     get<{ count: number } | null>('/api/access-requests/count-pending', null),
     get<{ totals: { matches: number; to: string | null }; lastSync: { finishedAt: string | null; startedAt: string } | null; players: { name: string; memberId: number | null; games30d: number; winRate: number; games: number }[] } | null>('/api/lolbugi/scrim-stats', null),
-    get<{ memberId: number | null; groupGames: number | null }[]>('/api/lolbugi/scrim-stats/accounts', []),
+    get<{ memberId: number | null; groupGames: number | null; departed?: boolean }[]>('/api/lolbugi/scrim-stats/accounts', []),
     get<{ user?: { name: string | null; username: string; role: string } } | null>('/api/auth/me', null),
     get<HomeSummary['visibility']>('/api/settings/menu-visibility', {}),
   ]);
@@ -46,7 +46,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     members: active.map((m) => ({ id: m.id, name: m.name, lolId: m.lolId })),
     unpaid,
     pendingRequests: pending?.count ?? 0,
-    unlinkedAccounts: accounts.filter((a) => !a.memberId && (a.groupGames ?? 0) >= 5).length,
+    unlinkedAccounts: accounts.filter((a) => !a.memberId && !a.departed && (a.groupGames ?? 0) >= 5).length,
     upcoming: events
       .filter((e) => new Date(e.heldAt).getTime() >= now - 86_400_000)
       .sort((a, b) => +new Date(a.heldAt) - +new Date(b.heldAt))

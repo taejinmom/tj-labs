@@ -39,13 +39,14 @@ export class MembersService {
   }
 
   async create(dto: CreateMemberDto) {
-    const { internalTier, status, joinedAt, leftAt, ...rest } = dto;
+    const { internalTier, internalTierAuto, status, joinedAt, leftAt, ...rest } = dto;
     const member = await this.prisma.member.create({
       data: { ...rest, ...this.lifecycle({ status, joinedAt, leftAt }) },
     });
     if (internalTier && internalTier.trim() !== '') {
       await this.prisma.internalTier.create({
-        data: { memberId: member.id, internalTier: internalTier.trim() },
+        // 등록 때 직접 넣은 값은 고정. 자동 갱신을 켜고 등록하면 내전 10판부터 매일 맞춰진다
+        data: { memberId: member.id, internalTier: internalTier.trim(), locked: internalTierAuto !== true },
       });
     }
     return this.findOne(member.id);
@@ -53,7 +54,7 @@ export class MembersService {
 
   async update(id: number, dto: UpdateMemberDto) {
     await this.findOne(id); // 존재 확인
-    const { internalTier, status, joinedAt, leftAt, ...rest } = dto;
+    const { internalTier, internalTierAuto, status, joinedAt, leftAt, ...rest } = dto;
 
     await this.prisma.member.update({
       where: { id },
@@ -65,10 +66,11 @@ export class MembersService {
       if (trimmed === '') {
         await this.prisma.internalTier.deleteMany({ where: { memberId: id } });
       } else {
+        const lock = internalTierAuto === undefined ? {} : { locked: !internalTierAuto };
         await this.prisma.internalTier.upsert({
           where: { memberId: id },
-          create: { memberId: id, internalTier: trimmed },
-          update: { internalTier: trimmed },
+          create: { memberId: id, internalTier: trimmed, ...lock },
+          update: { internalTier: trimmed, ...lock },
         });
       }
     }

@@ -20,7 +20,7 @@ type Member = {
   status: string;
   joinedAt: string;
   leftAt: string | null;
-  internalTier: { internalTier: string } | null;
+  internalTier: { internalTier: string; locked: boolean; updatedAt: string; updatedBy: string | null } | null;
 };
 
 import { serverFetch } from '@/lib/api';

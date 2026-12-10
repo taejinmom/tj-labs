@@ -138,6 +138,7 @@ model InternalTier {
 
   internalTier    String   @map("internal_tier") // 소모임 내부 평가 티어
   mainLaneSkill   String?  @map("main_lane_skill") // JSON string: {"TOP": "실버 상", ...}
+  locked          Boolean  @default(false) // 운영진이 직접 정한 값 — 매일 자동 갱신에서 건드리지 않는다
 
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")
@@ -227,6 +228,7 @@ model LolAccount {
   groupWins    Int?      @map("group_wins")
   scanCursorAt DateTime? @map("scan_cursor_at")                // 이 계정 경기목록을 여기까지 훑음(가장 최신)
   scanDone     Boolean   @default(false) @map("scan_done")     // 과거 기록 수집 완료
+  departed     Boolean   @default(false)                       // 모임을 나간 사람 — 계정 연결·랭킹·할 일에서 뺀다
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 

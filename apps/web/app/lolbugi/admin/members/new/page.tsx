@@ -20,6 +20,7 @@ type FormState = {
   mbti: string;
   intro: string;
   internalTier: string;
+  internalTierAuto: boolean;
   joinedAt: string;        // 비우면 서버 기본값(오늘)
   noticeChat: boolean;
   recruitChat: boolean;
@@ -38,6 +39,7 @@ const EMPTY_FORM: FormState = {
   mbti: '',
   intro: '',
   internalTier: '',
+  internalTierAuto: true,
   joinedAt: '',
   noticeChat: false,
   recruitChat: false,
@@ -207,7 +209,13 @@ function NewMemberForm() {
           <SelectField label="부라인" value={form.subLane} onChange={(v) => handleChange('subLane', v)} options={LANES} allowCustom />
           <Field label="탑티어" value={form.peakTier} onChange={(v) => handleChange('peakTier', v)} />
           <Field label="현티어" value={form.currentTier} onChange={(v) => handleChange('currentTier', v)} />
-          <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
+          <div className="flex flex-col gap-1">
+            <Field label="내부티어 (소모임 평가)" value={form.internalTier} onChange={(v) => handleChange('internalTier', v)} />
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" checked={form.internalTierAuto} onChange={(e) => handleChange('internalTierAuto', e.target.checked)} />
+              내전 기록으로 매일 자동 갱신 (10판 이상)
+            </label>
+          </div>
           <Field label="MBTI" value={form.mbti} onChange={(v) => handleChange('mbti', v)} />
           <Field label="가입일 (비우면 오늘)" type="date" value={form.joinedAt} onChange={(v) => handleChange('joinedAt', v)} />
         </div>
