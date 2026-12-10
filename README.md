@@ -7,7 +7,7 @@ Multi-service personal platform (NestJS + Next.js + Prisma + SQLite, pnpm monore
 - **Frontend**: Next.js 14 (App Router)
 - **Database**: SQLite (dev) → PostgreSQL (future)
 - **Infra**: Docker Compose + Nginx + Let's Encrypt
-- **CI/CD**: main 에 push 하면 GitHub Actions(`build-images`)가 API·웹 이미지를 ghcr.io 에 빌드 → 서버에서 `./deploy/deploy.sh` (받아서 재시작만, 되돌릴 땐 `./deploy/deploy.sh <커밋해시>`). 서버에서 직접 빌드는 비상용 `docker compose -f docker-compose.prod.yml up -d --build`
+- **CI/CD**: main 에 push 하면 GitHub Actions(`build-images`)가 API·웹 이미지를 ghcr.io 에 빌드 → 서버에서 `./deploy/deploy.sh` (받아서 재시작만, 되돌릴 땐 `./deploy/deploy.sh <커밋해시>`). 서버에서 직접 빌드는 비상용 `docker compose -f docker-compose.prod.yml up -d --build` — 자세한 순서는 [`docs/운영배포_절차_GitHub빌드_서버재시작.md`](docs/운영배포_절차_GitHub빌드_서버재시작.md)
 
 ## Services
 - `/lolbugi/admin` — 롤부기 관리자 (대시보드 · 회원 · 회비 · 이벤트 · 장부 · 관리자/접근요청)
