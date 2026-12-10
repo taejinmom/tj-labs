@@ -24,7 +24,7 @@ export type ScrimMember = {
   internalTier: { internalTier: string } | null;
 };
 
-type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off' };
+type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off'; laneGames: number; laneWinRate: number; csDiff: number };
 type Scored = ScrimMember & { score: number; tierDisplay: string; laneFirst: string; games: number; lanes?: Record<string, LaneScore> };
 // 서버가 주는 팀 짜기 기준 점수 — 예상 승률과 같은 값 (티어 1단계 = 1)
 type TeamRating = { memberId: number; score: number; tier: string; games: number; source: string; lanes: Record<string, LaneScore> };
@@ -77,12 +77,19 @@ function toScored(m: ScrimMember, r?: TeamRating): Scored {
   };
 }
 
-// 라인 적합도: 주라인 0 · 부라인(또는 ALL) 1 · 그 외 3. 라인 정보가 없으면 어디든 1.
+// 라인 선호: 주라인 0 · 부라인(또는 ALL) 1 · 그 외 3. 밸런스가 비슷한 안끼리 고를 때만 쓴다.
 const LANE_COST = { main: 0, sub: 1, off: 3 } as const;
 function laneList(raw: string | null): string[] {
   return (raw ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
 }
 function laneCost(m: Scored, lane: Lane): number {
+  const declared = declaredCost(m, lane);
+  // 적어 둔 라인이 아니어도 실제로 자주 서던 라인이면 선호 라인으로 본다 (가장 많이 선 라인 = 0)
+  const played = LANES.map((l) => m.lanes?.[l]?.games ?? 0);
+  if (played.reduce((a, b) => a + b, 0) < 5) return declared;
+  return Math.min(declared, LANE_COST.off * (1 - (m.lanes?.[lane]?.games ?? 0) / Math.max(...played)));
+}
+function declaredCost(m: Scored, lane: Lane): number {
   const fit = m.lanes?.[lane]?.fit;
   if (fit) return LANE_COST[fit];
   const main = laneList(m.mainLane);
@@ -98,32 +105,34 @@ function laneScore(m: Scored, lane: Lane): number {
   return m.lanes?.[lane]?.score ?? m.score;
 }
 
-// 한 팀(5명 이하)을 5개 라인에 놓는 모든 경우 중 라인 적합도 합이 가장 작은 배치 (최대 5P5 = 120가지)
-// 적합도가 같으면 실력 합이 큰 배치
-function bestLanes(team: Scored[]): { team: Team; cost: number; strength: number } {
-  const members = [...team].sort(() => Math.random() - 0.5); // 동점 배치는 매번 다르게
-  let best: { order: (Scored | null)[]; cost: number; strength: number } | null = null;
+// 한 팀(5명 이하)을 5개 라인에 놓는 모든 경우 (5명이면 120가지)
+type Placement = { slots: (Scored | null)[]; scores: number[]; avg: number; cost: number };
+function placements(members: Scored[]): Placement[] {
+  const score = members.map((m) => LANES.map((l) => laneScore(m, l)));
+  const cost = members.map((m) => LANES.map((l) => laneCost(m, l)));
+  const out: Placement[] = [];
   const slots: (Scored | null)[] = [null, null, null, null, null];
-  const walk = (i: number, cost: number, strength: number) => {
-    if (best && cost > best.cost) return;
+  const scores = [0, 0, 0, 0, 0];
+  const walk = (i: number, sum: number, c: number) => {
     if (i === members.length) {
-      if (!best || cost < best.cost || strength > best.strength) best = { order: [...slots], cost, strength };
+      out.push({ slots: [...slots], scores: [...scores], avg: sum / Math.max(members.length, 1), cost: c });
       return;
     }
     for (let l = 0; l < 5; l++) {
       if (slots[l]) continue;
-      slots[l] = members[i];
-      walk(i + 1, cost + laneCost(members[i], LANES[l]), strength + laneScore(members[i], LANES[l]));
-      slots[l] = null;
+      slots[l] = members[i]; scores[l] = score[i][l];
+      walk(i + 1, sum + score[i][l], c + cost[i][l]);
+      slots[l] = null; scores[l] = 0;
     }
   };
   walk(0, 0, 0);
-  const order = best!.order;
-  return {
-    team: { TOP: order[0], JUNGLE: order[1], MID: order[2], BOT: order[3], SUPPORT: order[4] },
-    cost: best!.cost,
-    strength: best!.strength,
-  };
+  return out;
+}
+const toTeam = (p: Placement): Team =>
+  ({ TOP: p.slots[0], JUNGLE: p.slots[1], MID: p.slots[2], BOT: p.slots[3], SUPPORT: p.slots[4] });
+// 라인 선호만 보고 놓기 — 11명 이상일 때
+function bestLanes(team: Scored[]): Team {
+  return toTeam(placements(team).reduce((a, b) => (b.cost < a.cost ? b : a)));
 }
 
 // 예전 방식(티어만 번갈아 나눔) — 11명 이상일 때만 쓴다
@@ -140,40 +149,61 @@ function splitBySum(scored: Scored[]): [Scored[], Scored[]] {
 }
 
 /**
- * 팀 나누기 + 라인 배정을 한 번에 본다.
- * 10명 이하면 나눌 수 있는 모든 경우(10명 = 126가지)마다 두 팀의 최적 라인 배치를 구하고
- *   벌점 = 두 팀 '선 라인 기준 실력' 합 차이(단계) + 라인 벌점 × 1.5 (주라인 밖 1명 = 4.5단계, 부라인 1명 = 1.5단계)
- * 가 가장 작은 안 근처(+1.5 이내)에서 무작위로 고른다 — 「다시 짜기」마다 비슷하게 좋은 다른 안이 나오게.
+ * 팀 나누기 + 라인 배정을 한 번에 본다. 밸런스가 먼저, 라인 선호는 그다음.
+ * 1) 나눌 수 있는 모든 경우 × 두 팀의 모든 라인 배치를 비교 (10명이면 126 × 120 × 120)
+ *    불균형 = 두 팀 실력 차이(5명 합, 단계) + 맞라인 격차
+ * 2) 불균형이 가장 작은 안과 BALANCE_TOLERANCE 이내면 '비슷한 안'으로 보고 (평균 0.5단계 = 예상 승률 52.4%)
+ * 3) 그중 라인 선호를 가장 잘 지킨 안에서 무작위로 하나 — 「다시 짜기」마다 다른 안이 나오게
  */
-const LANE_WEIGHT = 1.5;
-const NEAR_BEST = 1.5;
+const BALANCE_TOLERANCE = 2.5;
+const COST_TOLERANCE = 1;
+const LANE_GAP_FREE = 2; // 맞라인 격차는 2단계까지 봐준다
+const LANE_GAP_WEIGHT = [0.25, 0.35, 0.25, 0.25, 0.25]; // 정글 격차가 승패에 가장 크게 이어졌다
 function buildLineup(scored: Scored[]): Lineup {
   if (scored.length > 10) {
     const [A, B] = splitBySum(scored);
-    return { A: bestLanes(A.slice(0, 5)).team, B: bestLanes(B.slice(0, 5)).team };
+    return { A: bestLanes(A.slice(0, 5)), B: bestLanes(B.slice(0, 5)) };
   }
   const n = scored.length;
   const sizeA = Math.ceil(n / 2);
-  const cands: { lineup: Lineup; penalty: number }[] = [];
-  // 0번 선수를 항상 A 에 두어 좌우만 바뀐 같은 안을 두 번 세지 않는다
+  const splits: [Placement[], Placement[]][] = [];
   const pick = (start: number, chosen: number[]) => {
     if (chosen.length === sizeA) {
-      const inA = new Set(chosen);
-      const A = scored.filter((_, i) => inA.has(i));
-      const B = scored.filter((_, i) => !inA.has(i));
-      const la = bestLanes(A), lb = bestLanes(B);
-      // 실제로 선 라인 기준 실력 합의 차이 + 라인 벌점
-      const penalty = Math.abs(la.strength - lb.strength) + (la.cost + lb.cost) * LANE_WEIGHT;
-      const swap = Math.random() < 0.5;
-      cands.push({ lineup: swap ? { A: lb.team, B: la.team } : { A: la.team, B: lb.team }, penalty });
+      splits.push([
+        placements(scored.filter((_, i) => chosen.includes(i))),
+        placements(scored.filter((_, i) => !chosen.includes(i))),
+      ]);
       return;
     }
     for (let i = start; i < n; i++) { chosen.push(i); pick(i + 1, chosen); chosen.pop(); }
   };
-  pick(1, [0]);
-  const min = Math.min(...cands.map((c) => c.penalty));
-  const near = cands.filter((c) => c.penalty <= min + NEAR_BEST);
-  return near[Math.floor(Math.random() * near.length)].lineup;
+  // 인원이 같으면 0번을 한쪽에 고정해 좌우만 바뀐 같은 안을 두 번 세지 않는다
+  if (n % 2 === 0) pick(1, [0]); else pick(0, []);
+
+  const unfair = (a: Placement, b: Placement) => {
+    let v = Math.abs(a.avg - b.avg) * 5;
+    for (let l = 0; l < 5; l++) {
+      if (!a.slots[l] || !b.slots[l]) continue;
+      const gap = Math.abs(a.scores[l] - b.scores[l]) - LANE_GAP_FREE;
+      if (gap > 0) v += gap * LANE_GAP_WEIGHT[l];
+    }
+    return v;
+  };
+  // 같은 결과를 세 번 훑는다: 최소 불균형 → 그 근처의 최소 라인 선호 → 남은 안에서 무작위
+  let min = Infinity;
+  for (const [pa, pb] of splits) for (const a of pa) for (const b of pb) min = Math.min(min, unfair(a, b));
+  const limit = min + BALANCE_TOLERANCE;
+  let minCost = Infinity;
+  for (const [pa, pb] of splits) for (const a of pa) for (const b of pb) {
+    if (a.cost + b.cost < minCost && unfair(a, b) <= limit) minCost = a.cost + b.cost;
+  }
+  let chosen: [Placement, Placement] | null = null;
+  let seen = 0;
+  for (const [pa, pb] of splits) for (const a of pa) for (const b of pb) {
+    if (a.cost + b.cost <= minCost + COST_TOLERANCE && unfair(a, b) <= limit && Math.random() * ++seen < 1) chosen = [a, b];
+  }
+  const [a, b] = chosen!;
+  return Math.random() < 0.5 ? { A: toTeam(b), B: toTeam(a) } : { A: toTeam(a), B: toTeam(b) };
 }
 
 function teamStat(team: Team) {
@@ -657,7 +687,7 @@ function Slot({ id, lane, side, member, order, matchup }: { id: string; lane: La
       {member ? (
         <DraggableCard key={member.id} id={id} member={member} side={side} lane={lane} order={order} matchup={matchup} />
       ) : (
-        <div className={`flex h-[58px] items-center rounded-xl border border-dashed border-white/10 px-3 text-xs text-white/30 ${side === 'A' ? 'justify-end' : ''}`}>
+        <div className={`flex h-[72px] items-center rounded-xl border border-dashed border-white/10 px-3 text-xs text-white/30 ${side === 'A' ? 'justify-end' : ''}`}>
           빈 자리
         </div>
       )}
@@ -670,6 +700,13 @@ function DraggableCard({ id, member, side, lane, order, matchup }: { id: string;
   const offLane = !lanesOf(member).includes(lane);
   const blue = side === 'A';
   const mu = matchup && matchup.games > 0 ? matchup : undefined;
+  // 이 자리에 놓인 근거 — 그 라인 내전 기록
+  const rec = member.lanes?.[lane];
+  const reason = !rec ? null : rec.games === 0 ? '이 라인 기록 없음' : [
+    `${rec.games}판`,
+    rec.laneGames > 0 && `라인전 ${Math.round(rec.laneWinRate)}%`,
+    lane !== 'SUPPORT' && lane !== 'JUNGLE' && `CS ${rec.csDiff > 0 ? '+' : ''}${Math.round(rec.csDiff)}`,
+  ].filter(Boolean).join(' · ');
   const mColor = mu
     ? mu.ownTen > mu.oppTen
       ? 'text-emerald-300'
@@ -682,7 +719,7 @@ function DraggableCard({ id, member, side, lane, order, matchup }: { id: string;
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      className={`scrim-pop relative flex h-[58px] cursor-grab items-center gap-3 overflow-hidden rounded-xl px-3 ring-1 ring-inset transition-all active:cursor-grabbing ${
+      className={`scrim-pop relative flex h-[72px] cursor-grab items-center gap-3 overflow-hidden rounded-xl px-3 ring-1 ring-inset transition-all active:cursor-grabbing ${
         blue
           ? 'flex-row-reverse bg-gradient-to-l from-sky-500/[0.18] to-sky-500/[0.03] ring-sky-300/20 hover:ring-sky-300/50'
           : 'bg-gradient-to-r from-rose-500/[0.18] to-rose-500/[0.03] ring-rose-300/20 hover:ring-rose-300/50'
@@ -700,6 +737,7 @@ function DraggableCard({ id, member, side, lane, order, matchup }: { id: string;
             </span>
           )}
         </div>
+        {reason && <div className="mt-0.5 truncate text-[10px] tabular-nums text-white/45">{reason}</div>}
       </div>
       {mu && (
         <span
@@ -786,7 +824,7 @@ function Prediction({ result, statA, statB }: {
           <span>{probB}%</span>
         </div>
       </div>
-      <p className="mt-1.5 text-center text-[10px] text-white/35">티어 · 내전 기록 기준 예측</p>
+      <p className="mt-1.5 text-center text-[10px] text-white/35">내전 레이팅 · 라인전 기록 · 고정 내부티어 기준 예측</p>
 
       {result?.teamSynergy && (result.teamSynergy.A.games > 0 || result.teamSynergy.B.games > 0) && (
         <TeamSynergySummary a={result.teamSynergy.A} b={result.teamSynergy.B} />

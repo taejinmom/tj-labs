@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { LaneSkill, LOCKED_TIER_WEIGHT, PREDICT_SCALE } from './lane-skill';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { tierName, tierScore } from './tier';
 import { syncMemberProfile } from './member-profile';
@@ -24,10 +25,6 @@ const toRating = (score: number) => RATING_ZERO + score * PER_DIVISION;
 const toScore = (rating: number) => (rating - RATING_ZERO) / PER_DIVISION;
 const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 const DAY = 86400_000;
-// 라인별 실력: 그 라인 판수가 이만큼이면 라인 기록과 전체 레이팅을 반반 섞는다
-const LANE_SHRINK = 5;
-// 그 라인 내전 기록이 없을 때 깎는 단계 — 주라인 0, 부라인 0.5, 그 외 2
-const OFF_LANE_PENALTY = { main: 0, sub: 0.5, off: 2 } as const;
 function laneFit(mainLane: string | null, subLane: string | null) {
   const list = (raw: string | null) => (raw ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
   const main = list(mainLane), sub = list(subLane);
@@ -101,7 +98,13 @@ export class ScrimStatsService {
     return { matches, players, members, keyOf };
   }
 
+  /** 화면용 통계 (내부 계산 객체는 빼고 내보낸다) */
   async summary() {
+    const { laneSkill: _, ...rest } = await this.compute();
+    return rest;
+  }
+
+  private async compute() {
     const { matches, players, members, keyOf } = await this.load();
     const now = Date.now();
 
@@ -159,6 +162,7 @@ export class ScrimStatsService {
     const basis = new Map<string, { team: number[]; opp: number[] }>();
     const laneOppBasis = new Map<string, number[]>(); // 판마다 맞라인 상대의 그 판 당시 티어
 
+    const laneSkill = new LaneSkill();
     const laneOutcome = (x: Row, y: Row): number | null => {
       if (x.laneScore15 != null && y.laneScore15 != null) {
         if (Math.abs(x.laneScore15 - y.laneScore15) < 0.5) return 0.5;
@@ -189,7 +193,7 @@ export class ScrimStatsService {
         v.champs.set(r.championId, c);
       }
 
-      // 맞라인 (같은 포지션 상대)
+      // 맞라인 (같은 포지션 상대) — 레이팅이 이 판 결과로 바뀌기 전이라 '그 판 당시' 실력으로 기대값을 잡는다
       const laneResults: { x: Row; y: Row; o: number }[] = [];
       for (const x of blue) {
         const y = red.find((r) => r.position === x.position);
@@ -200,7 +204,10 @@ export class ScrimStatsService {
           pp.csDiff.push(s.laneCs - t.laneCs);
           if (out != null) { pp.laneGames++; if (out === 1) pp.laneWins++; }
         }
-        if (o != null) laneResults.push({ x, y, o });
+        if (o != null) {
+          laneResults.push({ x, y, o });
+          laneSkill.add(x, y, o, elo(R(x.key), R(y.key)));
+        }
         for (const [s, t] of [[x, y], [y, x]] as const) {
           const arr = laneOppBasis.get(s.key) ?? [];
           arr.push(R(t.key));
@@ -439,6 +446,7 @@ export class ScrimStatsService {
       monthly,
       activity,
       recent,
+      laneSkill,
     };
   }
 
@@ -448,16 +456,16 @@ export class ScrimStatsService {
    * 내전 기록이 있으면 내전 레이팅(솔랭 티어에서 출발해 내전 승패로 오르내린 값),
    * 없으면 연결 계정 솔랭 → 내부티어 → 회원 정보 티어 → 골드1 순.
    */
-  private async memberRatings(s?: Awaited<ReturnType<ScrimStatsService['summary']>>) {
-    s ??= await this.summary();
+  private async memberRatings(s?: Awaited<ReturnType<ScrimStatsService['compute']>>) {
+    s ??= await this.compute();
     const byMember = new Map(s.players.filter((p) => p.memberId).map((p) => [p.memberId!, p]));
     const members = await this.prisma.member.findMany({
       select: {
-        id: true, currentTier: true, mainLane: true, subLane: true, internalTier: { select: { internalTier: true } },
+        id: true, currentTier: true, mainLane: true, subLane: true, internalTier: { select: { internalTier: true, locked: true } },
         lolAccounts: { select: { soloTier: true, soloLp: true } },
       },
     });
-    type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off' };
+    type LaneScore = { score: number; games: number; fit: 'main' | 'sub' | 'off'; laneGames: number; laneWinRate: number; csDiff: number };
     const out = new Map<number, { rating: number; games: number; source: 'scrim' | 'solo' | 'member' | 'default'; lanes: Record<string, LaneScore> }>();
     for (const m of members) {
       const p = byMember.get(m.id);
@@ -469,19 +477,21 @@ export class ScrimStatsService {
         rating = toRating(solo.length ? Math.max(...solo) : memberScore ?? DEFAULT_TIER_SCORE);
         source = solo.length ? 'solo' : memberScore != null ? 'member' : 'default';
       }
-      // 라인별 실력: 전체 레이팅을 그 라인 기록 쪽으로 판수만큼 당긴다 (5판이면 반, 15판이면 3/4)
-      // 그 라인 기록이 없으면 주라인 0 · 부라인 −0.5단계 · 그 외 −2단계로 본다
+      // 운영진이 고정한 내부티어는 기록보다 크게 본다. 자동 내부티어는 내전 레이팅에서 나온 값이라 다시 더하지 않는다
+      const fixed = m.internalTier?.locked ? tierScore(m.internalTier.internalTier) : null;
+      if (fixed != null) rating = LOCKED_TIER_WEIGHT * toRating(fixed) + (1 - LOCKED_TIER_WEIGHT) * rating;
+
       const base = toScore(rating);
       const fitOf = laneFit(m.mainLane, m.subLane);
       const lanes: Record<string, LaneScore> = {};
       for (const pos of POSITIONS) {
         const fit = fitOf(pos);
         const pp = p?.positions[pos];
-        const g = pp?.games ?? 0;
-        const score = g > 0
-          ? base + (g / (g + LANE_SHRINK)) * (toScore(pp!.gameRating) - base)
-          : base - OFF_LANE_PENALTY[fit];
-        lanes[pos] = { score: Math.round(score * 100) / 100, games: g, fit };
+        lanes[pos] = {
+          score: Math.round((base + s.laneSkill.bonus(p?.key, pos, fit)) * 100) / 100,
+          games: pp?.games ?? 0, fit,
+          laneGames: pp?.laneGames ?? 0, laneWinRate: pp?.laneWinRate ?? 0, csDiff: pp?.avgCsDiff ?? 0,
+        };
       }
       out.set(m.id, { rating, games, source, lanes });
     }
@@ -498,7 +508,7 @@ export class ScrimStatsService {
   }
 
   async predict(teamA: { memberId: number; lane?: string }[], teamB: { memberId: number; lane?: string }[]) {
-    const s = await this.summary();
+    const s = await this.compute();
     const ratings = await this.memberRatings(s);
     // 그 판에 선 라인 기준 실력 — 팀 짜기 화면과 같은 값
     const ratingOf = (id: number, lane?: string) => {
@@ -507,7 +517,7 @@ export class ScrimStatsService {
       return lane && r.lanes[lane] ? toRating(r.lanes[lane].score) : r.rating;
     };
     const avgR = (t: { memberId: number; lane?: string }[]) => t.reduce((x, m) => x + ratingOf(m.memberId, m.lane), 0) / Math.max(t.length, 1);
-    const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / ELO_SCALE));
+    const probA = 1 / (1 + 10 ** ((avgR(teamB) - avgR(teamA)) / PREDICT_SCALE));
     const keyOf = (id: number) => `m:${id}`;
     // 화면이 표로 그릴 수 있게 숫자를 따로 준다 (text 는 예전 화면 호환용)
     type Note =
