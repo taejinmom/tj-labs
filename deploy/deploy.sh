@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# 운영 배포 — GitHub 에서 빌드해 둔 이미지를 받아 재시작만 한다 (서버에서 빌드하지 않음)
+#   ./deploy/deploy.sh             main 최신 커밋의 이미지
+#   ./deploy/deploy.sh <커밋해시>  그 커밋의 이미지로 (되돌릴 때)
+# 이미지가 아직 없으면(빌드 중) 받기에서 멈추고 기존 컨테이너는 그대로 — GitHub Actions 'build-images' 가 끝난 뒤 다시 실행
+# 전체를 함수로 감싼 이유: git pull 이 이 파일을 바꿔도 실행 중인 내용이 섞이지 않게
+set -eu
+
+main() {
+  cd "$(dirname "$0")/.."
+  git pull --ff-only
+  TAG="${1:-$(git rev-parse HEAD)}"
+  export IMAGE_TAG="$TAG"
+
+  echo "▶ 이미지 받기: $IMAGE_TAG"
+  docker compose -f docker-compose.prod.yml pull api web
+  echo "▶ 재시작"
+  docker compose -f docker-compose.prod.yml up -d --no-build
+  docker image prune -f >/dev/null
+  docker compose -f docker-compose.prod.yml ps
+}
+
+main "$@"

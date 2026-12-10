@@ -26,6 +26,8 @@ services:
       - tools
 
   api:
+    # GitHub Actions 가 만든 이미지를 받아 쓴다 (deploy/deploy.sh). build 는 서버에서 직접 빌드할 때만
+    image: ghcr.io/taejinmom/tj-labs-api:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -46,6 +48,7 @@ services:
       - "3001"
 
   web:
+    image: ghcr.io/taejinmom/tj-labs-web:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: apps/web/Dockerfile
