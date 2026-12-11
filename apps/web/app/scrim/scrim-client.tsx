@@ -275,7 +275,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         )}
       </section>
 
-      <section ref={result} className="scroll-mt-20">
+      <section ref={result} className="scroll-mt-28 md:scroll-mt-16">
         {variants.length === 0 ? (
           <div className="scrim-panel flex flex-col items-center justify-center gap-3 py-14 text-center">
             <div className="flex items-center gap-3 text-3xl font-black tracking-tight">

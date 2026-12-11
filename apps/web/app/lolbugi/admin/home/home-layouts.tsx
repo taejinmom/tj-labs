@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
-  Users, Wallet, Trophy, BookOpen, Swords, Shield, Inbox, ClipboardList, Settings as SettingsIcon,
+  Users, Wallet, Trophy, BookOpen, Shield, Inbox, ClipboardList, Settings as SettingsIcon,
   Plus, Minus, ChevronRight, Search, CalendarDays, Link2, CircleAlert, Sparkles,
 } from 'lucide-react';
 import { matches } from '@/lib/search';
@@ -42,7 +42,6 @@ const ALL_MENU: { key?: string; href: string; title: string; sub: string; Icon: 
   { key: 'fees', href: '/lolbugi/admin/fees', title: '회비', sub: '분기별 납부', Icon: Wallet },
   { key: 'events', href: '/lolbugi/admin/events', title: '행사', sub: '대회 · 참가비', Icon: Trophy },
   { key: 'ledger', href: '/lolbugi/admin/ledger', title: '장부', sub: '수입 · 지출 · 잔액', Icon: BookOpen },
-  { href: '/scrim', title: '내전', sub: '팀 짜기 · 통계', Icon: Swords },
   { href: '/lolbugi/admin/admins', title: '관리자', sub: '운영진 계정', Icon: Shield, superOnly: true },
   { href: '/lolbugi/admin/access-requests', title: '접근 요청', sub: '승인 대기', Icon: Inbox, superOnly: true },
   { href: '/lolbugi/admin/audit', title: '활동 기록', sub: '누가 무엇을', Icon: ClipboardList, superOnly: true },
@@ -106,7 +105,7 @@ function CardHome({ d }: { d: HomeSummary }) {
         </div>
       </section>
 
-      <section className="scrim-rise mt-6 grid grid-cols-3 gap-2 sm:grid-cols-5" style={{ animationDelay: '180ms' }}>
+      <section className="scrim-rise mt-6 grid grid-cols-4 gap-2" style={{ animationDelay: '180ms' }}>
         {menusFor(d).filter((m) => !m.superOnly).map((m) => (
           <Link key={m.href} href={m.href} className="flex flex-col items-center gap-2 rounded-2xl bg-card py-4 ring-1 ring-border transition-transform hover:-translate-y-0.5">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted"><m.Icon className="h-5 w-5" /></span>
@@ -163,7 +162,7 @@ function SidebarHome({ d }: { d: HomeSummary }) {
     { k: '내전 기록', v: d.scrim ? `${d.scrim.matches}판` : '-', href: '/scrim/stats' },
   ];
   return (
-    <div className="mx-auto flex max-w-5xl px-4 py-6">
+    <div className="mx-auto flex max-w-6xl px-4 py-6 sm:px-6 2xl:max-w-[1400px]">
       <div className="min-w-0 flex-1">
         <div className="flex items-end justify-between border-b border-border pb-4">
           <div>

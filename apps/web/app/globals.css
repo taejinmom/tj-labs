@@ -326,14 +326,15 @@ input[type="number"] {
 }
 
 /* ============================================================================
-   내전 화면 전용 (/scrim) — 방송에 띄우는 화면이라 관리 화면보다 생동감 있게.
-   블루/레드 진영 색을 배경 빛으로 깔고, 패널은 반투명 유리, 등장은 아래에서 살짝 떠오르게.
-   관리 화면에는 영향 없도록 .scrim-theme 아래에만 건다.
+   내전(/scrim)·운영(/lolbugi/admin) 공통 바탕 — 블루/레드 진영 색을 배경 빛으로 깔고 패널은 반투명 유리.
+   scrim-* 패널·버튼은 내전 전용, 운영은 아래 '운영 화면' 블록에서 색 값만 내전에 맞춘다.
    ============================================================================ */
 .scrim-theme {
   --scrim-blue: oklch(0.72 0.15 240);
   --scrim-red: oklch(0.68 0.2 18);
   --scrim-gold: oklch(0.85 0.14 85);
+}
+.scrim-theme, .admin-theme {
   position: relative;
   min-height: 100vh;
   isolation: isolate;
@@ -341,7 +342,7 @@ input[type="number"] {
   color: #e8eaf0;
 }
 /* 진영 색 빛 — 화면 안에서만 움직이게 고정 배경 한 장으로 (가로 스크롤 생기지 않게) */
-.scrim-theme::before {
+.scrim-theme::before, .admin-theme::before {
   content: '';
   position: fixed;
   inset: 0;
@@ -357,6 +358,31 @@ input[type="number"] {
   from { background-position: 0% 0%; }
   to   { background-position: 100% 60%; }
 }
+/* 운영 화면: 내전과 같은 색·둥글기. 팝업·메뉴는 body 바로 아래에 그려지므로 body 에 건다 */
+html.dark body:has(.admin-theme) {
+  --background: #07080d;
+  --foreground: #f1f2f5;
+  --card: rgb(255 255 255 / 0.035);
+  --popover: #12141b;
+  --primary: #fafafa;
+  --primary-foreground: #0a0a0a;
+  --secondary: rgb(255 255 255 / 0.08);
+  --muted: rgb(255 255 255 / 0.07);
+  --muted-foreground: rgb(255 255 255 / 0.65);
+  --accent: rgb(255 255 255 / 0.08);
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.12);
+  --radius: 0.85rem;
+  --legacy-bg: #07080d;
+  --legacy-border: var(--border);
+  --legacy-muted: rgb(255 255 255 / 0.7);
+}
+.admin-theme .bg-card { box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset; }
+body:has(.admin-theme) :is(.btn-primary, .btn-ghost, .btn-danger, .form-input) { border-radius: 0.65rem; }
+html.dark body:has(.admin-theme) .btn-ghost { background: rgb(255 255 255 / 0.03); }
+html.dark body:has(.admin-theme) .btn-ghost:hover { background: rgb(255 255 255 / 0.08); color: #fff; }
+html.dark body:has(.admin-theme) .form-input { background: rgb(0 0 0 / 0.35); }
+html.dark body:has(.admin-theme) select.form-input option { background: #12141b; }
 /* 관리 화면: 예전 전역 링크·제목 색(민트)을 끄고 tailwind 클래스가 먹게 */
 .admin-theme {
   --legacy-accent: var(--foreground); /* 예전 민트 포인트색을 관리 화면에선 단색으로 */
@@ -364,10 +390,18 @@ input[type="number"] {
 .admin-theme :is(a, a:hover, h1, h2, table, th, td):not([class*='btn-']) {
   all: revert-layer;
 }
-/* 관리 화면 본문 폭은 위 메뉴(max-w-5xl)와 같게 */
+/* 관리 화면 제목·본문 폭은 내전 화면과 같게 */
+.admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.5rem; line-height: 2rem; font-weight: 900; }
 .admin-theme main {
-  max-width: 64rem;
-  padding: 1.5rem 1rem 2.5rem;
+  max-width: 72rem;
+  padding: 1.5rem 1rem 4rem;
+}
+@media (min-width: 640px) {
+  .admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.875rem; line-height: 2.25rem; }
+  .admin-theme main { padding-inline: 1.5rem; }
+}
+@media (min-width: 1536px) {
+  .admin-theme main { max-width: 1400px; }
 }
 
 /* 예전 전역 요소 스타일(h1·h2·table·a·main)은 내전 화면에서 끄고 tailwind 클래스가 먹게 */
@@ -436,7 +470,7 @@ input[type="number"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scrim-theme::before, .scrim-rise, .scrim-pop { animation: none; }
+  .scrim-theme::before, .admin-theme::before, .scrim-rise, .scrim-pop { animation: none; }
 }
 
 /* 휴대폰: 누르기 쉬운 크기, 입력할 때 화면이 확대되지 않게 16px */

@@ -109,7 +109,7 @@ export function LineupBoard({
   };
 
   return (
-    <div id={`board-${v.id}`} className={`scrim-panel scroll-mt-20 overflow-hidden ${confirmed ? '!border-emerald-300/40' : ''}`}>
+    <div id={`board-${v.id}`} className={`scrim-panel scroll-mt-28 md:scroll-mt-16 overflow-hidden ${confirmed ? '!border-emerald-300/40' : ''}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.06] px-3 py-3 sm:px-5">
         <span className="rounded-lg bg-white/10 px-2.5 py-1 text-sm font-black text-white">{no}안</span>
         {confirmed && (

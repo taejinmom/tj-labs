@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -53,6 +54,7 @@ export default function AdminNav() {
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    forgetTabs();
     router.push('/login');
     router.refresh();
   };
@@ -60,8 +62,9 @@ export default function AdminNav() {
   return (
     <>
     <nav className="sticky top-0 z-10 border-b border-border/70 bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5 text-sm">
-        {/* 왼쪽: 홈 + breadcrumb */}
+      <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-x-3 px-3 py-2 text-sm sm:px-6 2xl:max-w-[1400px]">
+        {/* 왼쪽: 홈 + 메뉴 */}
+        <div className="flex min-w-0 items-center gap-2">
         <Link
           href="/lolbugi/admin"
           className="hidden h-8 w-8 items-center justify-center rounded-md border border-border transition-colors hover:bg-accent hover:text-accent-foreground md:inline-flex"
@@ -87,18 +90,14 @@ export default function AdminNav() {
           {isHome ? '롤부기' : <Crumb pathname={pathname} />}
         </span>
 
+        </div>
+
+        {/* 가운데: 내전 | 운영 */}
+        <AreaTabs area="admin" />
+
         {/* 오른쪽 */}
-        <div className="ml-auto flex items-center gap-2">
-          {/* 내전은 별도 화면(방송용) — 관리 메뉴와 섞지 않고 바로가기만 둔다 */}
-          <Link
-            href="/scrim"
-            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:h-8 md:px-2.5 md:text-xs"
-            title="내전 화면으로"
-          >
-            <Swords className="h-3.5 w-3.5" />
-            <span className="whitespace-nowrap">내전</span>
-          </Link>
-          {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「운영」 메뉴 하나로 */}
+        <div className="flex items-center justify-end gap-2">
+          {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「관리」 메뉴 하나로 */}
           {isSuper && (
             <>
               <div className="hidden md:block"><OpsMenu pathname={pathname} pendingCount={pendingCount} /></div>
@@ -246,7 +245,7 @@ function OpsMenu({ pathname, pendingCount, more = false, ops = true, onLogout }:
         {more ? <MoreHorizontal className="h-5 w-5 shrink-0" /> : (
           <>
             <Wrench className="h-3.5 w-3.5" />
-            <span className="whitespace-nowrap">운영</span>
+            <span className="whitespace-nowrap">관리</span>
             <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
           </>
         )}

@@ -149,7 +149,7 @@ export default function LedgerClient({ balance, txs, members, events }: {
       </div>
 
       {months.length > 0 && (
-        <details className="mt-2 rounded-md border border-border">
+        <details className="mt-2 rounded-md border border-border bg-card">
           <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm">월별 합계 <ChevronDown className="h-4 w-4 text-muted-foreground" /></summary>
           <table className={`${tableCls} border-t border-border [&_td]:!px-2 [&_th]:!px-2 sm:[&_td]:!px-3 sm:[&_th]:!px-3 tabular-nums`}>
             <thead><tr><th>월</th><th className="!text-right">수입</th><th className="!text-right">지출</th><th className="!text-right">남은 돈</th></tr></thead>

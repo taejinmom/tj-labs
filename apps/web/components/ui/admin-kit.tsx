@@ -11,8 +11,8 @@ import { parseAmount } from '@/lib/periods';
 export const smBtn = 'inline-flex h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border px-3 text-sm transition-colors hover:bg-accent disabled:opacity-40 md:h-8';
 export const tableCls = 'w-full text-sm [&_th]:whitespace-nowrap [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_td]:px-3 [&_td]:py-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-border [&_tbody_tr:hover]:bg-muted/30';
 /** 표는 넓은 화면에서만, 휴대폰에서는 listCls 목록으로 보여 준다 */
-export const tableBox = 'mt-3 hidden overflow-x-auto rounded-md border border-border md:block';
-export const listCls = 'mt-3 divide-y divide-border rounded-md border border-border md:hidden';
+export const tableBox = 'mt-3 hidden overflow-x-auto rounded-md border border-border bg-card md:block';
+export const listCls = 'mt-3 divide-y divide-border rounded-md border border-border bg-card md:hidden';
 export const cardBox = 'rounded-md border border-border bg-card p-4 sm:p-5';
 
 /** 저장 요청 — 실패하면 서버 메시지를 담아 던진다. code 는 서버가 구분해 준 값 */

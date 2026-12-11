@@ -259,7 +259,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
         {event.transactions.length === 0 ? (
           <p className="mt-3 rounded-md border border-border px-3 py-4 text-center text-sm text-muted-foreground">기록 없음</p>
         ) : (
-          <ul className="mt-3 divide-y divide-border rounded-md border border-border">
+          <ul className="mt-3 divide-y divide-border rounded-md border border-border bg-card">
             {event.transactions.map((x) => (
               <li key={x.id} className="flex items-center gap-2 px-3 py-2">
                 <span className="min-w-0 flex-1">
