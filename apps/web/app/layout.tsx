@@ -23,7 +23,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
-          <Toaster richColors position="top-right" />
+          <Toaster richColors position="bottom-center" offset={76} mobileOffset={76} />
         </ThemeProvider>
       </body>
     </html>

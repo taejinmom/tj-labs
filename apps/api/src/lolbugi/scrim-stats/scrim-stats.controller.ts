@@ -35,8 +35,20 @@ export class ScrimStatsController {
   ) {}
 
   @Get()
-  summary() {
-    return this.stats.summary();
+  summary(@Query('period') period?: string) {
+    return this.stats.summary(period);
+  }
+
+  /** 경기 기록 — 기간·선수로 거르고 페이지로 나눠 준다. any = 이 중 한 명이라도 뛴 판 (쉼표로 이은 선수 key) */
+  @Get('matches')
+  matches(
+    @Query('period') period?: string, @Query('player') player?: string, @Query('any') any?: string,
+    @Query('page') page?: string, @Query('size') size?: string,
+  ) {
+    return this.stats.matchList({
+      period, player: player || undefined, any: any === undefined ? undefined : any.split(','),
+      page: Math.max(1, Number(page) || 1), size: Math.min(100, Math.max(1, Number(size) || 20)),
+    });
   }
 
   @Get('team-ratings')

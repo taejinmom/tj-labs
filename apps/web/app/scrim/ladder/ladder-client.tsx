@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Shuffle, Play, Eye, RotateCcw, Users, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Panel, PageHeader, Chip } from '../ui';
+import { readNames, type RosterMember } from '../roster';
 
 // 사다리 타기 — 벌칙자 정하기용. 아래 결과는 보이고, 가운데 사다리는 첫 출발 전까지 가려 둔다.
 // 색은 쓰지 않는다: 지금 내려가는 길만 밝게, 이미 내려간 길은 흐리게.
@@ -16,12 +17,6 @@ const MAX_PLAYERS = 12;
 type Preset = 'penalty' | 'order' | 'custom';
 const PRESET_LABEL: Record<Preset, string> = { penalty: '벌칙자 뽑기', order: '순서 정하기', custom: '직접 입력' };
 const PENALTY = '벌칙';
-
-function parseNames(text: string): string[] {
-  const at = [...text.matchAll(/@([^\s/#]+)/g)].map((m) => m[1].trim());
-  const list = at.length > 0 ? at : text.split(/[\n,]/).map((s) => s.replace(/^\s*\d+[.)]\s*/, '').trim());
-  return [...new Set(list.filter(Boolean))].slice(0, MAX_PLAYERS);
-}
 
 function presetOutcomes(p: Preset, n: number, custom: string, penalties: number): string[] {
   if (p === 'penalty') return Array.from({ length: n }, (_, i) => (i < Math.min(penalties, n - 1) ? PENALTY : '통과'));
@@ -74,8 +69,8 @@ function trace(start: number, rungs: boolean[][]): { end: number; points: [numbe
 const lengthOf = (pts: [number, number][]) =>
   pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
 
-export default function LadderClient({ memberNames }: { memberNames: string[] }) {
-  const [input, setInput] = useState('');
+export default function LadderClient({ members, initialNames }: { members: RosterMember[]; initialNames: string[] }) {
+  const [input, setInput] = useState(initialNames.join('\n'));
   const [preset, setPreset] = useState<Preset>('penalty');
   const [penalties, setPenalties] = useState(1);
   const [custom, setCustom] = useState('');
@@ -84,30 +79,43 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
   const [rungs, setRungs] = useState<boolean[][]>([]);
   const [revealed, setRevealed] = useState<number[]>([]); // 출발한 순서
   const [running, setRunning] = useState(false);
+  const [game, setGame] = useState(0); // 사다리를 새로 만들 때마다 선을 처음부터 다시 그린다
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const n = names.length;
+  const typed = useMemo(() => readNames(input, members), [input, members]);
+  const over = Math.max(0, typed.names.length - MAX_PLAYERS);
   const paths = useMemo(() => names.map((_, i) => trace(i, rungs)), [names, rungs]);
   const curtain = revealed.length === 0;
 
+  // 전체 출발 도중에 새로 만들면, 남은 출발 예약이 새 사다리를 건드리지 않게 먼저 멈춘다
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setRunning(false);
+  };
+
   const setup = () => {
-    const list = parseNames(input);
-    if (list.length < 2) { toast.error('참가자 2명 이상 필요'); return; }
+    const list = typed.names;
+    if (list.length < 2) { toast.error('참가자를 2명 이상 적어 주세요'); return; }
+    if (over > 0) { toast.error(`사다리는 ${MAX_PLAYERS}명까지예요. ${over}명을 빼 주세요.`); return; }
+    stop();
     setNames(list);
     setOutcomes(shuffle(presetOutcomes(preset, list.length, custom, penalties)));
     setRungs(makeRungs(list.length));
     setRevealed([]);
+    setGame((g) => g + 1);
   };
 
   const reshuffle = () => {
     if (n < 2) return;
-    if (timer.current) clearTimeout(timer.current);
-    setRunning(false);
+    stop();
     setOutcomes(shuffle(presetOutcomes(preset, n, custom, penalties)));
     setRungs(makeRungs(n));
     setRevealed([]);
+    setGame((g) => g + 1);
   };
 
   const go = (i: number) => {
@@ -144,7 +152,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
 
       <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Panel title="참가자" Icon={Users} delay={60}
-          right={<span className="text-[11px] text-white/40">최대 {MAX_PLAYERS}명</span>}>
+          right={<span className={`text-xs ${over > 0 ? 'font-semibold text-amber-200' : 'text-white/65'}`}>{typed.names.length} / {MAX_PLAYERS}명</span>}>
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -153,14 +161,22 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
             className="scrim-input text-sm leading-relaxed"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {memberNames.length > 0 && (
-              <button type="button" className="scrim-ghost !py-1 text-[11px]"
-                onClick={() => setInput((v) => (v.trim() ? v.trim() + '\n' : '') + shuffle(memberNames).slice(0, 10).join('\n'))}>
+            {members.length > 0 && (
+              <button type="button" className="scrim-ghost !py-1 text-xs"
+                onClick={() => setInput((v) => (v.trim() ? v.trim() + '\n' : '') + shuffle(members.map((m) => m.name)).slice(0, 10).join('\n'))}>
                 회원 10명 무작위 넣기
               </button>
             )}
-            <button type="button" className="scrim-ghost !py-1 text-[11px]" onClick={() => setInput('')}>비우기</button>
+            <button type="button" className="scrim-ghost !py-1 text-xs" onClick={() => setInput('')}>비우기</button>
           </div>
+          {over > 0 && (
+            <p role="status" className="mt-2 text-sm text-amber-200">
+              {MAX_PLAYERS}명까지만 탈 수 있어요 · {over}명을 빼 주세요 (넘친 사람: {typed.names.slice(MAX_PLAYERS).join(', ')})
+            </p>
+          )}
+          {typed.skipped.length > 0 && (
+            <p className="mt-2 text-xs text-white/65">참가자로 보지 않은 글: {typed.skipped.join(' / ')}</p>
+          )}
         </Panel>
 
         <Panel title="결과 종류" Icon={Trophy} delay={120}>
@@ -180,7 +196,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
               벌칙 인원
               {[1, 2, 3].map((k) => (
                 <button key={k} type="button" onClick={() => setPenalties(k)}
-                  className={`h-8 w-10 rounded-lg text-sm ${penalties === k ? 'bg-white/15 font-semibold text-white ring-1 ring-inset ring-white/30' : 'bg-white/[0.03] text-white/50 ring-1 ring-inset ring-white/[0.06]'}`}>
+                  className={`h-8 w-10 rounded-lg text-sm ${penalties === k ? 'bg-white/15 font-semibold text-white ring-1 ring-inset ring-white/30' : 'bg-white/[0.03] text-white/70 ring-1 ring-inset ring-white/[0.06]'}`}>
                   {k}명
                 </button>
               ))}
@@ -206,7 +222,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
       {n >= 2 ? (
         <section className="scrim-panel scrim-rise overflow-hidden p-4 sm:p-6" style={{ animationDelay: '160ms' }}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-white/45">{revealed.length} / {n} 출발</span>
+            <span className="text-xs text-white/65">{revealed.length} / {n} 출발</span>
             <div className="flex gap-1.5">
               <button type="button" onClick={goAll} disabled={running || done} className="scrim-btn !py-1.5 text-xs">
                 <Play className="h-3.5 w-3.5" /> 전체 출발
@@ -247,7 +263,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
                     <line key={`${r}-${g}`} x1={x(g)} y1={y(r)} x2={x(g + 1)} y2={y(r)} stroke="rgb(255 255 255 / 0.18)" strokeWidth={3} strokeLinecap="round" />
                   )))}
                   {revealed.map((i, k) => (
-                    <Trail key={`${i}-${rungs.length}-${names.join()}`} points={paths[i].points} active={k === revealed.length - 1} />
+                    <Trail key={`${game}-${i}`} points={paths[i].points} active={k === revealed.length - 1} />
                   ))}
                 </svg>
                 {curtain && (
@@ -272,7 +288,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
                         color: hit ? '#fff' : 'rgb(255 255 255 / 0.55)',
                       }}>
                       <div className="truncate">{o}</div>
-                      <div className="h-4 truncate text-[11px] font-semibold text-white/80">{who != null ? names[who] : ''}</div>
+                      <div className="h-4 truncate text-xs font-semibold text-white/80">{who != null ? names[who] : ''}</div>
                     </div>
                   );
                 })}
@@ -292,7 +308,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
           )}
           {done && preset === 'penalty' && (
             <div className="scrim-pop mt-4 rounded-xl bg-white/[0.06] px-4 py-3 text-center ring-1 ring-inset ring-white/15">
-              <span className="text-sm text-white/50">벌칙</span>
+              <span className="text-sm text-white/70">벌칙</span>
               <span className="ml-3 text-xl font-black tracking-tight text-white">
                 {names.filter((_, i) => resultOf(i) === PENALTY).join(' · ')}
               </span>
@@ -302,7 +318,7 @@ export default function LadderClient({ memberNames }: { memberNames: string[] })
       ) : (
         <div className="scrim-panel scrim-rise flex flex-col items-center justify-center gap-2 py-16 text-center" style={{ animationDelay: '180ms' }}>
           <div className="text-3xl font-black tracking-tight text-white/30">LADDER</div>
-          <p className="text-sm text-white/40">참가자 입력 → 사다리 만들기</p>
+          <p className="text-sm text-white/65">참가자 입력 → 사다리 만들기</p>
         </div>
       )}
     </>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { matches } from '@/lib/search';
 
@@ -28,6 +29,7 @@ export default function SearchSelect({
   const [hi, setHi] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const list = useMemo(() => {
@@ -38,7 +40,7 @@ export default function SearchSelect({
 
   // 표 안(가로 스크롤 상자)에서도 잘리지 않게 목록은 화면 기준(fixed)으로 띄운다
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setPos(null); return; }
     const place = () => {
       const r = box.current?.getBoundingClientRect();
       if (!r) return;
@@ -46,8 +48,9 @@ export default function SearchSelect({
       setPos({ top: r.bottom + 4, left: Math.min(r.right - width, window.innerWidth - width - 8), width });
     };
     place();
-    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const onScroll = (e: Event) => { if (!(e.target instanceof Node && box.current?.contains(e.target))) setOpen(false); };
+    const inside = (t: EventTarget | null) => t instanceof Node && (box.current?.contains(t) || popup.current?.contains(t));
+    const close = (e: MouseEvent) => { if (!inside(e.target)) setOpen(false); };
+    const onScroll = (e: Event) => { if (!inside(e.target)) setOpen(false); };
     document.addEventListener('mousedown', close);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', place);
@@ -58,8 +61,13 @@ export default function SearchSelect({
     };
   }, [open]);
   useEffect(() => { setHi(0); }, [q, open]);
+  // 열자마자 입력 — 화면이 따라 움직여 목록이 도로 닫히지 않게 preventScroll
+  useEffect(() => { if (pos && !plain) input.current?.focus({ preventScroll: true }); }, [pos, plain]);
 
   const pick = (v: string) => { onChange(v); setOpen(false); setQ(''); };
+
+  // 내전 화면의 유리판(backdrop-filter) 안에서는 fixed 가 그 판 기준이 되어 어긋나므로 화면 맨 위로 빼서 그린다
+  const layer = (el: React.ReactElement) => (plain ? el : createPortal(el, document.body));
 
   return (
     <div ref={box} className={`relative ${width}`}>
@@ -78,8 +86,8 @@ export default function SearchSelect({
         <ChevronDown className="h-3.5 w-3.5 flex-shrink-0 text-white/40" />
       </button>
 
-      {open && pos && (
-        <div className={plain
+      {open && pos && layer(
+        <div ref={popup} className={plain
           ? 'fixed z-50 overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-xl'
           : 'scrim-pop fixed z-50 overflow-hidden rounded-xl border border-white/10 bg-[#11131b] shadow-2xl'}
           style={{ top: pos.top, left: Math.max(8, pos.left), width: pos.width }}>
@@ -87,7 +95,7 @@ export default function SearchSelect({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
             <input
               ref={input}
-              autoFocus
+              autoFocus={plain}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {

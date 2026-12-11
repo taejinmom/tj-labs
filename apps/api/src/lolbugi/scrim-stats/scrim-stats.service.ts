@@ -61,6 +61,25 @@ export type ModelState = {
   log: { at: string; games: number; applied: boolean; now: Measured; next: Measured }[];
 };
 
+/** 한 라인의 선수들 — 라인 레이팅 높은 순 */
+function lanePlayers<T extends { laneRating: number }>(players: { key: string; name: string; positions: Record<string, T> }[], pos: string) {
+  return players
+    .filter((p) => p.positions[pos])
+    .map((p) => ({ key: p.key, name: p.name, ...p.positions[pos] }))
+    .sort((a, b) => b.laneRating - a.laneRating);
+}
+
+/** 화면의 기간 필터(한국시간 기준) → 그 기간의 판인지. 전체면 null */
+function inPeriod(period: string | undefined, now = Date.now()): ((at: Date) => boolean) | null {
+  const KST = 9 * 3600_000;
+  const d = new Date(now + KST);
+  const monthStart = (back: number) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1) - KST;
+  if (period === '30d') return (at) => now - at.getTime() <= 30 * DAY;
+  if (period === 'month') return (at) => at.getTime() >= monthStart(0);
+  if (period === 'prev') return (at) => at.getTime() >= monthStart(1) && at.getTime() < monthStart(0);
+  return null;
+}
+
 @Injectable()
 export class ScrimStatsService {
   private readonly logger = new Logger(ScrimStatsService.name);
@@ -118,9 +137,58 @@ export class ScrimStatsService {
   }
 
   /** 화면용 통계 (내부 계산 객체는 빼고 내보낸다) */
-  async summary() {
-    const { laneSkill: _, ...rest } = await this.compute();
-    return rest;
+  async summary(period?: string) {
+    const within = inPeriod(period);
+    if (!within) {
+      const { laneSkill: _, ...rest } = await this.compute();
+      return rest;
+    }
+    // 판수·승률·KDA·맞라인·상대 전적은 그 기간 판만, 레이팅·티어는 언제나 전체 기록 기준
+    const data = await this.load();
+    const all = await this.compute(data);
+    const { laneSkill: _, ...part } = await this.compute({ ...data, matches: data.matches.filter((m) => within(m.playedAt)) });
+    const allByKey = new Map(all.players.map((p) => [p.key, p]));
+    const players = part.players.map((p) => {
+      const a = allByKey.get(p.key)!;
+      return {
+        ...p,
+        rating: a.rating, baseTier: a.baseTier, suggestedTier: a.suggestedTier, tierDelta: a.tierDelta, tierDeltaExact: a.tierDeltaExact,
+        perfTier: a.perfTier, laneTierAll: a.laneTierAll, teamAvgTier: a.teamAvgTier, oppAvgTier: a.oppAvgTier, laneOppAvgTier: a.laneOppAvgTier,
+        positions: Object.fromEntries(Object.entries(p.positions).map(([pos, pp]) => {
+          const { laneRating, gameRating, laneTier, gameTier } = a.positions[pos];
+          return [pos, { ...pp, laneRating, gameRating, laneTier, gameTier }];
+        })),
+      };
+    });
+    return {
+      ...part, players,
+      positions: Object.fromEntries(POSITIONS.map((pos) => [pos, lanePlayers(players, pos)])),
+    };
+  }
+
+  /** 경기 기록 한 페이지 (최근 판부터) */
+  async matchList(q: { period?: string; player?: string; any?: string[]; page: number; size: number }) {
+    const { matches, players, keyOf } = await this.load();
+    const within = inPeriod(q.period);
+    const any = q.any && new Set(q.any);
+    const found = matches.filter((m) => {
+      if (within && !within(m.playedAt)) return false;
+      const keys = m.players.map((p) => keyOf(p.puuid));
+      return (!q.player || keys.includes(q.player)) && (!any || keys.some((k) => any.has(k)));
+    }).reverse();
+    return {
+      total: found.length,
+      rows: found.slice((q.page - 1) * q.size, q.page * q.size).map((m) => ({
+        id: m.id, playedAt: m.playedAt, name: m.name, durationSec: m.durationSec, blueWin: m.blueWin,
+        players: m.players.map((p) => {
+          const key = keyOf(p.puuid);
+          return {
+            key, name: players.get(key)?.name ?? key, side: p.side, position: p.position, championId: p.championId,
+            kills: p.kills, deaths: p.deaths, assists: p.assists, aiScore: p.aiScore, win: p.win, mvp: p.mvp,
+          };
+        }),
+      })),
+    };
   }
 
   private async compute(data?: Awaited<ReturnType<ScrimStatsService['load']>>) {
@@ -374,12 +442,7 @@ export class ScrimStatsService {
     }).sort((a, b) => b.games - a.games);
 
     // 라인별 랭킹
-    const positions = Object.fromEntries(POSITIONS.map((pos) => [pos,
-      playerList
-        .filter((p) => p.positions[pos])
-        .map((p) => ({ key: p.key, name: p.name, ...p.positions[pos] }))
-        .sort((a, b) => b.laneRating - a.laneRating),
-    ]));
+    const positions = Object.fromEntries(POSITIONS.map((pos) => [pos, lanePlayers(playerList, pos)]));
 
     // 월간 리포트
     const byMonth = new Map<string, typeof games>();
@@ -434,14 +497,6 @@ export class ScrimStatsService {
       })
       .sort((a, b) => (a.lastPlayedAt ?? '') < (b.lastPlayedAt ?? '') ? -1 : 1);
 
-    const recent = [...games].reverse().slice(0, 40).map((g) => ({
-      id: g.id, playedAt: g.playedAt, name: g.name, durationSec: g.durationSec, blueWin: g.blueWin,
-      players: g.rows.map((r) => ({
-        key: r.key, name: nameOf(r.key), side: r.side, position: r.position, championId: r.championId,
-        kills: r.kills, deaths: r.deaths, assists: r.assists, aiScore: r.aiScore, win: r.win, mvp: r.mvp,
-      })),
-    }));
-
     const lastSync = await this.prisma.scrimSyncLog.findFirst({ orderBy: { id: 'desc' } });
     return {
       totals: {
@@ -464,7 +519,6 @@ export class ScrimStatsService {
         .sort((a, b) => b.games - a.games),
       monthly,
       activity,
-      recent,
       laneSkill,
     };
   }

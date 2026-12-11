@@ -4,7 +4,8 @@ import ScrimClient, { type ScrimMember } from './scrim-client';
 async function getMembers(): Promise<ScrimMember[]> {
   const res = await serverFetch('/api/lolbugi/members');
   if (!res.ok) throw new Error(`Failed: ${res.status}`);
-  return res.json();
+  const list: ScrimMember[] = await res.json();
+  return list.filter((m) => m.status !== 'LEFT'); // 나간 사람은 뺀다
 }
 
 export default async function ScrimPage() {

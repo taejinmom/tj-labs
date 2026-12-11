@@ -19,7 +19,7 @@ export function tierTone(tier: string | null | undefined): string {
 }
 
 export function TierChip({ tier, size = 'sm', provisional = false }: { tier: string | null | undefined; size?: 'xs' | 'sm' | 'md'; provisional?: boolean }) {
-  const s = size === 'md' ? 'px-2.5 py-1 text-sm' : size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]';
+  const s = size === 'md' ? 'px-2.5 py-1 text-sm' : size === 'xs' ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs';
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full font-semibold ring-1 ring-inset ${s} ${tierTone(tier)}`}>
       {tier ?? '언랭'}
@@ -46,7 +46,7 @@ export function ConfidenceTag({ games, showGames = true }: { games: number; show
   const c = confidenceOf(games);
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-px text-[10px] ring-1 ring-inset ${CONF_TONE[c]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-px text-xs ring-1 ring-inset ${CONF_TONE[c]}`}
       title={`${games}판 기준`}
     >
       <span className="flex gap-px">
@@ -97,7 +97,7 @@ export function PageHeader({
   return (
     <header className="scrim-rise mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">{kicker}</div>
+        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">{kicker}</div>
         <h1 className="scrim-title mt-1 text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
         {sub && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/50">{sub}</div>}
       </div>
@@ -108,7 +108,7 @@ export function PageHeader({
 
 export function Chip({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-white/60 ring-1 ring-inset ring-white/10 ${className}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-white/60 ring-1 ring-inset ring-white/10 ${className}`}>
       {children}
     </span>
   );
