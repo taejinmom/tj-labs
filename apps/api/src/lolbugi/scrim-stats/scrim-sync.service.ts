@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { DeeplolClient, DeeplolMatch, MIN_GROUP_PLAYERS, isDeeplolCustom } from './deeplol.client';
 import { syncAllMemberProfiles } from './member-profile';
+import { ScrimScorecardService } from './scrim-scorecard.service';
 import { ScrimStatsService } from './scrim-stats.service';
 
 // 딥롤 내전 통계가 제공되는 시작일 — 이보다 오래된 경기는 훑지 않는다
@@ -30,6 +31,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly stats: ScrimStatsService,
+    private readonly score: ScrimScorecardService,
   ) {}
 
   onApplicationBootstrap() {
@@ -96,6 +98,14 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
         }
       } catch (e) {
         this.logger.warn(`내부티어 자동 갱신 실패: ${(e as Error).message}`);
+      }
+      // 예측 성적표 채점. 실패해도 수집 결과는 그대로 남긴다
+      try {
+        this.progress = '예측 성적표 채점';
+        const msg = await this.score.afterSync();
+        if (msg) r.message += ` · ${msg}`;
+      } catch (e) {
+        this.logger.warn(`예측 성적표 채점 실패: ${(e as Error).message}`);
       }
       await this.prisma.scrimSyncLog.update({
         where: { id: log.id },

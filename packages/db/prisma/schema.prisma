@@ -248,6 +248,8 @@ model ScrimMatch {
   remake       Boolean   @default(false)
   avgTier      String?   @map("avg_tier")
   gameVersion  String?   @map("game_version")
+  predBlue     Float?    @map("pred_blue")                      // 예측 성적표: 그 판 직전 기록으로 계산한 블루 승률(0~1)
+  predModel    Int?      @map("pred_model")                     // 예측에 쓴 계산식 번호. 0 = 계산식 적용 전 판(과거 시험)
   createdAt    DateTime  @default(now()) @map("created_at")
 
   players      ScrimPlayer[]

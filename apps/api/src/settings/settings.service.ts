@@ -23,14 +23,14 @@ const MENU_VIS_KEY = 'menu.visibility';
 
 // 내전 통계 하위 탭
 export const STATS_TAB_KEYS = [
-  'overview', 'ranking', 'lanes', 'matchups', 'synergy', 'rivals', 'player', 'recent', 'accounts',
+  'overview', 'ranking', 'lanes', 'matchups', 'synergy', 'rivals', 'player', 'recent', 'scorecard', 'accounts',
 ] as const;
 export type StatsTabKey = typeof STATS_TAB_KEYS[number];
 export type StatsTabVisibility = Record<StatsTabKey, boolean>;
 
 const DEFAULT_STATS_TABS: StatsTabVisibility = {
   overview: true, ranking: true, lanes: true, matchups: true,
-  synergy: true, rivals: true, player: true, recent: true, accounts: true,
+  synergy: true, rivals: true, player: true, recent: true, scorecard: true, accounts: true,
 };
 const STATS_TABS_KEY = 'stats.tabs.visibility';
 

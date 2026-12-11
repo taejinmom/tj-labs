@@ -3,6 +3,7 @@ import { IsArray, IsBoolean, IsInt, IsOptional, IsString, ValidateNested } from 
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ScrimStatsService } from './scrim-stats.service';
+import { ScrimScorecardService } from './scrim-scorecard.service';
 import { ScrimSyncService } from './scrim-sync.service';
 import { AdminJwtPayload, CurrentAdmin } from '../../auth/current-admin.decorator';
 
@@ -29,6 +30,7 @@ export class ScrimStatsController {
   constructor(
     private readonly stats: ScrimStatsService,
     private readonly sync: ScrimSyncService,
+    private readonly score: ScrimScorecardService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -40,6 +42,11 @@ export class ScrimStatsController {
   @Get('team-ratings')
   teamRatings() {
     return this.stats.teamRatings();
+  }
+
+  @Get('scorecard')
+  scorecard() {
+    return this.score.scorecard();
   }
 
   @Post('predict')

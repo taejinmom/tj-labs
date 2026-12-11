@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation';
 import {
   BarChart3, RefreshCw, Trophy, Users, Swords, Handshake, Crosshair, UserRound,
   History, Link2, CalendarDays, Activity, Crown, Flame, Snowflake,
-  Settings as SettingsIcon, Eye, EyeOff, X as XIcon,
+  Settings as SettingsIcon, Target, Eye, EyeOff, X as XIcon,
   Search, ChevronDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deeplolTierLabel } from '@/lib/lol';
 import { TierChip, ConfidenceTag, PageHeader, Chip } from '../ui';
 import SearchSelect, { matches } from '../search-select';
+import ScorecardTab from './scorecard';
 
 // ============================================================================
 // 타입 (API 응답)
@@ -90,6 +91,7 @@ const TABS = [
   { id: 'rivals', label: '상대 전적', Icon: Users },
   { id: 'player', label: '선수 카드', Icon: UserRound },
   { id: 'recent', label: '경기 기록', Icon: History },
+  { id: 'scorecard', label: '예측 성적표', Icon: Target },
   { id: 'accounts', label: '계정 연결', Icon: Link2 },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -402,6 +404,7 @@ export default function StatsClient({
       {tab === 'rivals' && <PairsView kind="rivals" summary={summary} minGames={minGames} focus={focus} setFocus={setFocus} players={groupPlayers} />}
       {tab === 'player' && <PlayerDetail summary={summary} minGames={minGames} focus={focus} setFocus={setFocus} players={groupPlayers} champ={champ} />}
       {tab === 'recent' && <Recent summary={summary} champ={champ} nameOf={nameOf} />}
+      {tab === 'scorecard' && <ScorecardTab />}
       {tab === 'accounts' && <Accounts accounts={accounts} members={members} />}
     </>
   );
