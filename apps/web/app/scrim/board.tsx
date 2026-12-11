@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDraggable, useDroppable, type Modifier } from '@dnd-kit/core';
 import {
   Shuffle, X, Sword, Trees, Target, Crosshair, ShieldCheck, Handshake, Swords, Check, Copy, AlertTriangle, ArrowRight, UserPlus, Armchair,
 } from 'lucide-react';
@@ -163,7 +163,7 @@ export function LineupBoard({
       )}
 
       {/* 라인별 맞대결 */}
-      <div className="space-y-2 px-2.5 pb-4 sm:px-5">
+      <div className="mx-auto max-w-5xl space-y-1.5 px-2.5 pb-4 sm:px-5">
         {LANES.map((lane) => {
           const Icon = LANE_ICONS[lane];
           const mu = matchups.find((n) => KR_TO_LANE[n.laneKr] === lane && n.laneGames > 0);
@@ -171,7 +171,7 @@ export function LineupBoard({
             <div key={lane} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-3">
               {seat('A', lane, mu)}
               <div className="flex w-9 flex-col items-center gap-0.5 sm:w-14">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/10">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/10">
                   <Icon className="h-4 w-4 text-white/80" />
                 </span>
                 <span className="text-xs font-semibold text-white/70">{LANE_KR[lane]}</span>
@@ -231,19 +231,12 @@ function Seat({ dndId, side, lane, member, matchup, picked, picking, fixed, onPr
   if (!member) {
     return (
       <button ref={seat.ref} type="button" onClick={onPress} aria-label={`${where} 빈 자리`} disabled={!picking}
-        className={`flex h-[92px] w-full items-center rounded-xl border border-dashed border-white/15 px-3 text-sm text-white/60 sm:h-[104px] ${blue ? 'justify-end' : ''} ${picking ? 'hover:bg-white/[0.06]' : ''} ${mark ?? ''}`}>
+        className={`flex h-16 w-full items-center rounded-xl border border-dashed border-white/15 px-3 text-sm text-white/60 sm:h-14 ${blue ? 'justify-end' : ''} ${picking ? 'hover:bg-white/[0.06]' : ''} ${mark ?? ''}`}>
         {picking ? '여기로 옮기기' : '빈 자리'}
       </button>
     );
   }
   const offLane = !lanesOf(member).includes(lane);
-  // 이 자리에 놓인 근거 — 그 라인 내전 기록
-  const rec = member.lanes?.[lane];
-  const reason = !rec ? null : rec.games === 0 ? ['이 라인 기록 없음'] : [
-    `${rec.games}판`,
-    rec.laneGames > 0 && `라인전 ${Math.round(rec.laneWinRate)}%`,
-    lane !== 'SUPPORT' && lane !== 'JUNGLE' && `CS ${rec.csDiff > 0 ? '+' : ''}${Math.round(rec.csDiff)}`,
-  ].filter((x): x is string => !!x);
   const muColor = !matchup ? '' : matchup.own > matchup.opp ? 'text-emerald-300' : matchup.own < matchup.opp ? 'text-rose-300' : 'text-white/70';
   return (
     <button
@@ -253,31 +246,28 @@ function Seat({ dndId, side, lane, member, matchup, picked, picking, fixed, onPr
       onClick={onPress}
       aria-pressed={picked}
       aria-label={`${where} ${member.name}`}
-      className={`relative flex h-[92px] w-full cursor-grab items-center gap-2 overflow-hidden rounded-xl px-3 transition-all active:cursor-grabbing sm:h-[104px] sm:gap-3 sm:px-4 ${TOUCH} ${
+      className={`relative flex h-16 w-full cursor-grab items-center gap-2 overflow-hidden rounded-xl px-3 transition-all active:cursor-grabbing sm:h-14 sm:gap-3 sm:px-4 ${TOUCH} ${
         blue ? 'flex-row-reverse bg-gradient-to-l from-sky-500/25 to-sky-500/[0.05]' : 'bg-gradient-to-r from-rose-500/25 to-rose-500/[0.05]'
       } ${mark ?? `ring-1 ring-inset ${blue ? 'ring-sky-300/25 hover:ring-sky-300/60' : 'ring-rose-300/25 hover:ring-rose-300/60'}`} ${seat.isDragging ? 'opacity-30' : ''}`}
     >
       <span className={`absolute inset-y-2 w-1 rounded-full ${blue ? 'right-0 bg-sky-400' : 'left-0 bg-rose-400'}`} />
       <div className={`min-w-0 flex-1 ${blue ? 'text-right' : 'text-left'}`}>
-        <div className="truncate text-lg font-extrabold leading-tight tracking-tight text-white sm:text-3xl">{member.name}</div>
-        <div className={`mt-1 flex items-center gap-1.5 overflow-hidden ${blue ? 'justify-end' : ''}`}>
-          <TierChip tier={member.tierDisplay} size="md" />
+        <div className={`flex flex-col gap-0.5 sm:items-center sm:gap-2 ${blue ? 'items-end sm:flex-row-reverse' : 'items-start sm:flex-row'}`}>
+          <span className="max-w-full truncate text-base font-bold leading-tight text-white sm:text-xl">{member.name}</span>
+          <div className="flex items-center gap-1.5 overflow-hidden">
+          <TierChip tier={member.tierDisplay} size="xs" />
           {fixed && <span className="whitespace-nowrap text-xs text-white/75">라인 고정</span>}
           {offLane && !fixed && (
             <span className="hidden whitespace-nowrap text-xs text-amber-200/90 sm:inline">
               주 {LANE_KR[member.laneFirst as Lane] ?? '라인 미정'}
             </span>
           )}
-        </div>
-        {reason && (
-          <div className="mt-1 truncate text-xs tabular-nums text-white/70 sm:text-sm">
-            {reason.slice(0, 2).join(' · ')}{reason[2] && <span className="hidden sm:inline"> · {reason[2]}</span>}
           </div>
-        )}
+        </div>
       </div>
       {matchup && (
         <span className={`hidden text-center sm:block ${muColor}`} title={`맞라인 상대와 라인전 ${matchup.games}판 중 ${fmt(matchup.own)}판 우세`}>
-          <span className="block text-2xl font-black leading-none tabular-nums">{fmt(matchup.own)}</span>
+          <span className="block text-lg font-bold leading-none tabular-nums">{fmt(matchup.own)}</span>
           <span className="mt-1 block text-xs text-white/60">{matchup.games}판 중</span>
         </span>
       )}
@@ -296,9 +286,15 @@ function BenchChip({ dndId, member, picked, onPress }: { dndId: string; member: 
   );
 }
 
+/** 끄는 배너를 선수 칸의 왼쪽 끝이 아니라 누른 자리에 띄운다 */
+export const toPointer: Modifier = ({ activatorEvent: ev, activeNodeRect: rect, transform }) => {
+  const at = !ev ? null : 'touches' in ev ? (ev as TouchEvent).touches[0] : 'clientX' in ev ? (ev as MouseEvent) : null;
+  return !at || !rect ? transform : { ...transform, x: transform.x + at.clientX - rect.left, y: transform.y + at.clientY - rect.top };
+};
+
 export function DragCard({ member }: { member: Scored }) {
   return (
-    <div className="flex w-fit items-center gap-2 rounded-xl bg-zinc-700/90 px-4 py-3 text-base font-bold text-white shadow-2xl ring-1 ring-white/50 backdrop-blur">
+    <div className="pointer-events-none flex w-max -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-xl bg-zinc-700/90 px-4 py-3 text-base font-bold text-white shadow-2xl ring-1 ring-white/50 backdrop-blur">
       {member.name}
       <TierChip tier={member.tierDisplay} size="xs" />
     </div>
@@ -310,21 +306,21 @@ function WinBar({ result, countA, countB }: { result: Predicted; countA: number;
   const [a, b] = r ? probs(r) : [50, 50];
   const verdict = verdictOf(result);
   return (
-    <div className="grid grid-cols-2 items-center gap-x-4 gap-y-2 px-3 pb-3 pt-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5">
+    <div className="mx-auto grid max-w-5xl grid-cols-2 items-center gap-x-4 gap-y-2 px-3 pb-3 pt-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5">
       <div>
-        <div className="text-2xl font-black leading-none tracking-tight text-sky-400 sm:text-4xl">BLUE</div>
-        <div className="mt-1 text-xs text-white/70 sm:text-sm">평균 {r?.tierA ?? '-'} · {countA}명</div>
+        <div className="text-xl font-black leading-none tracking-tight text-sky-400 sm:text-2xl">BLUE</div>
+        <div className="mt-1 text-xs text-white/70">평균 {r?.tierA ?? '-'} · {countA}명</div>
       </div>
       <div className="text-right sm:order-last">
-        <div className="text-2xl font-black leading-none tracking-tight text-rose-400 sm:text-4xl">RED</div>
-        <div className="mt-1 text-xs text-white/70 sm:text-sm">{countB}명 · 평균 {r?.tierB ?? '-'}</div>
+        <div className="text-xl font-black leading-none tracking-tight text-rose-400 sm:text-2xl">RED</div>
+        <div className="mt-1 text-xs text-white/70">{countB}명 · 평균 {r?.tierB ?? '-'}</div>
       </div>
-      <div className="relative col-span-2 h-11 overflow-hidden rounded-xl bg-rose-600/60 sm:col-span-1 sm:h-14">
+      <div className="relative col-span-2 h-9 overflow-hidden rounded-lg bg-rose-600/60 sm:col-span-1 sm:h-10">
         <div className="absolute inset-y-0 left-0 bg-sky-600/80 transition-[width] duration-700 ease-out" style={{ width: `${a}%` }} />
         <div className="absolute inset-y-0 w-0.5 bg-white/80 transition-[left] duration-700 ease-out" style={{ left: `calc(${a}% - 1px)` }} />
-        <div className="relative flex h-full items-center justify-between gap-2 px-3 text-xl font-black tabular-nums text-white drop-shadow sm:px-4 sm:text-2xl">
+        <div className="relative flex h-full items-center justify-between gap-2 px-3 text-lg font-bold tabular-nums text-white drop-shadow sm:px-4">
           <span>{r ? `${a}%` : '-'}</span>
-          <span className={`rounded-full bg-[#0b0d14]/85 px-3 py-1 text-xs font-bold ring-1 ring-inset sm:text-sm ${verdict.tone.replace(/bg-\S+/, '')}`}>{verdict.label}</span>
+          <span className={`rounded-full bg-[#0b0d14]/85 px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset ${verdict.tone.replace(/bg-\S+/, '')}`}>{verdict.label}</span>
           <span>{r ? `${b}%` : '-'}</span>
         </div>
       </div>
@@ -403,14 +399,14 @@ function MatchupRow({ n }: { n: MatchupNote }) {
   const bluePct = n.laneGames > 0 ? (n.laneBlue / n.laneGames) * 100 : 50;
   const name = (side: 'A' | 'B') => (
     <div className={`min-w-0 ${side === 'B' ? 'text-right' : ''}`}>
-      <div className={`truncate text-base font-bold ${lead && lead !== side ? 'text-white/50' : side === 'A' ? 'text-sky-200' : 'text-rose-200'}`}>
+      <div className={`truncate text-sm font-bold ${lead && lead !== side ? 'text-white/50' : side === 'A' ? 'text-sky-200' : 'text-rose-200'}`}>
         {side === 'A' ? n.blue : n.red}
       </div>
       <div className="text-xs tabular-nums text-white/50">경기 {side === 'A' ? n.winBlue : n.winRed}승</div>
     </div>
   );
   return (
-    <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.05] sm:px-4">
+    <div className="rounded-lg bg-white/[0.03] px-3 py-2 ring-1 ring-inset ring-white/[0.05] sm:px-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
         {name('A')}
         <div className="text-center">
@@ -418,7 +414,7 @@ function MatchupRow({ n }: { n: MatchupNote }) {
             <Icon className="h-3.5 w-3.5" /> {n.laneKr} <span className="text-white/60">· {n.games}판</span>
           </div>
           {n.laneGames > 0 ? (
-            <div className="text-xl font-black leading-tight tabular-nums">
+            <div className="text-base font-bold leading-tight tabular-nums">
               <span className={lead === 'B' ? 'text-white/60' : 'text-sky-300'}>{fmt(n.laneBlue)}</span>
               <span className="px-1.5 text-white/25">:</span>
               <span className={lead === 'A' ? 'text-white/60' : 'text-rose-300'}>{fmt(n.laneRed)}</span>
@@ -429,7 +425,7 @@ function MatchupRow({ n }: { n: MatchupNote }) {
       </div>
       {n.laneGames > 0 && (
         <>
-          <div className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+          <div className="mt-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
             <div className={lead === 'B' ? 'bg-sky-500/30' : 'bg-sky-500'} style={{ width: `${bluePct}%` }} />
             <div className={`flex-1 ${lead === 'A' ? 'bg-rose-500/30' : 'bg-rose-500'}`} />
           </div>

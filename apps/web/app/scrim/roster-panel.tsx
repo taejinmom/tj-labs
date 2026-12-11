@@ -11,11 +11,10 @@ import type { Reading } from './roster';
 
 // ---------------------------------------------------------------- 구인글
 
-export function RecruitBox({ text, reading, byId, onText, onRead, onAdd, onChoose, onClear }: {
+export function RecruitBox({ text, reading, byId, onText, onRead, onChoose, onClear }: {
   text: string; reading: Reading | null; byId: Map<number, Scored>;
   onText: (v: string) => void;
   onRead: () => void;
-  onAdd?: () => void; // 이미 고른 사람이 있을 때: 지우지 않고 더하기
   onChoose: (entry: number, id: number | null) => void;
   onClear: () => void;
 }) {
@@ -23,22 +22,21 @@ export function RecruitBox({ text, reading, byId, onText, onRead, onAdd, onChoos
   const missing = reading?.entries.filter((e) => e.status === 'missing') ?? [];
   return (
     <div className="flex min-w-0 flex-col">
-      <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-white/80">
-        <ClipboardPaste className="h-4 w-4 text-white/60" /> 구인글 붙여넣기
-      </h3>
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white/80">
+          <ClipboardPaste className="h-4 w-4 text-white/60" /> 구인글 붙여넣기
+        </h3>
+        {text && <button type="button" onClick={onClear} className="text-xs text-white/65 underline-offset-2 hover:text-white hover:underline">글 지우기</button>}
+      </div>
       <textarea
         value={text}
         onChange={(e) => onText(e.target.value)}
-        rows={reading ? 3 : 8}
+        rows={12}
         aria-label="구인글"
         placeholder={'카톡 구인글을 그대로 붙여 넣으세요\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...'}
-        className="scrim-input leading-relaxed"
+        className="scrim-input min-h-[18rem] flex-1 resize-y leading-relaxed"
       />
-      <div className="mt-2 flex gap-2">
-        <button type="button" onClick={onRead} disabled={!text.trim()} className="scrim-ghost flex-1 !text-white">{onAdd ? '새로 고르기' : '글에서 참가자 고르기'}</button>
-        {onAdd && <button type="button" onClick={onAdd} disabled={!text.trim()} className="scrim-ghost flex-1 !text-white">명단에 더하기</button>}
-        {text && <button type="button" onClick={onClear} className="scrim-ghost">글 지우기</button>}
-      </div>
+      <button type="button" onClick={onRead} disabled={!text.trim()} className="scrim-ghost mt-2 !text-white">참가자에 추가</button>
 
       {reading && (
         <div className="mt-3 space-y-2 rounded-xl bg-black/25 p-3 text-sm ring-1 ring-inset ring-white/[0.08]" role="status">
@@ -89,7 +87,7 @@ export function MemberPicker({ members, selected, onToggle }: { members: Scored[
         {list.length === 0 ? (
           <div className="py-10 text-center text-sm text-white/60">검색 결과 없음</div>
         ) : (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             {list.map((m) => {
               const on = selected.includes(m.id);
               const first = m.laneFirst as Lane;
@@ -196,12 +194,12 @@ export function RulesBox({ selected, byId, rules, onChange }: { selected: number
       <div className="space-y-4 pb-3">
         <div>
           <div className="mb-1.5 text-xs text-white/65">라인 고정</div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="flex flex-wrap gap-2">
             {selected.map((id) => (
-              <label key={id} className="flex min-w-0 items-center gap-1.5 text-sm text-white/85">
-                <span className="min-w-0 flex-1 truncate">{byId.get(id)?.name}</span>
+              <label key={id} className={`inline-flex cursor-pointer items-center overflow-hidden rounded-lg border text-sm ${rules.lanes[id] ? 'border-amber-300/60 bg-amber-300/10' : 'border-white/15 bg-white/[0.05]'}`}>
+                <span className="px-2.5 font-semibold text-white">{byId.get(id)?.name}</span>
                 <select value={rules.lanes[id] ?? ''} onChange={(e) => setLane(id, e.target.value as Lane | '')}
-                  className={`h-9 rounded-lg border bg-black/40 px-1.5 text-sm text-white ${rules.lanes[id] ? 'border-amber-300/60' : 'border-white/10'}`}>
+                  className={`h-10 cursor-pointer border-l border-white/15 bg-[#11131b] px-2 text-sm sm:h-9 ${rules.lanes[id] ? 'font-semibold text-amber-200' : 'text-white/75'}`}>
                   <option value="">자동</option>
                   {LANES.map((l) => <option key={l} value={l}>{LANE_KR[l]}</option>)}
                 </select>

@@ -39,6 +39,8 @@ function laneFit(mainLane: string | null, subLane: string | null) {
 // 티어 차이 → 이길 확률 기울기. 200 이면 1단계 차 57%, 1티어(4단계) 차 76%, 10단계 차(마스터 500점 vs 에메랄드1) 95%
 // (일반 Elo 의 400 은 10단계 차가 81% 에 그쳐, 혼자 티어가 높은 사람이 약한 상대에게 지는 판을 너무 가볍게 봤다)
 const ELO_SCALE = 200;
+// 주 라인이 아닌 곳에서 뛴 판은 내부티어에 절반만 — 팀을 맞추려고 다른 라인을 서 준 사람이 손해 보지 않게
+const OFF_LANE_WEIGHT = 0.5;
 
 type Row = {
   matchId: string; playedAt: Date; side: string; position: string; win: boolean; championId: number;
@@ -244,6 +246,14 @@ export class ScrimStatsService {
     const PF = (k: string) => perfRating.get(k) ?? toRating(baseScore(k));
     const LA = (k: string) => laneAllRating.get(k) ?? toRating(baseScore(k));
     const PG = (k: string) => posGameRating.get(k) ?? toRating(baseScore(k.split('|')[0]));
+    // 주 라인 = 회원 정보에 적은 주 라인 + 그때까지 실제로 가장 많이 선 라인
+    const mainLanes = new Map(members.map((m) => [`m:${m.id}`, (m.mainLane ?? '').split(',').map((x) => x.trim().toUpperCase())]));
+    const laneWeight = (r: Row) => {
+      const main = mainLanes.get(r.key) ?? [];
+      if (main.includes('ALL') || main.includes(r.position)) return 1;
+      const most = Object.entries(per.get(r.key)?.pos ?? {}).sort((a, b) => b[1].games - a[1].games)[0]?.[0];
+      return !most || most === r.position ? 1 : OFF_LANE_WEIGHT;
+    };
     const elo = (mine: number, opp: number) => 1 / (1 + 10 ** ((opp - mine) / ELO_SCALE));
     // 근거: 판마다 우리 팀·상대 팀 평균(그 판 당시)
     const basis = new Map<string, { team: number[]; opp: number[] }>();
@@ -337,7 +347,7 @@ export class ScrimStatsService {
       const deltas = g.rows.map((r) => {
         const e = r.side === 'BLUE' ? eBlue : 1 - eBlue;
         const s = r.side === 'BLUE' ? blueWon : 1 - blueWon;
-        return [r.key, kFactor(r.key) * (s - e)] as const;
+        return [r.key, kFactor(r.key) * (s - e) * laneWeight(r)] as const;
       });
       for (const r of g.rows) {
         const b = basis.get(r.key) ?? { team: [], opp: [] };

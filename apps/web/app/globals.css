@@ -391,13 +391,13 @@ html.dark body:has(.admin-theme) select.form-input option { background: #12141b;
   all: revert-layer;
 }
 /* 관리 화면 제목·본문 폭은 내전 화면과 같게 */
-.admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.5rem; line-height: 2rem; font-weight: 900; }
+.admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.25rem; line-height: 1.75rem; font-weight: 900; }
 .admin-theme main {
   max-width: 72rem;
   padding: 1.5rem 1rem 4rem;
 }
 @media (min-width: 640px) {
-  .admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.875rem; line-height: 2.25rem; }
+  .admin-theme.admin-theme h1:not([class*='btn-']) { font-size: 1.5rem; line-height: 2rem; }
   .admin-theme main { padding-inline: 1.5rem; }
 }
 @media (min-width: 1536px) {

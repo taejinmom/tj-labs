@@ -96,7 +96,7 @@ export function PageHeader({
   return (
     <header className="scrim-rise mb-4 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="scrim-title text-2xl font-black tracking-tight sm:text-3xl">{title}</h1>
+        <h1 className="scrim-title text-xl font-black tracking-tight sm:text-2xl">{title}</h1>
         {sub && <div className="mt-1 text-sm text-white/65">{sub}</div>}
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}

@@ -7,9 +7,8 @@ import { Footer, ListSearch } from './list';
 type Band = { label: string; games: number; hits: number; expected: number | null };
 type Sum = { games: number; hits: number; bands: Band[] };
 type Scorecard = {
-  live: Sum; past: Sum; since: string; nextTuneIn: number;
+  live: Sum; past: Sum;
   rows: { id: string; playedAt: string; name: string | null; probBlue: number; blueWin: boolean; live: boolean; hit: boolean; blue: string[]; red: string[] }[];
-  log: { at: string; games: number; applied: boolean }[];
 };
 
 const rate = (h: number, n: number) => (n ? `${Math.round((h / n) * 100)}%` : '-');
@@ -28,29 +27,23 @@ export default function ScorecardTab() {
   if (data === null) return <p className="scrim-panel p-5 text-sm text-white/65">불러오는 중…</p>;
   if (data === 'error') return <p className="scrim-panel p-5 text-sm text-white/65">성적표를 불러오지 못했습니다</p>;
 
-  // 새 판이 아직 없으면 과거 시험 결과를 보여준다
+  // 새 판이 아직 없으면 지난 판을 같은 방식으로 계산한 결과를 보여준다
   const isLive = data.live.games > 0;
   const main = isLive ? data.live : data.past;
-  const last = data.log[0];
 
   return (
     <div className="space-y-4">
       <section className="scrim-panel scrim-rise p-4 sm:p-5">
         <h2 className="text-sm font-semibold text-white">예상 승률이 맞았을까?</h2>
         <p className="mt-1 text-xs text-white/65">판마다 그 판 직전 기록만으로 계산한 예상 승률을 실제 결과와 비교</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Stat title="새 판 성적" sum={data.live} note={`${day(data.since)}부터`} empty="다음 내전부터 자동으로 쌓입니다" />
-          <Stat title="과거 판 시험" sum={data.past} note="계산식을 만들 때 참고한 판이라 실제보다 좋게 나올 수 있음" empty="기록 없음" />
+        <div className="mt-4">
+          <Stat sum={main} />
         </div>
-        <p className="mt-3 text-xs text-white/65">
-          계산 비중은 새 판 30판마다 자동으로 다시 시험 · 다음까지 {data.nextTuneIn}판
-          {last && ` · 최근 시험 ${day(last.at)} (${last.games}판): ${last.applied ? '더 잘 맞는 값으로 변경' : '지금 값 유지'}`}
-        </p>
       </section>
 
       <section className="scrim-panel scrim-rise p-4 sm:p-5">
         <h2 className="text-sm font-semibold text-white">
-          자신 있게 예측한 판일수록 잘 맞았을까? <span className="font-normal text-white/65">{isLive ? '새 판' : '과거 판'}</span>
+          자신 있게 예측한 판일수록 잘 맞았을까?
         </h2>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
@@ -101,7 +94,6 @@ function RowList({ rows }: { rows: Scorecard['rows'] }) {
               <div className="min-w-0 flex-1">
                 <div className="text-white/85">
                   {favBlue ? '블루' : '레드'} {fav}% 예상 → {r.blueWin ? '블루' : '레드'} 승
-                  {!r.live && <span className="ml-2 text-xs text-white/65">과거 시험</span>}
                 </div>
                 <div className="mt-0.5 text-xs leading-relaxed text-white/65">
                   <span className="text-sky-300/80">{r.blue.join(' · ')}</span>
@@ -120,17 +112,16 @@ function RowList({ rows }: { rows: Scorecard['rows'] }) {
   );
 }
 
-function Stat({ title, sum, note, empty }: { title: string; sum: Sum; note: string; empty: string }) {
+function Stat({ sum }: { sum: Sum }) {
   return (
     <div className="rounded-xl bg-black/20 p-4 ring-1 ring-inset ring-white/5">
-      <div className="text-xs font-semibold text-white/60">{title}</div>
+      <div className="text-xs font-semibold text-white/60">예상 적중률</div>
       {sum.games > 0 ? (
         <>
           <div className="mt-1 text-3xl font-black tabular-nums text-white">{rate(sum.hits, sum.games)}</div>
           <div className="mt-0.5 text-xs text-white/60">{sum.games}판 중 {sum.hits}판 맞힘</div>
         </>
-      ) : <div className="mt-2 text-sm text-white/60">{empty}</div>}
-      <div className="mt-1 text-xs text-white/65">{note}</div>
+      ) : <div className="mt-2 text-sm text-white/60">기록 없음</div>}
     </div>
   );
 }

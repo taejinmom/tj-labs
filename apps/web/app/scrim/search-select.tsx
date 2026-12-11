@@ -27,7 +27,7 @@ export default function SearchSelect({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; listMax: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -45,14 +45,18 @@ export default function SearchSelect({
       const r = box.current?.getBoundingClientRect();
       if (!r) return;
       const width = Math.max(r.width, 224);
-      // 아래가 좁으면 위로 편다
-      const up = window.innerHeight - r.bottom < 300 && r.top > window.innerHeight - r.bottom;
-      setPos({ ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }), left: Math.min(r.right - width, window.innerWidth - width - 8), width });
+      // 누른 칸이 화면 밖으로 나가면 닫고, 아니면 칸을 따라다닌다
+      if (r.bottom < 0 || r.top > window.innerHeight) { setOpen(false); return; }
+      // 아래가 좁으면 위로 펴고, 남은 높이를 넘지 않게
+      const below = window.innerHeight - r.bottom, up = below < 340 && r.top > below;
+      const listMax = Math.min(288, Math.max(120, (up ? r.top : below) - 60));
+      setPos({ ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }), left: Math.min(r.right - width, window.innerWidth - width - 8), width, listMax });
     };
     place();
     const inside = (t: EventTarget | null) => t instanceof Node && (box.current?.contains(t) || popup.current?.contains(t));
     const close = (e: MouseEvent) => { if (!inside(e.target)) setOpen(false); };
-    const onScroll = (e: Event) => { if (!inside(e.target)) setOpen(false); };
+    // 스크롤이 조금 움직였다고 닫으면 '눌렀는데 화면만 움직이는' 것처럼 보인다 — 닫지 않고 자리를 다시 잡는다
+    const onScroll = (e: Event) => { if (!inside(e.target)) place(); };
     document.addEventListener('mousedown', close);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', place);
@@ -63,8 +67,11 @@ export default function SearchSelect({
     };
   }, [open]);
   useEffect(() => { setHi(0); }, [q, open]);
-  // 열자마자 입력 — 화면이 따라 움직여 목록이 도로 닫히지 않게 preventScroll
-  useEffect(() => { if (pos && !plain) input.current?.focus({ preventScroll: true }); }, [pos, plain]);
+  // 열자마자 입력. 화면이 따라 움직이지 않게 preventScroll, 휴대폰은 자판이 화면을 밀어 올리므로 직접 누를 때만
+  const shown = pos != null;
+  useEffect(() => {
+    if (shown && !window.matchMedia('(pointer: coarse)').matches) input.current?.focus({ preventScroll: true });
+  }, [shown]);
 
   const pick = (v: string) => { onChange(v); setOpen(false); setQ(''); };
 
@@ -97,7 +104,6 @@ export default function SearchSelect({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
             <input
               ref={input}
-              autoFocus={plain}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
@@ -115,7 +121,7 @@ export default function SearchSelect({
               </button>
             )}
           </div>
-          <ul className="max-h-72 overflow-y-auto py-1">
+          <ul className="overflow-y-auto overscroll-contain py-1" style={{ maxHeight: pos.listMax }}>
             {list.length === 0 && <li className="px-3 py-3 text-center text-xs text-white/40">검색 결과 없음</li>}
             {list.map((o, i) => (
               <li key={o.value || '__empty'}>

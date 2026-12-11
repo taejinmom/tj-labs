@@ -9,7 +9,7 @@ import {
 import { Shuffle, RotateCcw, Users, Plus, Swords, ChevronDown, ChevronUp, History, ArrowRight, X, Check, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
 import { Panel, PageHeader } from './ui';
-import { LineupBoard, DragCard, probText, verdictOf, type Predicted } from './board';
+import { LineupBoard, DragCard, toPointer, probText, verdictOf, type Predicted } from './board';
 import { RecruitBox, MemberPicker, RosterStrip, RulesBox } from './roster-panel';
 import {
   TEAM_MAX, buildLineup, fillChanged, memberAt, nextOrder, playerIds, diffFrom, shareText, slotIds, splitKey, swapSpots, toScored,
@@ -116,12 +116,13 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   // ---------------------------------------------------------------- 명단
   const toggle = (id: number) => patch({ selected: selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id] });
 
-  const readRecruit = (add = false) => {
+  // 이미 고른 사람은 그대로 두고 더하기만 한다 (비우려면 「처음부터」)
+  const readRecruit = () => {
     const reading = readRoster(s.recruitText, members);
     const ids = reading.entries.flatMap((e) => (e.status === 'hit' ? [e.id!] : []));
     if (reading.entries.length === 0) { toast.error('글에서 이름을 못 찾았어요'); patch({ reading }); return; }
-    if (!add) { change(`${ids.length}명 선택`, { ...s, reading, selected: ids }); return; }
     const more = ids.filter((id) => !selected.includes(id));
+    if (more.length === 0) { toast('새로 추가할 사람이 없어요'); patch({ reading }); return; }
     change(`${more.length}명 추가`, { ...s, reading, selected: [...selected, ...more] });
   };
   const choose = (i: number, id: number | null) => {
@@ -255,12 +256,11 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
         </div>
         {rosterOpen && (
           <>
-            <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="mt-4 grid gap-5 lg:grid-cols-2">
               <RecruitBox
                 text={s.recruitText} reading={s.reading} byId={byId}
                 onText={(recruitText) => patch({ recruitText })}
                 onRead={() => readRecruit()}
-                onAdd={selected.length > 0 ? () => readRecruit(true) : undefined}
                 onChoose={choose}
                 onClear={() => patch({ recruitText: '', reading: null })}
               />
@@ -340,7 +340,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                 <Plus className="h-4 w-4" /> 다른 안 하나 더 짜기
               </button>
             </div>
-            <DragOverlay dropAnimation={null}>
+            <DragOverlay dropAnimation={null} modifiers={[toPointer]}>
               {dragging != null && byId.has(dragging) ? <DragCard member={byId.get(dragging)!} /> : null}
             </DragOverlay>
           </DndContext>
