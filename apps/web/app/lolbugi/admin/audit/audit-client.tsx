@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, Search, RefreshCw, ChevronDown, ChevronUp, Eye, List } from 'lucide-react';
-import { toast } from 'sonner';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Plus, Pencil, Trash2, RefreshCw, ChevronDown, ChevronUp, Eye, List } from 'lucide-react';
+import { SearchBox } from '@/components/search-box';
+import { DataTableFooter } from '@/components/data-table-footer';
+import { usePrefs } from '@/lib/prefs';
 
 type AuditRow = {
   id: number;
@@ -37,52 +39,53 @@ const ACTION_META: Record<AuditRow['action'], { label: string; Icon: typeof Plus
   LIST:   { label: '목록', Icon: List, color: 'text-muted-foreground' },
 };
 
-const PAGE_SIZE = 50;
 const RESOURCES = Object.keys(RESOURCE_LABEL);
 const ACTIONS: AuditRow['action'][] = ['CREATE', 'UPDATE', 'DELETE', 'READ', 'LIST'];
 
 export default function AuditClient() {
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
+  const { prefs } = usePrefs();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(prefs.pageSize);
+  const [error, setError] = useState('');
+  const [changesOnly, setChangesOnly] = useState(true); // 조회 기록이 대부분이라 기본은 바꾼 것만
   const [loading, setLoading] = useState(false);
   const [resource, setResource] = useState<string>('');
   const [action, setAction] = useState<string>('');
   const [query, setQuery] = useState('');
+  const [search, setSearch] = useState(''); // 입력이 멈춘 뒤 서버에 보낼 검색어
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
-      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+      const params = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
       if (resource) params.set('resource', resource);
       if (action) params.set('action', action);
+      if (search) params.set('q', search);
+      if (changesOnly) params.set('changes', '1');
       const r = await fetch(`/api/audit?${params.toString()}`, { credentials: 'include' });
       if (!r.ok) {
-        if (r.status === 401 || r.status === 403) {
-          toast.error('SUPER 전용 메뉴입니다');
-        }
+        setError(r.status === 401 || r.status === 403 ? 'SUPER 전용 메뉴입니다' : '기록을 불러오지 못했습니다');
         return;
       }
       const data = await r.json();
       setRows(data.rows);
       setTotal(data.total);
+    } catch {
+      setError('기록을 불러오지 못했습니다');
     } finally {
       setLoading(false);
     }
-  }, [resource, action, offset]);
+  }, [resource, action, page, pageSize, search, changesOnly]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      (r.actorName ?? '').toLowerCase().includes(q) ||
-      r.path.toLowerCase().includes(q) ||
-      (r.body ?? '').toLowerCase().includes(q),
-    );
-  }, [rows, query]);
 
   const toggleExpand = (id: number) => {
     setExpanded((prev) => {
@@ -92,39 +95,33 @@ export default function AuditClient() {
     });
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <>
       {/* 필터 */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="이름·경로·본문 검색 (현재 페이지 안)"
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-7 pr-2 text-xs"
-          />
-        </div>
+        <SearchBox value={query} onChange={setQuery} placeholder="이름·경로·내용 검색" count={total} className="min-w-[12rem] flex-1" />
+        <label className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap text-sm">
+          <input type="checkbox" checked={changesOnly} onChange={(e) => { setChangesOnly(e.target.checked); setPage(1); }} />
+          변경한 것만
+        </label>
         <select
           value={resource}
-          onChange={(e) => { setResource(e.target.value); setOffset(0); }}
+          onChange={(e) => { setResource(e.target.value); setPage(1); }}
           className="rounded-md border border-border bg-background px-2 py-1.5 text-xs"
         >
-          <option value="">리소스 전체</option>
+          <option value="">대상 전체</option>
           {RESOURCES.map((r) => (
             <option key={r} value={r}>{RESOURCE_LABEL[r]}</option>
           ))}
         </select>
         <select
           value={action}
-          onChange={(e) => { setAction(e.target.value); setOffset(0); }}
+          onChange={(e) => { setAction(e.target.value); setPage(1); }}
           className="rounded-md border border-border bg-background px-2 py-1.5 text-xs"
         >
-          <option value="">액션 전체</option>
+          <option value="">동작 전체</option>
           {ACTIONS.map((a) => (
             <option key={a} value={a}>{ACTION_META[a].label}</option>
           ))}
@@ -157,10 +154,13 @@ export default function AuditClient() {
             {loading && rows.length === 0 && (
               <tr><td colSpan={7} className="px-3 py-6 text-center text-xs text-muted-foreground">불러오는 중...</td></tr>
             )}
-            {!loading && filtered.length === 0 && (
+            {error && (
+              <tr><td colSpan={7} className="px-3 py-6 text-center text-sm">{error} <button type="button" onClick={() => void fetchData()} className="ml-2 underline">다시 시도</button></td></tr>
+            )}
+            {!loading && !error && rows.length === 0 && (
               <tr><td colSpan={7} className="px-3 py-6 text-center text-xs text-muted-foreground">기록이 없어요.</td></tr>
             )}
-            {filtered.map((r) => {
+            {rows.map((r) => {
               const meta = ACTION_META[r.action];
               const isOpen = expanded.has(r.id);
               const statusColor =
@@ -169,14 +169,13 @@ export default function AuditClient() {
                   : r.statusCode >= 400 ? 'text-amber-400'
                   : 'text-emerald-400';
               return (
-                <>
+                <Fragment key={r.id}>
                   <tr
-                    key={r.id}
                     className="cursor-pointer border-t border-border hover:bg-muted/20"
                     onClick={() => toggleExpand(r.id)}
                   >
-                    <td className="px-3 py-2 text-xs text-muted-foreground tabular-nums">
-                      {new Date(r.createdAt).toLocaleString('ko-KR', { hour12: false })}
+                    <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                      {new Date(r.createdAt).toLocaleString('ko-KR', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td className="px-3 py-2">
                       <div className="text-xs font-medium">{r.actorName ?? '-'}</div>
@@ -204,7 +203,7 @@ export default function AuditClient() {
                     </td>
                   </tr>
                   {isOpen && r.body && (
-                    <tr key={`${r.id}-body`} className="border-t border-border/50 bg-background/40">
+                    <tr className="border-t border-border/50 bg-background/40">
                       <td colSpan={7} className="px-4 py-2">
                         <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-black/40 p-2 text-[10px] text-foreground/80">
                           {prettyJson(r.body)}
@@ -212,34 +211,17 @@ export default function AuditClient() {
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
 
-      {/* 페이지네이션 */}
-      <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-        <span>
-          총 {total.toLocaleString()}건 · {offset + 1}–{Math.min(offset + PAGE_SIZE, total)}
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-            disabled={page <= 1}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border disabled:opacity-30 hover:bg-accent hover:text-foreground"
-          >‹</button>
-          <span className="tabular-nums">{page} / {totalPages}</span>
-          <button
-            type="button"
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-            disabled={page >= totalPages}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border disabled:opacity-30 hover:bg-accent hover:text-foreground"
-          >›</button>
-        </div>
-      </div>
+      <DataTableFooter
+        page={page} totalPages={totalPages} totalItems={total} pageSize={pageSize}
+        setPage={setPage} setPageSize={(n) => { setPageSize(n); setPage(1); }}
+      />
     </>
   );
 }

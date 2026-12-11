@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -44,6 +44,13 @@ export default function AdminNav() {
     };
   }, [isSuper, pathname]);
 
+  // 설정에서 숨긴 메뉴는 여기서도 숨긴다 (미리보기는 SUPER 만)
+  const [vis, setVis] = useState<Record<string, string>>({});
+  useEffect(() => {
+    fetch('/api/settings/menu-visibility').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setVis(d); }).catch(() => {});
+  }, []);
+  const menus = MENUS.filter((m) => vis[m.key] !== 'HIDDEN' && (vis[m.key] !== 'PREVIEW' || isSuper));
+
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
@@ -51,6 +58,7 @@ export default function AdminNav() {
   };
 
   return (
+    <>
     <nav className="sticky top-0 z-10 border-b border-border/70 bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5 text-sm">
         {/* 왼쪽: 홈 + breadcrumb */}
@@ -61,12 +69,22 @@ export default function AdminNav() {
         >
           <Home className="h-4 w-4" />
         </Link>
-        {!isHome && (
-          <span className="text-xs text-muted-foreground">
-            <Link href="/lolbugi/admin" className="hover:text-foreground">
-              롤부기
+        {/* 관리 메뉴 — 넓은 화면은 위, 휴대폰은 아래 고정 줄 */}
+        <div className="hidden items-center gap-0.5 md:flex">
+          {menus.map((m) => (
+            <Link
+              key={m.href}
+              href={m.href}
+              aria-current={pathname.startsWith(m.href) ? 'page' : undefined}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${
+                pathname.startsWith(m.href) ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {m.label}
             </Link>
-            <span className="mx-1 opacity-50">/</span>
+          ))}
+        </div>
+        {!isHome && (
+          <span className="min-w-0 truncate text-sm font-medium md:hidden">
             <Crumb pathname={pathname} />
           </span>
         )}
@@ -80,7 +98,7 @@ export default function AdminNav() {
             title="내전 화면으로"
           >
             <Swords className="h-3.5 w-3.5" />
-            <span>내전</span>
+            <span className="hidden whitespace-nowrap sm:inline">내전</span>
           </Link>
           {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「운영」 메뉴 하나로 */}
           {isSuper && (
@@ -93,7 +111,7 @@ export default function AdminNav() {
           {/* 사용자 */}
           {me && (
             <>
-              <span className="text-xs text-muted-foreground">
+              <span className="hidden whitespace-nowrap text-xs text-muted-foreground lg:inline">
                 {me.name ?? me.username}
                 {isSuper && (
                   <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
@@ -101,11 +119,21 @@ export default function AdminNav() {
                   </span>
                 )}
               </span>
+              <Link
+                href="/lolbugi/admin/my"
+                className={`inline-flex h-8 items-center rounded-md border px-2.5 transition-colors hover:bg-accent ${
+                  pathname.startsWith('/lolbugi/admin/my') ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
+                title="내 설정"
+                aria-label="내 설정"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}
                 className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                 title="로그아웃"
+                aria-label="로그아웃"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
@@ -114,8 +142,37 @@ export default function AdminNav() {
         </div>
       </div>
     </nav>
+
+    <nav
+      aria-label="관리 메뉴"
+      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-background/95 backdrop-blur-md md:hidden"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+    >
+      {[{ key: 'home', href: '/lolbugi/admin', label: '홈', Icon: Home }, ...menus].map((m) => {
+        const active = m.key === 'home' ? isHome : pathname.startsWith(m.href);
+        return (
+          <Link
+            key={m.href}
+            href={m.href}
+            aria-current={active ? 'page' : undefined}
+            className={`flex min-h-[3.5rem] flex-1 flex-col items-center justify-center gap-1 text-xs ${active ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+          >
+            <m.Icon className="h-5 w-5" />
+            {m.label}
+          </Link>
+        );
+      })}
+    </nav>
+    </>
   );
 }
+
+const MENUS = [
+  { key: 'members', href: '/lolbugi/admin/members', label: '회원', Icon: Users },
+  { key: 'fees', href: '/lolbugi/admin/fees', label: '회비', Icon: Wallet },
+  { key: 'events', href: '/lolbugi/admin/events', label: '행사', Icon: CalendarDays },
+  { key: 'ledger', href: '/lolbugi/admin/ledger', label: '장부', Icon: BookOpen },
+];
 
 function Crumb({ pathname }: { pathname: string }) {
   const parts = pathname.replace(/^\/lolbugi\/admin\/?/, '').split('/').filter(Boolean);
@@ -132,6 +189,7 @@ function Crumb({ pathname }: { pathname: string }) {
     logs: '실시간 로그',
     settings: '설정',
     audit: '활동 기록',
+    my: '내 설정',
   } as Record<string, string>)[section] ?? section;
 
   const sub = parts[1];
@@ -184,7 +242,7 @@ function OpsMenu({ pathname, pendingCount }: { pathname: string; pendingCount: n
           active || open ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
       >
         <Wrench className="h-3.5 w-3.5" />
-        <span>운영</span>
+        <span className="hidden whitespace-nowrap sm:inline">운영</span>
         <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
         {pendingCount > 0 && (
           <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background">

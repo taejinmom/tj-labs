@@ -361,7 +361,7 @@ input[type="number"] {
 .admin-theme {
   --legacy-accent: var(--foreground); /* 예전 민트 포인트색을 관리 화면에선 단색으로 */
 }
-.admin-theme :is(a, a:hover, h1, h2) {
+.admin-theme :is(a, a:hover, h1, h2):not([class*='btn-']) {
   all: revert-layer;
 }
 

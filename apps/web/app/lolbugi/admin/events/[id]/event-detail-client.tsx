@@ -73,7 +73,7 @@ export default function EventDetailClient({
 
   const {
     data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(rows, { initialSort: { key: '_memberName', dir: 'asc' }, initialPageSize: 20 });
+  } = useTable<Row>(rows, { initialSort: { key: '_memberName', dir: 'asc' } });
 
   const refresh = async () => {
     const res = await fetch(`/api/lolbugi/events/${event.id}`);

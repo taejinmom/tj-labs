@@ -226,7 +226,6 @@ export default function FeesClient({ data }: { data: Data }) {
     sort, toggleSort, totalPages, totalItems,
   } = useTable<TableRow>(tableRows, {
     initialSort: { key: '_statusRank', dir: 'asc' },
-    initialPageSize: 20,
     urlKey: 'f',
   });
 

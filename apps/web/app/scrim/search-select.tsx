@@ -2,28 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
+import { matches } from '@/lib/search';
 
 // 선수·회원을 고르는 검색 상자 — 셀렉트박스 대신. 이름 일부나 초성(ㅂㅌㅈ)으로 찾는다.
 
 export type SearchOption = { value: string; label: string; sub?: string };
 
-const CHO = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
-function choseong(s: string): string {
-  return [...s].map((ch) => {
-    const c = ch.charCodeAt(0) - 0xac00;
-    return c >= 0 && c < 11172 ? CHO[Math.floor(c / 588)] : ch;
-  }).join('');
-}
-const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
-
-export function matches(label: string, q: string): boolean {
-  const n = norm(q);
-  if (!n) return true;
-  const l = norm(label);
-  if (l.includes(n)) return true;
-  // 검색어가 전부 자음이면 초성으로 비교
-  return /^[ㄱ-ㅎ]+$/.test(n) && choseong(l).includes(n);
-}
+export { matches };
 
 export default function SearchSelect({
   options, value, onChange, placeholder = '이름 검색', emptyLabel, width = 'w-52', tone = 'normal', variant = 'dark',

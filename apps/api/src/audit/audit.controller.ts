@@ -17,12 +17,16 @@ export class AuditController {
     @Query('to') to?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('q') q?: string,
+    @Query('changes') changes?: string,
   ) {
     return this.svc.list({
       actorId: actorId ? parseInt(actorId, 10) : undefined,
       resource: resource || undefined,
       action: action || undefined,
       method: method || undefined,
+      q: q?.trim() || undefined,
+      changesOnly: changes === '1',
       from: from ? new Date(from) : undefined,
       to: to ? new Date(to) : undefined,
       limit: limit ? Math.min(parseInt(limit, 10), 200) : 50,

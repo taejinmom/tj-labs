@@ -30,6 +30,8 @@ export class AuditService {
     resource?: string;
     action?: string;
     method?: string;
+    q?: string;
+    changesOnly?: boolean;
     from?: Date;
     to?: Date;
     limit?: number;
@@ -40,6 +42,10 @@ export class AuditService {
     if (opts.resource) where.resource = opts.resource;
     if (opts.action) where.action = opts.action;
     if (opts.method) where.method = opts.method;
+    if (!opts.action && opts.changesOnly) where.action = { in: ['CREATE', 'UPDATE', 'DELETE'] };
+    if (opts.q) {
+      where.OR = [{ actorName: { contains: opts.q } }, { path: { contains: opts.q } }, { body: { contains: opts.q } }];
+    }
     if (opts.from || opts.to) {
       const createdAt: Record<string, Date> = {};
       if (opts.from) createdAt.gte = opts.from;

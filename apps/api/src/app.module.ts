@@ -9,6 +9,7 @@ import { AccessRequestsModule } from './access-requests/access-requests.module';
 import { LolbugiModule } from './lolbugi/lolbugi.module';
 import { LogsModule } from './logs/logs.module';
 import { SettingsModule } from './settings/settings.module';
+import { PreferencesModule } from './preferences/preferences.module';
 import { AuditModule } from './audit/audit.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -25,6 +26,7 @@ import { RolesGuard } from './auth/roles.guard';
     LogsModule,
     SettingsModule,
     AuditModule,
+    PreferencesModule,
     PrismaModule,
     AuthModule,
     AdminsModule,

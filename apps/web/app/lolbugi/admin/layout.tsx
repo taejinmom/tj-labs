@@ -1,10 +1,14 @@
 import AdminNav from './admin-nav';
+import { PrefsProvider } from '@/lib/prefs';
+import { loadPrefs } from '@/lib/prefs-server';
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="admin-theme">
-      <AdminNav />
-      {children}
-    </div>
+    <PrefsProvider initial={await loadPrefs()}>
+      <div className="admin-theme pb-20 md:pb-0">
+        <AdminNav />
+        {children}
+      </div>
+    </PrefsProvider>
   );
 }

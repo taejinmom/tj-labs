@@ -20,6 +20,7 @@ model Admin {
   name          String?
   avatarUrl     String?  @map("avatar_url")             // Google 프로필 사진 URL
   role          String   @default("ADMIN") // ADMIN | SUPER
+  preferences   String?                                // 개인 화면 설정 (JSON: 목록 한 페이지 개수 등)
 
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")

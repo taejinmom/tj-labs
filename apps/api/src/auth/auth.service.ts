@@ -58,9 +58,9 @@ export class AuthService implements OnApplicationBootstrap {
     const admin = await this.prisma.admin.findUnique({
       where: { username: dto.username.toLowerCase() },
     });
-    if (!admin) throw new UnauthorizedException('Invalid credentials');
+    if (!admin) throw new UnauthorizedException('아이디 또는 비밀번호가 맞지 않습니다');
     const ok = await bcrypt.compare(dto.password, admin.passwordHash);
-    if (!ok) throw new UnauthorizedException('Invalid credentials');
+    if (!ok) throw new UnauthorizedException('아이디 또는 비밀번호가 맞지 않습니다');
 
     await this.prisma.admin.update({
       where: { id: admin.id },

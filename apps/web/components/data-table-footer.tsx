@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { PAGE_SIZES } from '@/lib/use-table';
+import { PAGE_SIZES } from '@/lib/prefs';
 
 type Props = {
   page: number;
@@ -22,27 +22,31 @@ export function DataTableFooter({ page, totalPages, totalItems, pageSize, setPag
         <select
           value={pageSize}
           onChange={(e) => setPageSize(parseInt(e.target.value, 10))}
-          className="h-7 rounded border border-border bg-background px-2 text-xs"
+          aria-label="한 페이지 개수"
+          title="이번에만 적용 · 기본값은 내 설정에서"
+          className="h-9 rounded border border-border bg-background px-2 text-xs"
         >
-          {PAGE_SIZES.map((s) => (
+          {[...new Set([...PAGE_SIZES, pageSize])].sort((a, b) => a - b).map((s) => (
             <option key={s} value={s}>{s}개씩</option>
           ))}
         </select>
         <button
           type="button"
           onClick={() => setPage(Math.max(1, page - 1))}
+          aria-label="이전 페이지"
           disabled={page <= 1}
-          className="flex h-7 w-7 items-center justify-center rounded border border-border transition-colors hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
+          className="flex h-9 w-9 items-center justify-center rounded border border-border transition-colors hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
         >
-          <ChevronLeft className="h-3 w-3" />
+          <ChevronLeft className="h-4 w-4" />
         </button>
         <button
           type="button"
           onClick={() => setPage(Math.min(totalPages, page + 1))}
+          aria-label="다음 페이지"
           disabled={page >= totalPages}
-          className="flex h-7 w-7 items-center justify-center rounded border border-border transition-colors hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
+          className="flex h-9 w-9 items-center justify-center rounded border border-border transition-colors hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
         >
-          <ChevronRight className="h-3 w-3" />
+          <ChevronRight className="h-4 w-4" />
         </button>
       </div>
     </div>

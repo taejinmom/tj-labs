@@ -1,15 +1,16 @@
 'use client';
 
 import { useMemo, useCallback, useEffect, useState } from 'react';
-import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname } from 'next/navigation';
+import { usePrefs } from './prefs';
+import { matches } from './search';
 
 export type SortDir = 'asc' | 'desc';
 export type SortState<T> = { key: keyof T; dir: SortDir } | null;
 
-export const PAGE_SIZES = [10, 20, 30] as const;
-
 type Options<T> = {
-  initialPageSize?: number;
+  /** 검색 대상 글자 (예: (m) => `${m.name} ${m.lolId}`). 주면 query·setQuery 로 검색된다 (초성 가능) */
+  searchText?: (row: T) => string;
   initialSort?: SortState<T>;
   /**
    * URL query sync 네임스페이스. 지정 시 ?<key>_page=2&<key>_size=20&<key>_sort=name:asc 로 반영.
@@ -19,11 +20,12 @@ type Options<T> = {
 };
 
 export function useTable<T>(data: T[], opts: Options<T> = {}) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const { urlKey, initialPageSize = 10, initialSort = null } = opts;
+  const { urlKey, initialSort = null, searchText } = opts;
+  // 한 페이지 개수: 주소(이번에만) > 내 설정
+  const initialPageSize = usePrefs().prefs.pageSize;
 
   // ---- URL 모드 ----
   const pageParam = urlKey ? `${urlKey}_page` : null;
@@ -40,9 +42,13 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
     return initialSort;
   }, [urlSortRaw, initialSort]);
 
+  // 검색어는 한글 조합이 끊기지 않게 state 로 들고, 주소에는 따라 적기만 한다
+  const [query, setQueryState] = useState(urlKey ? searchParams.get(`${urlKey}_q`) ?? '' : '');
+
   // ---- 로컬 state 모드 ----
   const [localPage, setLocalPage] = useState(1);
-  const [localSize, setLocalSize] = useState(initialPageSize);
+  const [localSizeRaw, setLocalSize] = useState<number | null>(null);
+  const localSize = localSizeRaw ?? initialPageSize;
   const [localSort, setLocalSort] = useState<SortState<T>>(initialSort);
 
   // 통합 값
@@ -53,8 +59,8 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
   const sort = urlKey ? urlSort : localSort;
 
   const writeUrl = useCallback(
-    (patch: { page?: number; size?: number; sort?: SortState<T> }) => {
-      const params = new URLSearchParams(searchParams.toString());
+    (patch: { page?: number; size?: number; sort?: SortState<T>; q?: string }) => {
+      const params = new URLSearchParams(window.location.search);
       if (patch.page !== undefined) {
         if (patch.page === 1) params.delete(pageParam!);
         else params.set(pageParam!, String(patch.page));
@@ -67,16 +73,30 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
         if (patch.sort === null) params.delete(sortParam!);
         else params.set(sortParam!, `${String(patch.sort.key)}:${patch.sort.dir}`);
       }
+      if (patch.q !== undefined) {
+        if (patch.q) params.set(`${urlKey}_q`, patch.q);
+        else params.delete(`${urlKey}_q`);
+      }
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      // 화면 안에서만 바뀌는 값이라 서버를 다시 부르지 않는다
+      window.history.replaceState(null, '', qs ? `${pathname}?${qs}` : pathname);
     },
-    [searchParams, pageParam, sizeParam, sortParam, initialPageSize, router, pathname],
+    [urlKey, pageParam, sizeParam, sortParam, initialPageSize, pathname],
   );
 
   const setPage = useCallback(
     (p: number) => {
       if (urlKey) writeUrl({ page: p });
       else setLocalPage(p);
+    },
+    [urlKey, writeUrl],
+  );
+
+  const setQuery = useCallback(
+    (q: string) => {
+      setQueryState(q);
+      if (urlKey) writeUrl({ q, page: 1 });
+      else setLocalPage(1);
     },
     [urlKey, writeUrl],
   );
@@ -109,9 +129,10 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
   );
 
   // 정렬 적용
+  const found = searchText && query.trim() ? data.filter((r) => matches(searchText(r), query)) : data;
   const sorted = useMemo(() => {
-    if (!sort) return data;
-    const arr = [...data];
+    if (!sort) return found;
+    const arr = [...found];
     arr.sort((a, b) => {
       const av = (a as any)[sort.key];
       const bv = (b as any)[sort.key];
@@ -124,7 +145,7 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
       return sort.dir === 'asc' ? cmp : -cmp;
     });
     return arr;
-  }, [data, sort]);
+  }, [found, sort]);
 
   const totalItems = sorted.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
@@ -150,6 +171,8 @@ export function useTable<T>(data: T[], opts: Options<T> = {}) {
     toggleSort,
     totalPages,
     totalItems,
+    query,
+    setQuery,
   };
 }
 

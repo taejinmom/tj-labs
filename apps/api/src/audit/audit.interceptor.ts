@@ -14,6 +14,8 @@ const EXCLUDE_PATHS = [
   '/api/lolbugi/scrim-stats/sync',             // 상태 폴링 POST 중복 방지는 dedupe에서 처리
   '/api/lolbugi/scrim-stats/champions',        // 외부 CDN 메타
   '/api/access-requests/count-pending',
+  '/api/me/preferences',                       // 개인 화면 설정
+  '/api/lolbugi/scrim-stats/predict',          // 팀 짤 때마다 부르는 계산 (저장하는 것 없음)
 ];
 
 // GET 중에서도 특히 조회성 노이즈가 커서 완전 제외 (같은 경로의 변경 요청은 기록한다)
