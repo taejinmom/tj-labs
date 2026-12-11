@@ -151,3 +151,6 @@ export class DeeplolClient {
 export function isDeeplolCustom(queueId: number): boolean {
   return queueId >= 3100 && queueId <= 3230;
 }
+
+/** 한 판 10명 중 우리 모임 계정이 이만큼은 있어야 우리 내전으로 본다 (실측: 우리 판은 10명, 남의 판은 1명) */
+export const MIN_GROUP_PLAYERS = 5;

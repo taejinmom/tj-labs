@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { DeeplolClient, DeeplolMatch, isDeeplolCustom } from './deeplol.client';
+import { DeeplolClient, DeeplolMatch, MIN_GROUP_PLAYERS, isDeeplolCustom } from './deeplol.client';
 import { syncAllMemberProfiles } from './member-profile';
 import { ScrimStatsService } from './scrim-stats.service';
 
@@ -235,6 +235,67 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
       },
     });
     return found;
+  }
+
+  /**
+   * 딥롤이 목록을 주지 않는 30일 이전 내전 채우기 (한 번만 돌리는 작업 — src/cli/scrim-backfill.ts).
+   * 경기 번호는 라이엇 공식 API 에서, 경기 내용은 평소처럼 딥롤에서 가져온다.
+   * 라이엇이 주는 계정 id 는 API 키마다 달라 DB 의 puuid 를 쓸 수 없으므로 닉네임#태그로 다시 찾는다.
+   */
+  async backfill(apiKey: string, since: Date, log: (s: string) => void) {
+    const accounts = await this.prisma.lolAccount.findMany({
+      where: { OR: [{ inGroup: true }, { memberId: { not: null } }, { departed: true }] },
+    });
+    const ours = new Set(accounts.map((a) => a.puuid));
+    const riot = async <T>(path: string): Promise<T | null> => {
+      for (let i = 0; i < 4; i++) {
+        await new Promise((r) => setTimeout(r, 1300)); // 개발용 키 한도 2분 100회
+        const res = await fetch(`https://asia.api.riotgames.com${path}`, { headers: { 'X-Riot-Token': apiKey } });
+        if (res.ok) return (await res.json()) as T;
+        if (res.status === 404) return null;
+        if (res.status === 401 || res.status === 403) throw new Error('라이엇 API 키가 잘못됐거나 만료됐습니다');
+        await new Promise((r) => setTimeout(r, (Number(res.headers.get('retry-after')) || 5) * 1000));
+      }
+      throw new Error(`라이엇 API 응답 실패: ${path.split('?')[0]}`);
+    };
+
+    const ids = new Set<string>();
+    for (const [i, a] of accounts.entries()) {
+      const name = `${a.riotName}#${a.riotTag}`;
+      const me = await riot<{ puuid: string }>(
+        `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(a.riotName)}/${encodeURIComponent(a.riotTag)}`,
+      );
+      if (!me) { log(`[${i + 1}/${accounts.length}] ${name} — 라이엇에서 못 찾음 (닉네임 변경)`); continue; }
+      let n = 0;
+      for (let start = 0; ; start += 100) {
+        const page = (await riot<string[]>(
+          `/lol/match/v5/matches/by-puuid/${me.puuid}/ids?type=tourney&startTime=${Math.floor(since.getTime() / 1000)}&start=${start}&count=100`,
+        )) ?? [];
+        page.forEach((id) => ids.add(id));
+        n += page.length;
+        if (page.length < 100) break;
+      }
+      log(`[${i + 1}/${accounts.length}] ${name} — 내전 ${n}판 (딥롤 집계 ${a.groupGames ?? '-'}판)`);
+    }
+
+    const result = { found: ids.size, known: 0, saved: 0, otherClan: 0, notCustom: 0, failed: 0 };
+    const client = new DeeplolClient(Number(this.config.get('SCRIM_SYNC_DELAY_MS') ?? 1200));
+    for (const id of ids) {
+      if (await this.prisma.scrimMatch.findUnique({ where: { id }, select: { id: true } })) { result.known++; continue; }
+      try {
+        const m = await client.match(id);
+        if (!isDeeplolCustom(m.match_basic_dict.queue_id)) result.notCustom++;
+        else if (m.participants_list.filter((p) => ours.has(p.puu_id)).length < MIN_GROUP_PLAYERS) result.otherClan++;
+        else {
+          await this.saveMatch(m);
+          log(`저장 ${++result.saved}판째 — ${new Date(m.match_basic_dict.creation_timestamp * 1000).toISOString().slice(0, 10)}`);
+        }
+      } catch (e) {
+        result.failed++;
+        log(`실패 ${id}: ${(e as Error).message}`);
+      }
+    }
+    return result;
   }
 
   private async isKnown(id: string): Promise<boolean> {

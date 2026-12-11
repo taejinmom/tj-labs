@@ -929,45 +929,65 @@ function SynergyBox({ notes }: { notes: SynergyNote[] }) {
   );
 }
 
-// 맞라인 전적 — 같은 라인에 서는 두 사람이 예전에 맞붙은 기록 (2판 이상)
+// 맞라인 전적 — 라인마다 블루 vs 레드 한 줄. 막대가 길고 진한 쪽이 라인전 우위 (2판 이상 맞붙은 라인만)
 function MatchupBox({ notes }: { notes: MatchupNote[] }) {
-  const score = (b: number, r: number) => (
-    <span className="tabular-nums">
-      <span className={b > r ? 'font-bold text-white' : 'text-white/45'}>{fmt(b)}</span>
-      <span className="text-white/25"> : </span>
-      <span className={r > b ? 'font-bold text-white' : 'text-white/45'}>{fmt(r)}</span>
-    </span>
+  return (
+    <div className="rounded-xl bg-black/20 p-3.5 ring-1 ring-inset ring-white/[0.05] sm:p-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-white/80">
+          <Swords className="h-4 w-4 self-center" /> 맞라인 전적
+        </span>
+        <span className="text-xs text-white/45">두 사람이 같은 라인에서 만난 기록</span>
+      </div>
+      <div className="space-y-2">
+        {notes.map((n) => <MatchupRow key={n.laneKr} n={n} />)}
+      </div>
+    </div>
+  );
+}
+
+function MatchupRow({ n }: { n: MatchupNote }) {
+  const lane = KR_TO_LANE[n.laneKr];
+  const Icon = lane ? LANE_ICONS[lane] : Swords;
+  const lead = n.laneBlue > n.laneRed ? 'A' : n.laneBlue < n.laneRed ? 'B' : null;
+  const bluePct = n.laneGames > 0 ? (n.laneBlue / n.laneGames) * 100 : 50;
+  const name = (side: 'A' | 'B') => (
+    <div className={`min-w-0 ${side === 'B' ? 'text-right' : ''}`}>
+      <div className={`truncate text-base font-bold ${lead && lead !== side ? 'text-white/50' : side === 'A' ? 'text-sky-200' : 'text-rose-200'}`}>
+        {side === 'A' ? n.blue : n.red}
+      </div>
+      <div className="text-xs tabular-nums text-white/50">경기 {side === 'A' ? n.winBlue : n.winRed}승</div>
+    </div>
   );
   return (
-    <div className="rounded-xl bg-black/20 p-3.5 ring-1 ring-inset ring-white/[0.05]">
-      <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white/70">
-        <Swords className="h-3.5 w-3.5" /> 맞라인 전적
+    <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.05] sm:px-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+        {name('A')}
+        <div className="text-center">
+          <div className="flex items-center justify-center gap-1 text-xs text-white/60">
+            <Icon className="h-3.5 w-3.5" /> {n.laneKr} <span className="text-white/40">· {n.games}판</span>
+          </div>
+          {n.laneGames > 0 ? (
+            <div className="text-xl font-black leading-tight tabular-nums">
+              <span className={lead === 'B' ? 'text-white/40' : 'text-sky-300'}>{fmt(n.laneBlue)}</span>
+              <span className="px-1.5 text-white/25">:</span>
+              <span className={lead === 'A' ? 'text-white/40' : 'text-rose-300'}>{fmt(n.laneRed)}</span>
+            </div>
+          ) : <div className="text-xs text-white/40">라인전 기록 없음</div>}
+        </div>
+        {name('B')}
       </div>
-      <p className="mb-2.5 text-[11px] text-white/35">같은 라인으로 맞붙은 기록 · 왼쪽 블루 : 오른쪽 레드</p>
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="text-[10px] text-white/35">
-            <th className="pb-1 text-left font-normal">라인</th>
-            <th className="pb-1 text-right font-normal">블루</th>
-            <th className="pb-1 text-center font-normal">라인전</th>
-            <th className="pb-1 text-center font-normal">경기</th>
-            <th className="pb-1 text-left font-normal">레드</th>
-            <th className="pb-1 text-right font-normal">판</th>
-          </tr>
-        </thead>
-        <tbody>
-          {notes.map((n, i) => (
-            <tr key={i} className="border-t border-white/[0.04]">
-              <td className="py-1.5 text-white/50">{n.laneKr}</td>
-              <td className="py-1.5 text-right font-semibold text-sky-200">{n.blue}</td>
-              <td className="py-1.5 text-center">{score(n.laneBlue, n.laneRed)}</td>
-              <td className="py-1.5 text-center">{score(n.winBlue, n.winRed)}</td>
-              <td className="py-1.5 font-semibold text-rose-200">{n.red}</td>
-              <td className="py-1.5 text-right tabular-nums text-white/45">{n.games}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {n.laneGames > 0 && (
+        <>
+          <div className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+            <div className={lead === 'B' ? 'bg-sky-500/30' : 'bg-sky-500'} style={{ width: `${bluePct}%` }} />
+            <div className={`flex-1 ${lead === 'A' ? 'bg-rose-500/30' : 'bg-rose-500'}`} />
+          </div>
+          <div className={`mt-1.5 text-xs font-semibold ${lead === 'A' ? 'text-sky-300' : lead === 'B' ? 'text-right text-rose-300' : 'text-center text-white/55'}`}>
+            {lead ? `라인전 ${lead === 'A' ? n.blue : n.red} 우세` : '라인전 비슷함'}
+          </div>
+        </>
+      )}
     </div>
   );
 }

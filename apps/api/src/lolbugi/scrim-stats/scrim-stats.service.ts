@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { LaneSkill, LOCKED_TIER_WEIGHT, PREDICT_SCALE } from './lane-skill';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { tierName, tierScore } from './tier';
+import { MIN_GROUP_PLAYERS } from './deeplol.client';
 import { syncMemberProfile } from './member-profile';
 
 /**
@@ -95,7 +96,10 @@ export class ScrimStatsService {
       p.inGroup = p.inGroup || (a.inGroup && !(a.departed && !a.memberId)) || !!a.memberId;
       players.set(key, p);
     }
-    return { matches, players, members, keyOf };
+    // 같은 계정으로 다른 모임 내전에 나간 판은 뺀다 — 딥롤 내전이라는 것만으로는 우리 모임 판인지 알 수 없다
+    const ours = new Set(accounts.filter((a) => a.inGroup || a.memberId || a.departed).map((a) => a.puuid));
+    const own = matches.filter((m) => m.players.filter((p) => ours.has(p.puuid)).length >= MIN_GROUP_PLAYERS);
+    return { matches: own, players, members, keyOf };
   }
 
   /** 화면용 통계 (내부 계산 객체는 빼고 내보낸다) */
