@@ -25,6 +25,7 @@ class StatsTabsDto {
   @IsOptional() @IsBoolean() rivals?: boolean;
   @IsOptional() @IsBoolean() player?: boolean;
   @IsOptional() @IsBoolean() recent?: boolean;
+  @IsOptional() @IsBoolean() scorecard?: boolean;
   @IsOptional() @IsBoolean() accounts?: boolean;
 }
 

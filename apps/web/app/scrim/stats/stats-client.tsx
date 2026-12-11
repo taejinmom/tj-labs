@@ -171,17 +171,16 @@ const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 function rateClass(r: number, games: number, min: number) {
   if (games < min) return 'text-white/60';
   if (r >= 60) return 'text-emerald-400 font-semibold';
-  if (r >= 50) return 'text-sky-300';
-  if (r >= 40) return 'text-amber-300';
+  if (r >= 40) return 'text-white/85';
   return 'text-rose-400';
 }
 
-function Rate({ w, n, min }: { w: number; n: number; min: number }) {
+function Rate({ w, n, min, bare }: { w: number; n: number; min: number; bare?: boolean }) {
   const r = pct(w, n);
   return (
     <span className="inline-flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1.5" title={`${n}판 ${w}승`}>
       <span className={`tabular-nums ${rateClass(r, n, min)}`}>{r}%</span>
-      <ConfidenceTag games={n} />
+      {!bare && <ConfidenceTag games={n} />}
     </span>
   );
 }
@@ -215,7 +214,7 @@ function Card({ title, Icon, children, right }: { title: string; Icon?: typeof A
     <section className="scrim-panel scrim-rise min-w-0 p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
-          {Icon && <Icon className="h-4 w-4 text-violet-300" />} {title}
+          {Icon && <Icon className="h-4 w-4 text-white/60" />} {title}
         </h2>
         {right}
       </div>
@@ -238,7 +237,7 @@ export default function StatsClient({
     TABS.reduce((acc, t) => ({ ...acc, [t.id]: true }), {} as Record<TabId, boolean>),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const minGames = Number(url.get('min')) || 3;
+  const minGames = Number(url.get('min')) || 5;
   const focus = url.get('player');
   const setFocus = (k: string) => url.set({ player: k }, true);
   const asked = TABS.find((t) => t.id === url.get('tab'))?.id ?? 'overview';
@@ -320,18 +319,16 @@ export default function StatsClient({
   return (
     <>
       <PageHeader
-        kicker="Scrim · Stats"
-        title="랭킹 · 통계"
+        title="통계"
         sub={
           <>
-            <Chip className="!text-white/80">내전 {(view ?? summary).totals.matches}판 기준</Chip>
-            <Chip>{fmtDate((view ?? summary).totals.from)} ~ {fmtDate((view ?? summary).totals.to)}</Chip>
-            {summary.lastSync && <Chip>마지막 수집 {new Date(summary.lastSync.startedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Chip>}
+            내전 {(view ?? summary).totals.matches}판 · {fmtDate((view ?? summary).totals.from)} ~ {fmtDate((view ?? summary).totals.to)}
+            {summary.lastSync && <> · 수집 {new Date(summary.lastSync.startedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</>}
           </>
         }
         right={
         <div className="flex items-center gap-2">
-          <button type="button" onClick={startSync} disabled={syncing} className="scrim-btn disabled:opacity-50">
+          <button type="button" onClick={startSync} disabled={syncing} className="scrim-ghost disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? `수집 중 · ${progress || '준비'}` : '새 기록 가져오기'}
           </button>
@@ -354,7 +351,7 @@ export default function StatsClient({
           <button key={id} type="button" onClick={() => { if (id !== tab) url.openTab(id); }} aria-current={tab === id ? 'page' : undefined}
             className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[13px] transition-all ${
               tab === id ? 'bg-white/10 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)]' : 'text-white/65 hover:bg-white/[0.04] hover:text-white'}`}>
-            <Icon className="h-3.5 w-3.5" /> {label}
+            <Icon className="hidden h-3.5 w-3.5 sm:block" /> {label}
             {!tabVis[id] && isSuper && (
               <span className="rounded border border-rose-400/40 bg-rose-400/10 px-1 text-xs text-rose-400">숨김</span>
             )}
@@ -377,7 +374,7 @@ export default function StatsClient({
           {MIN_TABS.includes(tab) && (
             <label className="flex items-center gap-1.5 text-[13px] text-white/70">
               최소 판수
-              <select value={minGames} onChange={(e) => url.set({ min: e.target.value === '3' ? '' : e.target.value })}
+              <select value={minGames} onChange={(e) => url.set({ min: e.target.value === '5' ? '' : e.target.value })}
                 className="h-9 rounded-lg border border-white/10 bg-black/40 px-1.5 text-[13px] text-white">
                 {[1, 3, 5, 10].map((n) => <option key={n} value={n}>{n}판</option>)}
               </select>
@@ -450,9 +447,9 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
       <Card title={month ? `${month.month} 이달의 기록` : '이달의 기록'} Icon={Crown}>
         {month ? (
           <ul className="space-y-2 text-sm">
-            <li>🎮 내전 <b>{month.games}판</b> · 참가 {month.players}명</li>
-            {month.mvp && <li>👑 MVP · AI 점수 평균 <b>{month.mvp.name}</b> — {month.mvp.avgAi}점 · {month.mvp.games}판</li>}
-            {month.mostPlayed && <li>🔥 최다 출전 <b>{month.mostPlayed.name}</b> — {month.mostPlayed.games}판</li>}
+            <li>내전 <b>{month.games}판</b> · 참가 {month.players}명</li>
+            {month.mvp && <li>MVP · AI 점수 평균 <b>{month.mvp.name}</b> — {month.mvp.avgAi}점 · {month.mvp.games}판</li>}
+            {month.mostPlayed && <li>최다 출전 <b>{month.mostPlayed.name}</b> — {month.mostPlayed.games}판</li>}
             {month.bestWinRate && <li>📈 최고 승률(5판↑) <b>{month.bestWinRate.name}</b> — {month.bestWinRate.winRate}% · {month.bestWinRate.games}판</li>}
             {month.bestDuo && <li>🤝 최고 궁합(3판↑) <b>{month.bestDuo.a} + {month.bestDuo.b}</b> — {month.bestDuo.winRate}% · {month.bestDuo.games}판</li>}
           </ul>
@@ -520,7 +517,7 @@ function Overview({ summary, minGames }: { summary: Summary; minGames: number })
               <td className={td}>{p.name}</td>
               <td className={td}>{p.games30d}</td>
               <td className={td}>{p.games}</td>
-              <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
+              <td className={td}><Rate w={p.wins} n={p.games} min={minGames} bare /></td>
               <td className={td}><Form form={p.recentForm} /></td>
             </tr>
           )}
@@ -588,7 +585,7 @@ function Ranking({ players, minGames, onPick }: { players: Player[]; minGames: n
               <td className={td}><button type="button" className="font-semibold text-white hover:underline">{p.name}</button></td>
               <td className={`${td} ${wide}`}><TierBadge tier={p.baseTier} /><span className="ml-1.5 text-xs text-white/60">{p.soloTier ? '솔랭' : p.currentTier ? '회원 정보' : '추정'}</span></td>
               <td className={`${td} tabular-nums`}>{p.games}</td>
-              <td className={td}><Rate w={p.wins} n={p.games} min={minGames} /></td>
+              <td className={td}><Rate w={p.wins} n={p.games} min={minGames} bare /></td>
               <td className={`${td} tabular-nums`}>{p.kda}</td>
               <td className={`${td} ${wide} tabular-nums`}>{p.avgAi}</td>
             </tr>
@@ -621,19 +618,20 @@ function Lanes({ summary, minGames, onPick }: { summary: Summary; minGames: numb
       <div className="mb-2 flex flex-wrap items-center gap-1">
         {POS.map((p) => (
           <button key={p} type="button" aria-pressed={pos === p} onClick={() => url.set({ pos: p === 'TOP' ? '' : p })}
-            className={`rounded-lg px-3 py-1.5 text-[13px] transition-colors ${pos === p ? 'bg-violet-400/20 font-semibold text-white ring-1 ring-inset ring-violet-300/40' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}>
+            className={`rounded-lg px-3 py-1.5 text-[13px] transition-colors ${pos === p ? 'bg-white/15 font-semibold text-white ring-1 ring-inset ring-white/30' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}>
             {POS_KR[p]}
           </button>
         ))}
-        <span className="text-xs text-white/65">라인 레이팅 높은 순</span>
+        <span className="text-xs text-white/65">티어에 내전 라인전 결과를 더한 레이팅 순</span>
       </div>
-      <Table head={['#', '선수', { label: '판', className: wide }, '승률', '라인전 승률', ...['CS 차', '라인 점수', 'KDA', 'AI 점수'].map((label) => ({ label, className: wide }))]}>
+      <Table head={['#', '선수', '레이팅', { label: '판', className: wide }, '승률', '라인전 승률', ...['CS 차', '라인 점수', 'KDA', 'AI 점수'].map((label) => ({ label, className: wide }))]}>
         {t.data.map((x, i) => (
           <Fragment key={x.key}>
-            {i === cut && <ShortRow min={minGames} cols={9} />}
+            {i === cut && <ShortRow min={minGames} cols={10} />}
             <tr className={`cursor-pointer ${x.rank ? '' : 'opacity-60'}`} onClick={() => onPick(x.key)}>
               <td className={`${td} tabular-nums`}>{x.rank ?? '-'}</td>
               <td className={td}><button type="button" className="font-semibold text-white hover:underline">{x.name}</button></td>
+              <td className={`${td} tabular-nums`}>{Math.round(x.laneRating)}</td>
               <td className={`${td} ${wide} tabular-nums`}>{x.games}</td>
               <td className={td}><Rate w={x.wins} n={x.games} min={minGames} /></td>
               <td className={td}><Rate w={x.laneWins} n={x.laneGames} min={minGames} /></td>
@@ -797,6 +795,7 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
   // 명단(players)은 전체 기록, 성적(p)은 고른 기간
   const key = players.some((x) => x.key === focus) ? focus : players[0]?.key ?? '';
   const select = <PlayerSelect players={players} value={key} onChange={setFocus} />;
+  if (focus && key !== focus) return <div className="space-y-4"><PlayerSelect players={players} value="" onChange={setFocus} /><p className="scrim-panel p-5 text-sm text-white/70">내전 기록이 없는 선수예요</p></div>;
   const p = summary.players.find((x) => x.key === key);
   if (!p) return <div className="space-y-4">{select}<p className="scrim-panel p-5 text-sm text-white/70">이 기간에 뛴 기록이 없어요</p></div>;
   const groupKeys = new Set(players.map((x) => x.key));
@@ -938,6 +937,8 @@ function Recent({ period, players, focus, setFocus, champ }: {
     return () => { clearTimeout(timer); ac.abort(); };
   }, [ask, players]); // players 가 바뀌면(새로 수집) 다시 받는다
   const data = got && got !== 'error' ? got : { total: 0, rows: [] };
+  // 없는 쪽 주소면 첫 쪽으로
+  useEffect(() => { if (data.total > 0 && (page - 1) * pageSize >= data.total) url.set({ t_page: '' }); }, [data.total, page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = {
     page, pageSize, query, totalItems: data.total, totalPages: Math.max(1, Math.ceil(data.total / pageSize)),
     setPage: (n: number) => { url.set({ t_page: n > 1 ? String(n) : '' }); window.scrollTo({ top: 0 }); },
@@ -957,7 +958,7 @@ function Recent({ period, players, focus, setFocus, champ }: {
         <div key={g.id} className="scrim-panel scrim-rise p-3.5">
           <div className="mb-2 flex items-center justify-between text-xs text-white/65">
             <span>{new Date(g.playedAt).toLocaleString('ko-KR')} · {g.name ?? '내전'} · {Math.floor(g.durationSec / 60)}분</span>
-            <span>{g.id}</span>
+            
           </div>
           <div className="grid gap-2 md:grid-cols-2">
             {(['BLUE', 'RED'] as const).map((side) => {

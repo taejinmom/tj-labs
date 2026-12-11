@@ -87,19 +87,17 @@ export function Panel({
 }
 
 export function PageHeader({
-  kicker, title, sub, right,
+  title, sub, right,
 }: {
-  kicker: string;
   title: string;
   sub?: React.ReactNode;
   right?: React.ReactNode;
 }) {
   return (
-    <header className="scrim-rise mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="scrim-rise mb-4 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">{kicker}</div>
-        <h1 className="scrim-title mt-1 text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
-        {sub && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/50">{sub}</div>}
+        <h1 className="scrim-title text-2xl font-black tracking-tight sm:text-3xl">{title}</h1>
+        {sub && <div className="mt-1 text-sm text-white/65">{sub}</div>}
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </header>

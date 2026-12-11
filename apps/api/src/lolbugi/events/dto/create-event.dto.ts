@@ -35,6 +35,7 @@ export class CreateEventDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(100_000_000)
   totalFee?: number;
 
   @IsOptional()

@@ -9,7 +9,7 @@ export type Entry = {
 };
 export type Reading = { lines: number; entries: Entry[]; skipped: string[] };
 
-type Person = { name: string; hints: string[]; note?: boolean };
+type Person = { name: string; hints: string[]; note?: boolean; loose?: boolean }; // loose: @·번호 없이 낱말로만 적힌 사람
 type Line = { people: Person[]; strong: boolean };
 
 const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
@@ -31,7 +31,7 @@ function tidy(line: string): string {
 function plainNames(text: string, numbered: boolean, known: Set<string>): { people: Person[]; sure: boolean } | null {
   const one = text.replace(/[.!?~]+$/, '').trim();
   if (!one) return null;
-  const person = (name: string): Person => ({ name, hints: [name] });
+  const person = (name: string): Person => ({ name, hints: [name], loose: !numbered });
   if (known.has(norm(one))) return { people: [person(one)], sure: true };
   if (ABSENT.test(text)) return null;
   const body = one.replace(/^[^:：]{1,8}[:：]\s*/, '');
@@ -90,7 +90,8 @@ function knownOf(members: RosterMember[]): Set<string> {
 
 function readPeople(text: string, members: RosterMember[]): { people: Person[]; lines: number; skipped: string[]; strong: boolean } {
   const known = knownOf(members);
-  const rows = text.split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ raw: raw.trim(), read: readLine(raw, known) }));
+  // 한 줄에 「1.이름 2.이름」으로 이어 쓴 것도 줄을 나눠 읽는다
+  const rows = text.replace(/[ \t]+(?=\d{1,2}[.)]\s*@?[가-힣])/g, '\n').split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ raw: raw.trim(), read: readLine(raw, known) }));
   // 구인글 모양(@·번호·이름/년생)이 있는 글이면, 그 모양이 아닌 낯선 낱말 한 줄은 머리말로 본다
   const strong = rows.some((r) => r.read?.strong);
   const used = rows.filter((r) => r.read && (r.read.sure || !strong));
@@ -121,16 +122,33 @@ export function readRoster(text: string, members: RosterMember[]): Reading {
     const both = byName.filter((m) => byId.includes(m));
     const found = both.length > 0 ? both : byName.length > 0 ? byName : byId;
     if (found.length === 0) return null;
-    if (found.length > 1 || p.note) return { raw: p.name, status: 'check', candidates: found.map((m) => m.id) };
+    // 공지에 적힌 챔피언 이름 등이 롤 아이디와 겹칠 수 있다
+    const guess = p.loose && byName.length === 0 && !p.name.includes('#');
+    if (found.length > 1 || p.note || guess) return { raw: p.name, status: 'check', candidates: found.map((m) => m.id) };
     if (taken.has(found[0].id)) return { raw: p.name, status: 'dup', id: found[0].id, candidates: [] };
     taken.add(found[0].id);
     return { raw: p.name, status: 'hit', id: found[0].id, candidates: [] };
   });
+  // 글에 이름이 있는데 빠뜨린 사람과, 못 온다고 적힌 사람은 묻는다
+  const extra: Entry[] = [];
+  const asked = new Set(entries.flatMap((e) => (e?.status === 'check' ? e.candidates : [])));
+  for (const line of text.split(/\r?\n/)) {
+    for (const m of members) {
+      if (m.name.length < 2 || !new RegExp(`(^|[^가-힣])${m.name.replace(/[^가-힣\w]/g, '.')}님?(?![가-힣])`).test(line)) continue;
+      if (ABSENT.test(line)) {
+        const at = entries.findIndex((e) => e?.status === 'hit' && e.id === m.id);
+        if (at >= 0) { entries[at] = { raw: `${m.name} (${line.trim().slice(0, 20)})`, status: 'check', candidates: [m.id] }; taken.delete(m.id); asked.add(m.id); }
+      } else if (!taken.has(m.id) && !asked.has(m.id) && !people.some((p) => norm(p.name) === norm(m.name))) {
+        asked.add(m.id);
+        extra.push({ raw: line.trim().slice(0, 40), status: 'check', candidates: [m.id] });
+      }
+    }
+  }
   // 정확히 맞은 사람을 뺀 나머지에서만 비슷한 사람을 찾는다
   const seen = new Set<string>();
   return {
     lines, skipped,
-    entries: people.map((p, i): Entry => {
+    entries: [...people.map((p, i): Entry => {
       const e = entries[i];
       const raw = p.name, n = norm(raw);
       if (e?.status === 'check') {
@@ -149,7 +167,7 @@ export function readRoster(text: string, members: RosterMember[]): Reading {
         return mn.includes(n) || n.includes(mn) || nearlySame(mn, n) || (!!m.lolId && norm(gameName(m.lolId)).includes(n));
       });
       return { raw, status: near.length > 0 ? 'check' : 'missing', candidates: near.map((m) => m.id) };
-    }),
+    }), ...extra],
   };
 }
 

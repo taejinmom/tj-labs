@@ -34,6 +34,7 @@ export function feeStatusFor(
     if (cmp > 0) return fee?.status === 'PAID' ? 'PAID' : null;
   }
   if (fee) return fee.status as FeeStatus;
+  if (periodCompare(period, getCurrentPeriod(member.joinedAt)) < 0) return null; // 가입 전 분기
   return suggestFeeFor(member.joinedAt, period) === 0 ? 'EXEMPT' : 'NONE';
 }
 

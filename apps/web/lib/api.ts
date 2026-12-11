@@ -1,4 +1,5 @@
 import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 
 // 서버에서만 쓰는 내부 주소(API_INTERNAL_URL)가 있으면 우선 사용 — 운영에선 Docker 망의 api:3001
 const API_BASE =
@@ -16,7 +17,7 @@ export async function serverFetch(
 ): Promise<Response> {
   const h = headers();
   const cookieHeader = h.get('cookie') ?? '';
-  return fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       ...(init?.headers ?? {}),
@@ -24,4 +25,7 @@ export async function serverFetch(
     },
     cache: 'no-store',
   });
+  // 로그인이 풀렸으면 빈 화면 대신 로그인으로
+  if (res.status === 401) redirect('/login');
+  return res;
 }

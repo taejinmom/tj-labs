@@ -128,7 +128,7 @@ const BALANCE_TOLERANCE = 2.5;
 const COST_TOLERANCE = 1;
 const LANE_GAP_FREE = 2; // 맞라인 격차는 2단계까지 봐준다
 const LANE_GAP_WEIGHT = [0.25, 0.35, 0.25, 0.25, 0.25]; // 정글 격차가 승패에 가장 크게 이어졌다
-export function buildLineup(scored: Scored[], rules: Rules = NO_RULES, avoid?: string): { A: Slots; B: Slots } | { problem: string } {
+export function buildLineup(scored: Scored[], rules: Rules = NO_RULES, avoid: string[] = []): { A: Slots; B: Slots } | { problem: string } {
   const n = scored.length;
   const sizeA = Math.ceil(n / 2);
   const nameOf = new Map(scored.map((m) => [m.id, m.name]));
@@ -136,14 +136,14 @@ export function buildLineup(scored: Scored[], rules: Rules = NO_RULES, avoid?: s
   if (problem) return { problem };
   const pairs = rules.pairs.filter((p) => nameOf.has(p.a) && nameOf.has(p.b));
 
-  const collect = (avoidKey?: string) => {
+  const collect = (avoidKeys: string[] = []) => {
     const splits: [Placement[], Placement[]][] = [];
     const add = (chosen: number[]) => {
       const a = scored.filter((_, i) => chosen.includes(i));
       const b = scored.filter((_, i) => !chosen.includes(i));
       const inA = new Set(a.map((m) => m.id));
       if (pairs.some((p) => (inA.has(p.a) === inA.has(p.b)) !== (p.kind === 'same'))) return;
-      if (avoidKey && splitKey(a.map((m) => m.id), b.map((m) => m.id)) === avoidKey) return;
+      if (avoidKeys.length > 0 && avoidKeys.includes(splitKey(a.map((m) => m.id), b.map((m) => m.id)))) return;
       splits.push([placements(a, rules.lanes), placements(b, rules.lanes)]);
     };
     const pick = (start: number, chosen: number[]) => {
@@ -155,8 +155,8 @@ export function buildLineup(scored: Scored[], rules: Rules = NO_RULES, avoid?: s
     return splits.filter(([a, b]) => a.length > 0 && b.length > 0);
   };
   let splits = collect(avoid);
-  // 다른 편성이 하나도 없을 때만 직전과 같은 편성을 허용한다
-  if (splits.length === 0 && avoid) splits = collect();
+  // 다른 편성이 하나도 없을 때만 같은 편성을 허용한다
+  if (splits.length === 0 && avoid.length > 0) splits = collect();
   if (splits.length === 0) return { problem: '고정 조건을 모두 지키는 편성이 없어요. 조건을 하나 빼 주세요.' };
 
   const unfair = (a: Placement, b: Placement) => {

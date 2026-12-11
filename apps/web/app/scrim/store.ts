@@ -2,7 +2,7 @@
 import { LANES, type Lane, type PairRule, type Rules, type Slots, type Teams, type Variant, playerIds } from './lineup';
 import type { Reading } from './roster';
 
-const KEY = 'lolbugi.scrim.v1';
+export const SAVE_KEY = 'lolbugi.scrim.v1';
 
 export type Saved = {
   selected: number[]; // 온 순서 — 앞 10명이 뛰고 나머지가 대기
@@ -79,8 +79,8 @@ export function restore(raw: string | null, members: Set<number>, day = today())
 
 // 저장소를 못 쓰는 브라우저(비공개 창 등)에서도 화면은 그대로 돌아가야 한다
 export function load(members: Set<number>): Saved {
-  try { return restore(localStorage.getItem(KEY), members); } catch { return emptySaved(); }
+  try { return restore(localStorage.getItem(SAVE_KEY), members); } catch { return emptySaved(); }
 }
 export function save(s: Saved) {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 저장만 건너뛴다 */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* 저장만 건너뛴다 */ }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Copy } from 'lucide-react';
@@ -146,6 +146,9 @@ export default function FeesClient({ data }: { data: FeesData }) {
     searchText: (r) => r.name,
   });
   const sortBy = (k: keyof TableRow) => { setHeld(new Map()); t.toggleSort(k); };
+
+  // 검색으로 가려진 사람까지 납부되지 않게, 검색어가 바뀌면 고른 것을 푼다
+  useEffect(() => { setPicked(new Set()); }, [t.query]);
 
   // 한 번에 납부 — 기준 금액이 있는 미납자만 고를 수 있다
   const canPick = (r: Row) => isUnpaid(r.status) && r.suggested > 0;

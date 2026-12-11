@@ -121,9 +121,9 @@
 :root, .dark {
   --legacy-bg: #0b0c10;
   --legacy-fg: #e7e9ea;
-  --legacy-accent: #5eead4;
+  --legacy-accent: var(--foreground);
   --legacy-muted: #9ca3af;
-  --legacy-border: #1f2937;
+  --legacy-border: var(--border);
 }
 
 /* 다크 테마일 때 body 배경을 레거시 다크로 (기존 UI와 톤 맞추기) */
@@ -408,19 +408,18 @@ input[type="number"] {
 .scrim-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
   padding: 0.55rem 1.1rem; border-radius: 0.65rem;
-  font-weight: 700; font-size: 0.85rem; color: #fff; cursor: pointer;
-  /* 형광 그라데이션 대신 차분한 단색 */
-  background: oklch(0.4 0.01 265);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.12) inset;
+  font-weight: 700; font-size: 0.9rem; color: #0a0a0a; cursor: pointer; min-height: 40px;
+  /* 운영 화면과 같은 흰 주 버튼 — 한 화면에 하나만 */
+  background: #fafafa;
   transition: background 0.2s ease, transform 0.15s ease, opacity 0.15s ease;
 }
-.scrim-btn:hover:not(:disabled) { background: oklch(0.47 0.01 265); transform: translateY(-1px); }
+.scrim-btn:hover:not(:disabled) { background: #e5e5e5; }
 .scrim-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 .scrim-btn:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
 
 .scrim-ghost {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
-  padding: 0.5rem 0.8rem; border-radius: 0.65rem; font-size: 0.8rem; cursor: pointer;
+  padding: 0.5rem 0.8rem; border-radius: 0.65rem; font-size: 0.85rem; cursor: pointer; min-height: 36px;
   color: rgb(255 255 255 / 0.7); border: 1px solid rgb(255 255 255 / 0.1);
   background: rgb(255 255 255 / 0.03);
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -438,4 +437,10 @@ input[type="number"] {
 
 @media (prefers-reduced-motion: reduce) {
   .scrim-theme::before, .scrim-rise, .scrim-pop { animation: none; }
+}
+
+/* 휴대폰: 누르기 쉬운 크기, 입력할 때 화면이 확대되지 않게 16px */
+@media (max-width: 640px) {
+  .scrim-ghost { min-height: 40px; }
+  .form-input, .scrim-input, input[type='text'], input[type='search'], input[type='number'], input[type='password'] { font-size: 16px !important; }
 }

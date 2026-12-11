@@ -25,7 +25,10 @@ export type PredictResult = {
   teamSynergy?: { A: TeamSynergy; B: TeamSynergy };
 };
 
-export function verdictOf(r: PredictResult | 'error' | null) {
+export type Predicted = PredictResult | 'error' | 'uneven' | null; // uneven: 두 팀 인원이 달라 승률을 말할 수 없음
+
+export function verdictOf(r: Predicted) {
+  if (r === 'uneven') return { label: '두 팀 인원이 달라요', tone: 'text-amber-200 ring-amber-300/40' };
   if (!r) return { label: '계산 중', tone: 'text-white/70 ring-white/15' };
   if (r === 'error') return { label: '승률 계산 실패', tone: 'text-amber-200 ring-amber-300/40' };
   const skew = Math.abs(r.probA - 50), side = r.probA > 50 ? '블루' : '레드';
@@ -38,7 +41,7 @@ const probs = (r: PredictResult) => {
   const a = Math.round(r.probA * 10) / 10;
   return [a, Math.round((100 - a) * 10) / 10] as const;
 };
-export const probText = (r: PredictResult | 'error' | null) => (r && r !== 'error' ? `블루 ${probs(r)[0]}% : ${probs(r)[1]}% 레드` : verdictOf(r).label);
+export const probText = (r: Predicted) => (r && typeof r !== 'string' ? `블루 ${probs(r)[0]}% : ${probs(r)[1]}% 레드` : verdictOf(r).label);
 
 /** 편성이 바뀔 때마다 예상 승률을 다시 받는다 */
 function usePredict(v: Variant): PredictResult | 'error' | null {
@@ -81,11 +84,12 @@ export function LineupBoard({
   onConfirm: () => void;
   onUnconfirm: () => void;
   onNext: () => void;
-  onPredict: (r: PredictResult | 'error' | null) => void;
+  onPredict: (r: Predicted) => void;
 }) {
-  const result = usePredict(v);
+  const got = usePredict(v);
+  const result: Predicted = slotIds(v.A).length === slotIds(v.B).length ? got : 'uneven';
   useEffect(() => { onPredict(result); }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ok = result && result !== 'error' ? result : null;
+  const ok = got && got !== 'error' ? got : null;
   const name = (id: number) => byId.get(id)?.name ?? '?';
   const matchups = (ok?.notes.filter((n) => n.kind === 'matchup') ?? []) as MatchupNote[];
   const { removed, added } = diffFrom(v, selected);
@@ -96,12 +100,11 @@ export function LineupBoard({
   const seat = (side: Side, lane: Lane, mu?: MatchupNote) => {
     const spot = slotSpot(side, lane);
     const id = v[side][lane];
-    const blueTen = mu ? Math.round((mu.laneBlue / mu.laneGames) * 10) : 0;
-    const own = side === 'A' ? blueTen : 10 - blueTen;
+    const own = mu ? (side === 'A' ? mu.laneBlue : mu.laneRed) : 0;
     return (
       <Seat dndId={`${v.id}|${spot}`} side={side} lane={lane} member={id != null ? byId.get(id) ?? null : null}
         picked={picked === spot} picking={picked != null} fixed={id != null && rules.lanes[id] === lane} onPress={() => onSpot(spot)}
-        matchup={mu && { own, opp: 10 - own, games: mu.laneGames }} />
+        matchup={mu && { own, opp: mu.laneGames - own, games: mu.laneGames }} />
     );
   };
 
@@ -144,22 +147,20 @@ export function LineupBoard({
               added.length > 0 && `${added.map(name).join('·')} 추가`,
             ].filter(Boolean).join(' / ')}
           </span>
-          <button type="button" onClick={onFill} className="scrim-btn !py-1.5">
+{confirmed ? <span className="text-white/75">확정한 판은 그대로 두고 다음 판부터 반영돼요</span> : <button type="button" onClick={onFill} className="scrim-btn !py-1.5">
             <UserPlus className="h-4 w-4" /> {removed.some((id) => playerIds(v).includes(id)) ? '빠진 자리만 채우기' : '이 편성에 반영'}
-          </button>
+          </button>}
         </div>
       )}
 
       <WinBar result={result} countA={slotIds(v.A).length} countB={slotIds(v.B).length} />
 
-      <div className="px-3 pb-2 text-center text-xs sm:px-5 sm:text-sm" aria-live="polite">
-        {picked ? (
-          <span className="font-semibold text-amber-200">
-            {pickedId != null ? name(pickedId) : '빈 자리'} 선택됨 · 바꿀 자리를 누르세요
-            <button type="button" onClick={() => onSpot(picked)} className="ml-2 underline underline-offset-2">취소</button>
-          </span>
-        ) : <span className="text-white/60">두 사람을 차례로 누르거나 끌어서 자리 바꾸기</span>}
-      </div>
+      {picked && (
+        <div className="px-3 pb-2 text-center text-sm font-semibold text-amber-200 sm:px-5" aria-live="polite">
+          {pickedId != null ? name(pickedId) : '빈 자리'} 선택됨 · 바꿀 자리를 누르세요
+          <button type="button" onClick={() => onSpot(picked)} className="ml-2 underline underline-offset-2">취소</button>
+        </div>
+      )}
 
       {/* 라인별 맞대결 */}
       <div className="space-y-2 px-2.5 pb-4 sm:px-5">
@@ -180,6 +181,7 @@ export function LineupBoard({
           );
         })}
 
+        {!picked && <p className="text-center text-xs text-white/60">두 사람을 차례로 누르거나 끌어서 자리 바꾸기</p>}
         {v.bench.length > 0 && (
           <div className="!mt-4 rounded-xl bg-black/25 p-3 ring-1 ring-inset ring-white/[0.06]">
             <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-white/80">
@@ -229,7 +231,7 @@ function Seat({ dndId, side, lane, member, matchup, picked, picking, fixed, onPr
   if (!member) {
     return (
       <button ref={seat.ref} type="button" onClick={onPress} aria-label={`${where} 빈 자리`} disabled={!picking}
-        className={`flex h-[84px] w-full items-center rounded-xl border border-dashed border-white/15 px-3 text-sm text-white/60 sm:h-24 ${blue ? 'justify-end' : ''} ${picking ? 'hover:bg-white/[0.06]' : ''} ${mark ?? ''}`}>
+        className={`flex h-[92px] w-full items-center rounded-xl border border-dashed border-white/15 px-3 text-sm text-white/60 sm:h-[104px] ${blue ? 'justify-end' : ''} ${picking ? 'hover:bg-white/[0.06]' : ''} ${mark ?? ''}`}>
         {picking ? '여기로 옮기기' : '빈 자리'}
       </button>
     );
@@ -251,15 +253,15 @@ function Seat({ dndId, side, lane, member, matchup, picked, picking, fixed, onPr
       onClick={onPress}
       aria-pressed={picked}
       aria-label={`${where} ${member.name}`}
-      className={`relative flex h-[84px] w-full cursor-grab items-center gap-2 overflow-hidden rounded-xl px-3 transition-all active:cursor-grabbing sm:h-24 sm:gap-3 sm:px-4 ${TOUCH} ${
+      className={`relative flex h-[92px] w-full cursor-grab items-center gap-2 overflow-hidden rounded-xl px-3 transition-all active:cursor-grabbing sm:h-[104px] sm:gap-3 sm:px-4 ${TOUCH} ${
         blue ? 'flex-row-reverse bg-gradient-to-l from-sky-500/25 to-sky-500/[0.05]' : 'bg-gradient-to-r from-rose-500/25 to-rose-500/[0.05]'
       } ${mark ?? `ring-1 ring-inset ${blue ? 'ring-sky-300/25 hover:ring-sky-300/60' : 'ring-rose-300/25 hover:ring-rose-300/60'}`} ${seat.isDragging ? 'opacity-30' : ''}`}
     >
       <span className={`absolute inset-y-2 w-1 rounded-full ${blue ? 'right-0 bg-sky-400' : 'left-0 bg-rose-400'}`} />
       <div className={`min-w-0 flex-1 ${blue ? 'text-right' : 'text-left'}`}>
-        <div className="truncate text-lg font-extrabold leading-tight tracking-tight text-white sm:text-2xl">{member.name}</div>
+        <div className="truncate text-lg font-extrabold leading-tight tracking-tight text-white sm:text-3xl">{member.name}</div>
         <div className={`mt-1 flex items-center gap-1.5 overflow-hidden ${blue ? 'justify-end' : ''}`}>
-          <TierChip tier={member.tierDisplay} size="xs" />
+          <TierChip tier={member.tierDisplay} size="md" />
           {fixed && <span className="whitespace-nowrap text-xs text-white/75">라인 고정</span>}
           {offLane && !fixed && (
             <span className="hidden whitespace-nowrap text-xs text-amber-200/90 sm:inline">
@@ -268,15 +270,15 @@ function Seat({ dndId, side, lane, member, matchup, picked, picking, fixed, onPr
           )}
         </div>
         {reason && (
-          <div className="mt-1 truncate text-xs tabular-nums text-white/70">
+          <div className="mt-1 truncate text-xs tabular-nums text-white/70 sm:text-sm">
             {reason.slice(0, 2).join(' · ')}{reason[2] && <span className="hidden sm:inline"> · {reason[2]}</span>}
           </div>
         )}
       </div>
       {matchup && (
-        <span className={`hidden text-center sm:block ${muColor}`} title={`맞라인 상대와 라인전 ${matchup.games}판 — 10번으로 치면 ${matchup.own}번 우세`}>
-          <span className="block text-2xl font-black leading-none tabular-nums">{matchup.own}</span>
-          <span className="mt-1 block text-xs text-white/60">맞라인</span>
+        <span className={`hidden text-center sm:block ${muColor}`} title={`맞라인 상대와 라인전 ${matchup.games}판 중 ${fmt(matchup.own)}판 우세`}>
+          <span className="block text-2xl font-black leading-none tabular-nums">{fmt(matchup.own)}</span>
+          <span className="mt-1 block text-xs text-white/60">{matchup.games}판 중</span>
         </span>
       )}
     </button>
@@ -296,35 +298,33 @@ function BenchChip({ dndId, member, picked, onPress }: { dndId: string; member: 
 
 export function DragCard({ member }: { member: Scored }) {
   return (
-    <div className="flex w-fit items-center gap-2 rounded-xl bg-violet-600/70 px-4 py-3 text-base font-bold text-white shadow-2xl ring-1 ring-violet-200/60 backdrop-blur">
+    <div className="flex w-fit items-center gap-2 rounded-xl bg-zinc-700/90 px-4 py-3 text-base font-bold text-white shadow-2xl ring-1 ring-white/50 backdrop-blur">
       {member.name}
       <TierChip tier={member.tierDisplay} size="xs" />
     </div>
   );
 }
 
-function WinBar({ result, countA, countB }: { result: PredictResult | 'error' | null; countA: number; countB: number }) {
-  const r = result && result !== 'error' ? result : null;
+function WinBar({ result, countA, countB }: { result: Predicted; countA: number; countB: number }) {
+  const r = result && typeof result !== 'string' ? result : null;
   const [a, b] = r ? probs(r) : [50, 50];
   const verdict = verdictOf(result);
   return (
-    <div className="px-3 pb-3 pt-4 sm:px-5">
-      <div className="mb-2 flex items-end justify-between gap-2">
-        <div>
-          <div className="text-2xl font-black tracking-tight text-sky-400 sm:text-4xl">BLUE</div>
-          <div className="mt-0.5 text-xs text-white/70">평균 {r?.tierA ?? '-'} · {countA}명</div>
-        </div>
-        <span className={`mb-1 rounded-full px-3 py-1 text-center text-xs font-bold ring-1 ring-inset sm:text-sm ${verdict.tone}`}>{r ? '예상 승률 · ' : ''}{verdict.label}</span>
-        <div className="text-right">
-          <div className="text-2xl font-black tracking-tight text-rose-400 sm:text-4xl">RED</div>
-          <div className="mt-0.5 text-xs text-white/70">{countB}명 · 평균 {r?.tierB ?? '-'}</div>
-        </div>
+    <div className="grid grid-cols-2 items-center gap-x-4 gap-y-2 px-3 pb-3 pt-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5">
+      <div>
+        <div className="text-2xl font-black leading-none tracking-tight text-sky-400 sm:text-4xl">BLUE</div>
+        <div className="mt-1 text-xs text-white/70 sm:text-sm">평균 {r?.tierA ?? '-'} · {countA}명</div>
       </div>
-      <div className="relative h-10 overflow-hidden rounded-xl bg-rose-600/60">
+      <div className="text-right sm:order-last">
+        <div className="text-2xl font-black leading-none tracking-tight text-rose-400 sm:text-4xl">RED</div>
+        <div className="mt-1 text-xs text-white/70 sm:text-sm">{countB}명 · 평균 {r?.tierB ?? '-'}</div>
+      </div>
+      <div className="relative col-span-2 h-11 overflow-hidden rounded-xl bg-rose-600/60 sm:col-span-1 sm:h-14">
         <div className="absolute inset-y-0 left-0 bg-sky-600/80 transition-[width] duration-700 ease-out" style={{ width: `${a}%` }} />
         <div className="absolute inset-y-0 w-0.5 bg-white/80 transition-[left] duration-700 ease-out" style={{ left: `calc(${a}% - 1px)` }} />
-        <div className="relative flex h-full items-center justify-between px-4 text-lg font-black tabular-nums text-white drop-shadow">
+        <div className="relative flex h-full items-center justify-between gap-2 px-3 text-xl font-black tabular-nums text-white drop-shadow sm:px-4 sm:text-2xl">
           <span>{r ? `${a}%` : '-'}</span>
+          <span className={`rounded-full bg-[#0b0d14]/85 px-3 py-1 text-xs font-bold ring-1 ring-inset sm:text-sm ${verdict.tone.replace(/bg-\S+/, '')}`}>{verdict.label}</span>
           <span>{r ? `${b}%` : '-'}</span>
         </div>
       </div>

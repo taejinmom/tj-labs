@@ -27,7 +27,7 @@ export default function SearchSelect({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -45,7 +45,9 @@ export default function SearchSelect({
       const r = box.current?.getBoundingClientRect();
       if (!r) return;
       const width = Math.max(r.width, 224);
-      setPos({ top: r.bottom + 4, left: Math.min(r.right - width, window.innerWidth - width - 8), width });
+      // 아래가 좁으면 위로 편다
+      const up = window.innerHeight - r.bottom < 300 && r.top > window.innerHeight - r.bottom;
+      setPos({ ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }), left: Math.min(r.right - width, window.innerWidth - width - 8), width });
     };
     place();
     const inside = (t: EventTarget | null) => t instanceof Node && (box.current?.contains(t) || popup.current?.contains(t));
@@ -90,7 +92,7 @@ export default function SearchSelect({
         <div ref={popup} className={plain
           ? 'fixed z-50 overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-xl'
           : 'scrim-pop fixed z-50 overflow-hidden rounded-xl border border-white/10 bg-[#11131b] shadow-2xl'}
-          style={{ top: pos.top, left: Math.max(8, pos.left), width: pos.width }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: Math.max(8, pos.left), width: pos.width }}>
           <div className={`relative border-b ${plain ? 'border-border' : 'border-white/[0.06]'}`}>
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
             <input

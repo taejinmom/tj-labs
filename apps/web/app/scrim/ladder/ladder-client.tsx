@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Shuffle, Play, Eye, RotateCcw, Users, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
-import { Panel, PageHeader, Chip } from '../ui';
+import { Panel, PageHeader } from '../ui';
 import { readNames, type RosterMember } from '../roster';
 
 // 사다리 타기 — 벌칙자 정하기용. 아래 결과는 보이고, 가운데 사다리는 첫 출발 전까지 가려 둔다.
@@ -78,6 +78,8 @@ export default function LadderClient({ members, initialNames }: { members: Roste
   const [outcomes, setOutcomes] = useState<string[]>([]);
   const [rungs, setRungs] = useState<boolean[][]>([]);
   const [revealed, setRevealed] = useState<number[]>([]); // 출발한 순서
+  const [landed, setLanded] = useState<number[]>([]); // 선이 다 내려온 사람 — 결과는 이때 보인다
+  const [made, setMade] = useState<Preset>('penalty'); // 지금 사다리를 만든 종류
   const [running, setRunning] = useState(false);
   const [game, setGame] = useState(0); // 사다리를 새로 만들 때마다 선을 처음부터 다시 그린다
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -106,6 +108,8 @@ export default function LadderClient({ members, initialNames }: { members: Roste
     setOutcomes(shuffle(presetOutcomes(preset, list.length, custom, penalties)));
     setRungs(makeRungs(list.length));
     setRevealed([]);
+    setLanded([]);
+    setMade(preset);
     setGame((g) => g + 1);
   };
 
@@ -115,6 +119,8 @@ export default function LadderClient({ members, initialNames }: { members: Roste
     setOutcomes(shuffle(presetOutcomes(preset, n, custom, penalties)));
     setRungs(makeRungs(n));
     setRevealed([]);
+    setLanded([]);
+    setMade(preset);
     setGame((g) => g + 1);
   };
 
@@ -140,14 +146,13 @@ export default function LadderClient({ members, initialNames }: { members: Roste
   const width = Math.max(n, 2) * COL_W;
   const height = TOP + (ROWS + 1) * ROW_H + 20;
   const resultOf = (i: number) => outcomes[paths[i]?.end ?? 0];
-  const done = n > 0 && revealed.length === n;
+  const done = n > 0 && landed.length === n;
+  const started = n > 0 && revealed.length === n;
 
   return (
     <>
       <PageHeader
-        kicker="Scrim · Ladder"
         title="사다리 타기"
-        sub={<><Chip>벌칙자 · 순서 · 직접 입력</Chip><Chip>이름 누르면 출발</Chip></>}
       />
 
       <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -224,7 +229,7 @@ export default function LadderClient({ members, initialNames }: { members: Roste
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-white/65">{revealed.length} / {n} 출발</span>
             <div className="flex gap-1.5">
-              <button type="button" onClick={goAll} disabled={running || done} className="scrim-btn !py-1.5 text-xs">
+              <button type="button" onClick={goAll} disabled={running || started} className="scrim-btn !py-1.5 text-xs">
                 <Play className="h-3.5 w-3.5" /> 전체 출발
               </button>
               <button type="button" onClick={reshuffle} disabled={running} className="scrim-ghost !py-1.5 text-xs">
@@ -234,14 +239,14 @@ export default function LadderClient({ members, initialNames }: { members: Roste
           </div>
 
           <div className="overflow-x-auto">
-            <div className="mx-auto" style={{ minWidth: Math.min(n * 72, 900), maxWidth: n * 130 }}>
+            <div className="mx-auto" style={{ minWidth: n * 25, maxWidth: n * 130 }}>
               {/* 출발 이름 */}
               <div className="grid" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
                 {names.map((nm, i) => {
                   const on = revealed.includes(i);
                   return (
                     <button key={i} type="button" onClick={() => go(i)} disabled={on || running}
-                      className="mx-1 truncate rounded-xl px-1 py-2 text-sm font-bold transition-all disabled:cursor-default"
+                      className="mx-px min-w-0 rounded-xl px-0.5 py-2 text-xs font-bold leading-tight transition-all [word-break:break-all] disabled:cursor-default sm:mx-1 sm:px-1 sm:text-base"
                       style={{
                         color: on ? '#fff' : 'rgb(255 255 255 / 0.75)',
                         background: on ? 'rgb(255 255 255 / 0.12)' : 'rgb(255 255 255 / 0.04)',
@@ -255,15 +260,15 @@ export default function LadderClient({ members, initialNames }: { members: Roste
 
               {/* 사다리 */}
               <div className="relative">
-                <svg viewBox={`0 0 ${width} ${height}`} className="block w-full">
+                <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="block h-80 w-full sm:h-[440px]">
                   {names.map((_, c) => (
-                    <line key={c} x1={x(c)} y1={0} x2={x(c)} y2={height} stroke="rgb(255 255 255 / 0.18)" strokeWidth={3} strokeLinecap="round" />
+                    <line key={c} x1={x(c)} y1={0} x2={x(c)} y2={height} stroke="rgb(255 255 255 / 0.18)" strokeWidth={3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
                   ))}
                   {!curtain && rungs.map((row, r) => row.map((on, g) => on && (
-                    <line key={`${r}-${g}`} x1={x(g)} y1={y(r)} x2={x(g + 1)} y2={y(r)} stroke="rgb(255 255 255 / 0.18)" strokeWidth={3} strokeLinecap="round" />
+                    <line key={`${r}-${g}`} x1={x(g)} y1={y(r)} x2={x(g + 1)} y2={y(r)} stroke="rgb(255 255 255 / 0.18)" strokeWidth={3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
                   )))}
                   {revealed.map((i, k) => (
-                    <Trail key={`${game}-${i}`} points={paths[i].points} active={k === revealed.length - 1} />
+                    <Trail key={`${game}-${i}`} points={paths[i].points} active={k === revealed.length - 1} onEnd={() => setLanded((l) => (l.includes(i) ? l : [...l, i]))} />
                   ))}
                 </svg>
                 {curtain && (
@@ -278,17 +283,17 @@ export default function LadderClient({ members, initialNames }: { members: Roste
               {/* 도착 결과 */}
               <div className="grid" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
                 {outcomes.map((o, c) => {
-                  const who = revealed.find((i) => paths[i].end === c);
+                  const who = landed.find((i) => paths[i].end === c);
                   const hit = o === PENALTY;
                   return (
-                    <div key={c} className="mx-1 rounded-xl px-1 py-2 text-center text-sm font-bold transition-all"
+                    <div key={c} className="mx-px min-w-0 rounded-xl py-2 text-center text-xs font-bold leading-tight transition-all [word-break:break-all] sm:mx-1 sm:px-1 sm:text-base"
                       style={{
-                        background: hit ? 'rgb(255 255 255 / 0.12)' : 'rgb(255 255 255 / 0.03)',
-                        boxShadow: `inset 0 0 0 1px rgb(255 255 255 / ${who != null ? 0.35 : hit ? 0.18 : 0.08})`,
+                        background: hit ? 'rgb(244 63 94 / 0.25)' : 'rgb(255 255 255 / 0.03)',
+                        boxShadow: `inset 0 0 0 1px rgb(${hit ? '251 113 133 / 0.6' : `255 255 255 / ${who != null ? 0.35 : 0.08}`})`,
                         color: hit ? '#fff' : 'rgb(255 255 255 / 0.55)',
                       }}>
-                      <div className="truncate">{o}</div>
-                      <div className="h-4 truncate text-xs font-semibold text-white/80">{who != null ? names[who] : ''}</div>
+                      <div>{o}</div>
+                      <div className="mt-1 min-h-8 text-xs font-semibold text-white/90 sm:min-h-5 sm:text-sm">{who != null ? names[who] : ''}</div>
                     </div>
                   );
                 })}
@@ -296,20 +301,10 @@ export default function LadderClient({ members, initialNames }: { members: Roste
             </div>
           </div>
 
-          {revealed.length > 0 && (
-            <div className="mt-5 flex flex-wrap gap-1.5">
-              {revealed.map((i) => (
-                <span key={i} className={`scrim-pop rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${
-                  resultOf(i) === PENALTY ? 'bg-white/15 text-white ring-white/30' : 'bg-white/[0.03] text-white/60 ring-white/10'}`}>
-                  {names[i]} → {resultOf(i)}
-                </span>
-              ))}
-            </div>
-          )}
-          {done && preset === 'penalty' && (
+          {done && made === 'penalty' && (
             <div className="scrim-pop mt-4 rounded-xl bg-white/[0.06] px-4 py-3 text-center ring-1 ring-inset ring-white/15">
               <span className="text-sm text-white/70">벌칙</span>
-              <span className="ml-3 text-xl font-black tracking-tight text-white">
+              <span className="ml-3 text-3xl font-black tracking-tight text-rose-300">
                 {names.filter((_, i) => resultOf(i) === PENALTY).join(' · ')}
               </span>
             </div>
@@ -317,7 +312,7 @@ export default function LadderClient({ members, initialNames }: { members: Roste
         </section>
       ) : (
         <div className="scrim-panel scrim-rise flex flex-col items-center justify-center gap-2 py-16 text-center" style={{ animationDelay: '180ms' }}>
-          <div className="text-3xl font-black tracking-tight text-white/30">LADDER</div>
+          <div className="text-3xl font-black tracking-tight text-white/30">사다리</div>
           <p className="text-sm text-white/65">참가자 입력 → 사다리 만들기</p>
         </div>
       )}
@@ -327,7 +322,7 @@ export default function LadderClient({ members, initialNames }: { members: Roste
 
 
 // 지나간 길을 선으로 그려 나간다
-function Trail({ points, active }: { points: [number, number][]; active: boolean }) {
+function Trail({ points, active, onEnd }: { points: [number, number][]; active: boolean; onEnd: () => void }) {
   const len = lengthOf(points);
   const [offset, setOffset] = useState(len);
   useEffect(() => {
@@ -336,6 +331,7 @@ function Trail({ points, active }: { points: [number, number][]; active: boolean
   }, []);
   return (
     <polyline
+      onTransitionEnd={(e) => { if (e.propertyName === 'stroke-dashoffset') onEnd(); }}
       points={points.map((p) => p.join(',')).join(' ')}
       fill="none"
       stroke="#ffffff"

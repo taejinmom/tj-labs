@@ -103,13 +103,14 @@ export class MembersService {
   async remove(id: number) {
     await this.findOne(id);
     // 회비·참가비 기록이 있으면 지우면 잔액이 소급해서 바뀐다 → 탈퇴 처리로 유도
-    const [fees, parts] = await Promise.all([
+    const [fees, parts, txs] = await Promise.all([
       this.prisma.fee.count({ where: { memberId: id } }),
       this.prisma.eventParticipation.count({ where: { memberId: id } }),
+      this.prisma.transaction.count({ where: { memberId: id } }),
     ]);
-    if (fees + parts > 0) {
+    if (fees + parts + txs > 0) {
       throw new ConflictException(
-        `회비·참가비 기록 ${fees + parts}건이 있어 삭제할 수 없습니다. 탈퇴 처리를 해 주세요.`,
+        `회비·참가비·장부 기록 ${fees + parts + txs}건이 있어 삭제할 수 없습니다. 탈퇴 처리를 해 주세요.`,
       );
     }
     await this.prisma.member.delete({ where: { id } });

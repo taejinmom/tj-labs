@@ -17,7 +17,7 @@ const APPLY = process.argv.includes('--apply');
 
 function quarterStart(year, quarter) {
   if (quarter === 1) return new Date(Date.UTC(year - 1, 11, 1)); // 전년 12월
-  const month = (quarter - 1) * 3; // Q2=3, Q3=6, Q4=9
+  const month = (quarter - 1) * 3 - 1; // Q2=3월, Q3=6월, Q4=9월 (월은 0부터)
   return new Date(Date.UTC(year, month, 1));
 }
 

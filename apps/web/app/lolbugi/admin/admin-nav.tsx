@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Swords, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -64,8 +64,8 @@ export default function AdminNav() {
         {/* 왼쪽: 홈 + breadcrumb */}
         <Link
           href="/lolbugi/admin"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border transition-colors hover:bg-accent hover:text-accent-foreground"
-          title="홈"
+          className="hidden h-8 w-8 items-center justify-center rounded-md border border-border transition-colors hover:bg-accent hover:text-accent-foreground md:inline-flex"
+          title="홈" aria-label="홈"
         >
           <Home className="h-4 w-4" />
         </Link>
@@ -83,28 +83,26 @@ export default function AdminNav() {
             </Link>
           ))}
         </div>
-        {!isHome && (
-          <span className="min-w-0 truncate text-sm font-medium md:hidden">
-            <Crumb pathname={pathname} />
-          </span>
-        )}
+        <span className="min-w-0 truncate text-base font-semibold md:hidden">
+          {isHome ? '롤부기' : <Crumb pathname={pathname} />}
+        </span>
 
         {/* 오른쪽 */}
         <div className="ml-auto flex items-center gap-2">
           {/* 내전은 별도 화면(방송용) — 관리 메뉴와 섞지 않고 바로가기만 둔다 */}
           <Link
             href="/scrim"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:h-8 md:px-2.5 md:text-xs"
             title="내전 화면으로"
           >
             <Swords className="h-3.5 w-3.5" />
-            <span className="hidden whitespace-nowrap sm:inline">내전</span>
+            <span className="whitespace-nowrap">내전</span>
           </Link>
           {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「운영」 메뉴 하나로 */}
           {isSuper && (
             <>
-              <OpsMenu pathname={pathname} pendingCount={pendingCount} />
-              <div className="h-5 w-px bg-border" />
+              <div className="hidden md:block"><OpsMenu pathname={pathname} pendingCount={pendingCount} /></div>
+              <div className="hidden h-5 w-px bg-border md:block" />
             </>
           )}
 
@@ -114,14 +112,14 @@ export default function AdminNav() {
               <span className="hidden whitespace-nowrap text-xs text-muted-foreground lg:inline">
                 {me.name ?? me.username}
                 {isSuper && (
-                  <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-semibold text-primary">
                     SUPER
                   </span>
                 )}
               </span>
               <Link
                 href="/lolbugi/admin/my"
-                className={`inline-flex h-8 items-center rounded-md border px-2.5 transition-colors hover:bg-accent ${
+                className={`hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
                   pathname.startsWith('/lolbugi/admin/my') ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
                 title="내 설정"
                 aria-label="내 설정"
@@ -131,12 +129,14 @@ export default function AdminNav() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                className="hidden h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 md:inline-flex hover:text-destructive"
                 title="로그아웃"
                 aria-label="로그아웃"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
+              {/* 휴대폰: 나머지는 「더보기」 하나로 */}
+              <div className="md:hidden"><OpsMenu more ops={isSuper} pathname={pathname} pendingCount={pendingCount} onLogout={handleLogout} /></div>
             </>
           )}
         </div>
@@ -218,7 +218,7 @@ const OPS = [
   { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },
 ];
 
-function OpsMenu({ pathname, pendingCount }: { pathname: string; pendingCount: number }) {
+function OpsMenu({ pathname, pendingCount, more = false, ops = true, onLogout }: { pathname: string; pendingCount: number; more?: boolean; ops?: boolean; onLogout?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const active = OPS.some((o) => pathname.startsWith(o.href));
@@ -238,33 +238,44 @@ function OpsMenu({ pathname, pendingCount }: { pathname: string; pendingCount: n
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`relative inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-accent hover:text-accent-foreground ${
+        aria-expanded={open}
+        aria-label={more ? '더보기' : undefined}
+        className={`relative inline-flex ${more ? 'h-10 w-10 justify-center' : 'h-8'} items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-accent hover:text-accent-foreground ${
           active || open ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
       >
-        <Wrench className="h-3.5 w-3.5" />
-        <span className="hidden whitespace-nowrap sm:inline">운영</span>
-        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+        {more ? <MoreHorizontal className="h-5 w-5 shrink-0" /> : (
+          <>
+            <Wrench className="h-3.5 w-3.5" />
+            <span className="whitespace-nowrap">운영</span>
+            <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+          </>
+        )}
         {pendingCount > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background">
+          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-foreground px-1 text-xs font-semibold text-background">
             {pendingCount}
           </span>
         )}
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-lg border border-border bg-popover py-1 text-popover-foreground shadow-xl">
-          {OPS.map((o) => (
+          {[...(ops ? OPS : []), ...(more ? [{ href: '/lolbugi/admin/my', label: '내 설정', Icon: SlidersHorizontal }] : [])].map((o) => (
             <Link
               key={o.href}
               href={o.href}
-              className={`flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent ${pathname.startsWith(o.href) ? 'font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`flex items-center gap-2 px-3 ${more ? 'py-3' : 'py-2'} text-sm hover:bg-accent ${pathname.startsWith(o.href) ? 'font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
             >
               <o.Icon className="h-4 w-4" />
               <span className="flex-1">{o.label}</span>
               {o.href.endsWith('access-requests') && pendingCount > 0 && (
-                <span className="rounded bg-foreground px-1.5 text-[10px] font-bold text-background">{pendingCount}</span>
+                <span className="rounded bg-foreground px-1.5 text-xs font-bold text-background">{pendingCount}</span>
               )}
             </Link>
           ))}
+          {onLogout && (
+            <button type="button" onClick={onLogout} className="flex w-full items-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground hover:bg-accent">
+              <LogOut className="h-4 w-4" /> 로그아웃
+            </button>
+          )}
         </div>
       )}
     </div>

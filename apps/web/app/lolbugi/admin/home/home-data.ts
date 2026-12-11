@@ -7,9 +7,18 @@ async function get<T>(path: string, fallback: T): Promise<T> {
   try {
     const res = await serverFetch(path);
     return res.ok ? ((await res.json()) as T) : fallback;
-  } catch {
+  } catch (e) {
+    if (isRedirect(e)) throw e;
     return fallback;
   }
+}
+const isRedirect = (e: unknown) => typeof (e as { digest?: unknown })?.digest === 'string';
+
+/** 잔액·명단은 못 읽었을 때 0 으로 보이면 안 되므로 오류 화면으로 보낸다 */
+async function must<T>(path: string): Promise<T> {
+  const res = await serverFetch(path);
+  if (!res.ok) throw new Error(`${path} ${res.status}`);
+  return res.json() as Promise<T>;
 }
 
 const CATEGORY_LABELS: Record<string, string> = { REFUND: '환급', EVENT_COST: '행사 운영비', MISC: '기타', OTHER_INCOME: '기타 수입' };
@@ -18,10 +27,10 @@ type Tx = { id: number; type: string; category: string; amount: number; descript
 
 export async function getHomeSummary(): Promise<HomeSummary> {
   const [balance, members, events, fees, pending, stats, accounts, me, visibility] = await Promise.all([
-    get<{ totalBalance: number; recent: Tx[]; feesTotal?: number }>('/api/lolbugi/transactions/balance', { totalBalance: 0, recent: [] }),
-    get<{ id: number; name: string; lolId: string | null; status: string }[]>('/api/lolbugi/members', []),
+    must<{ totalBalance: number; recent: Tx[] }>('/api/lolbugi/transactions/balance'),
+    must<{ id: number; name: string; lolId: string | null; status: string }[]>('/api/lolbugi/members'),
     get<{ id: number; name: string; heldAt: string; _count: { participations: number } }[]>('/api/lolbugi/events', []),
-    get<{ period: { year: number; quarter: number }; summary: { unpaidCount: number } } | null>('/api/lolbugi/fees/by-period', null),
+    must<{ period: { year: number; quarter: number }; summary: { unpaidCount: number } }>('/api/lolbugi/fees/by-period'),
     get<{ count: number } | null>('/api/access-requests/count-pending', null),
     get<{ totals: { matches: number; to: string | null }; lastSync: { finishedAt: string | null; startedAt: string } | null; players: { name: string; memberId: number | null; games30d: number; winRate: number; games: number }[] } | null>('/api/lolbugi/scrim-stats', null),
     get<{ memberId: number | null; groupGames: number | null; departed?: boolean }[]>('/api/lolbugi/scrim-stats/accounts', []),

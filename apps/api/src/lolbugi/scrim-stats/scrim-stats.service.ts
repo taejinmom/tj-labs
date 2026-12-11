@@ -289,7 +289,7 @@ export class ScrimStatsService {
         for (const [s, t, out] of [[x, y, o], [y, x, o == null ? null : 1 - o]] as const) {
           const pp = P(s.key).pos[s.position];
           pp.csDiff.push(s.laneCs - t.laneCs);
-          if (out != null) { pp.laneGames++; if (out === 1) pp.laneWins++; }
+          if (out != null) { pp.laneGames++; pp.laneWins += out === 1 ? 1 : out === 0.5 ? 0.5 : 0; }
         }
         if (o != null) {
           laneResults.push({ x, y, o });

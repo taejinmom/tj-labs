@@ -23,7 +23,7 @@ export default function ScrimNav() {
 
   return (
     <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07080d]/70 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2.5 sm:gap-5 sm:px-6 sm:py-3">
+      <div className="mx-auto flex max-w-6xl items-center 2xl:max-w-[1400px] gap-2 px-3 py-2.5 sm:gap-5 sm:px-6 sm:py-3">
         <Link href="/scrim" className="group flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 ring-1 ring-inset ring-white/15 transition-transform group-hover:rotate-6">
             <Swords className="h-4 w-4 text-white" />
@@ -40,10 +40,10 @@ export default function ScrimNav() {
               <Link
                 key={t.href}
                 href={t.href}
-                className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] transition-all sm:px-3.5 sm:text-sm ${
+                className={`whitespace-nowrap rounded-lg px-2.5 py-2 text-sm transition-all sm:px-3.5 sm:text-sm ${
                   active
                     ? 'bg-white/10 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.1)]'
-                    : 'text-white/50 hover:text-white'
+                    : 'text-white/65 hover:text-white'
                 }`}
               >
                 {t.label}
@@ -54,10 +54,10 @@ export default function ScrimNav() {
 
         <div className="ml-auto flex items-center gap-1.5">
           <Link href="/lolbugi/admin" className="scrim-ghost !py-1.5 text-xs" title="운영 관리 페이지로">
-            <Settings2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">관리</span>
+            <Settings2 className="hidden h-3.5 w-3.5 sm:block" />
+            관리
           </Link>
-          <button type="button" onClick={handleLogout} className="scrim-ghost !px-2 !py-1.5" title="로그아웃">
+          <button type="button" onClick={handleLogout} className="scrim-ghost hidden !px-2 !py-1.5 sm:inline-flex" title="로그아웃" aria-label="로그아웃">
             <LogOut className="h-3.5 w-3.5" />
           </button>
         </div>

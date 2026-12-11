@@ -11,10 +11,11 @@ import type { Reading } from './roster';
 
 // ---------------------------------------------------------------- 구인글
 
-export function RecruitBox({ text, reading, byId, onText, onRead, onChoose, onClear }: {
+export function RecruitBox({ text, reading, byId, onText, onRead, onAdd, onChoose, onClear }: {
   text: string; reading: Reading | null; byId: Map<number, Scored>;
   onText: (v: string) => void;
   onRead: () => void;
+  onAdd?: () => void; // 이미 고른 사람이 있을 때: 지우지 않고 더하기
   onChoose: (entry: number, id: number | null) => void;
   onClear: () => void;
 }) {
@@ -23,25 +24,26 @@ export function RecruitBox({ text, reading, byId, onText, onRead, onChoose, onCl
   return (
     <div className="flex min-w-0 flex-col">
       <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-white/80">
-        <ClipboardPaste className="h-4 w-4 text-sky-300" /> 구인글 붙여넣기
+        <ClipboardPaste className="h-4 w-4 text-white/60" /> 구인글 붙여넣기
       </h3>
       <textarea
         value={text}
         onChange={(e) => onText(e.target.value)}
-        rows={8}
+        rows={reading ? 3 : 8}
         aria-label="구인글"
         placeholder={'카톡 구인글을 그대로 붙여 넣으세요\n1. @김건아/92/고멘나사나이#kr1\n2. @문경록/99/...'}
         className="scrim-input leading-relaxed"
       />
       <div className="mt-2 flex gap-2">
-        <button type="button" onClick={onRead} disabled={!text.trim()} className="scrim-btn flex-1">글에서 참가자 고르기</button>
+        <button type="button" onClick={onRead} disabled={!text.trim()} className="scrim-ghost flex-1 !text-white">{onAdd ? '새로 고르기' : '글에서 참가자 고르기'}</button>
+        {onAdd && <button type="button" onClick={onAdd} disabled={!text.trim()} className="scrim-ghost flex-1 !text-white">명단에 더하기</button>}
         {text && <button type="button" onClick={onClear} className="scrim-ghost">글 지우기</button>}
       </div>
 
       {reading && (
         <div className="mt-3 space-y-2 rounded-xl bg-black/25 p-3 text-sm ring-1 ring-inset ring-white/[0.08]" role="status">
           <div className="text-white/85">
-            읽은 줄 {reading.lines} · 선택 {count('hit')} · 확인 필요 {count('check')} · 못 찾음 {count('missing')} · 중복 {count('dup')}
+            {[`읽은 줄 ${reading.lines}`, `선택 ${count('hit')}`, ...([['확인 필요', 'check'], ['못 찾음', 'missing'], ['중복', 'dup']].flatMap(([l, k]) => (count(k) ? [`${l} ${count(k)}`] : [])))].join(' · ')}
           </div>
           {reading.entries.map((e, i) => e.status === 'check' && (
             <div key={i} className="rounded-lg bg-amber-400/10 p-2.5 ring-1 ring-inset ring-amber-300/30">
@@ -80,7 +82,7 @@ export function MemberPicker({ members, selected, onToggle }: { members: Scored[
   return (
     <div className="flex min-w-0 flex-col">
       <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-white/80">
-        <Users className="h-4 w-4 text-violet-300" /> 회원에서 고르기
+        <Users className="h-4 w-4 text-white/60" /> 회원에서 고르기
       </h3>
       <SearchBox variant="dark" value={q} onChange={setQ} placeholder="이름·롤 아이디 검색 · 초성도 됨" count={list.length} className="mb-2" />
       <div className="-mx-1 max-h-[320px] overflow-y-auto p-1">
@@ -220,6 +222,7 @@ export function RulesBox({ selected, byId, rules, onChange }: { selected: number
               {pairs.map((p) => (
                 <li key={`${p.a}-${p.b}`} className="inline-flex items-center rounded-lg bg-white/[0.06] pl-2.5 text-sm text-white ring-1 ring-inset ring-white/12">
                   {byId.get(p.a)?.name} · {byId.get(p.b)?.name} <b className={`ml-1.5 ${p.kind === 'same' ? 'text-emerald-300' : 'text-rose-300'}`}>{p.kind === 'same' ? '같은 팀' : '다른 팀'}</b>
+                  {[p.a, p.b].some((id) => selected.indexOf(id) >= TEAM_MAX) && <span className="ml-1.5 text-xs text-white/65">대기 중 · 이번 판 제외</span>}
                   <button type="button" aria-label="조건 빼기" onClick={() => onChange({ ...rules, pairs: rules.pairs.filter((q) => q !== p) })} className="p-2 text-white/55 hover:text-white"><X className="h-3.5 w-3.5" /></button>
                 </li>
               ))}

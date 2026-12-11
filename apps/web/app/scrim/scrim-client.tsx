@@ -9,14 +9,14 @@ import {
 import { Shuffle, RotateCcw, Users, Plus, Swords, ChevronDown, ChevronUp, History, ArrowRight, X, Check, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
 import { Panel, PageHeader } from './ui';
-import { LineupBoard, DragCard, probText, verdictOf, type PredictResult } from './board';
+import { LineupBoard, DragCard, probText, verdictOf, type Predicted } from './board';
 import { RecruitBox, MemberPicker, RosterStrip, RulesBox } from './roster-panel';
 import {
   TEAM_MAX, buildLineup, fillChanged, memberAt, nextOrder, playerIds, diffFrom, shareText, slotIds, splitKey, swapSpots, toScored,
   type ScrimMember, type Spot, type TeamRating, type Teams, type Variant,
 } from './lineup';
 import { readRoster } from './roster';
-import { emptySaved, freshDay, load, save, type Saved } from './store';
+import { emptySaved, freshDay, load, save, SAVE_KEY, type Saved } from './store';
 
 export type { ScrimMember };
 
@@ -46,10 +46,15 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   const [rosterOpen, setRosterOpen] = useState(true);
   const [picked, setPicked] = useState<{ vid: string; spot: Spot } | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [predicts, setPredicts] = useState<Record<string, PredictResult | 'error' | null>>({});
+  const [predicts, setPredicts] = useState<Record<string, Predicted>>({});
   const [copyText, setCopyText] = useState<string | null>(null); // 자동 복사가 안 될 때 보여줄 글
   const result = useRef<HTMLElement>(null);
-  const patch = (p: Partial<Saved>) => setS((prev) => ({ ...prev, ...p }));
+  // 다른 조작을 하면 앞 작업의 「되돌리기」는 닫는다 — 나중에 누르면 그 뒤에 한 일까지 지워진다
+  const undo = useRef<string | number | null>(null);
+  const patch = (p: Partial<Saved>) => {
+    if (undo.current != null) { toast.dismiss(undo.current); undo.current = null; }
+    setS((prev) => ({ ...prev, ...p }));
+  };
 
   // 저장해 둔 화면은 첫 그림이 끝난 뒤에 불러온다 (서버가 그린 화면과 어긋나지 않게)
   useEffect(() => {
@@ -59,6 +64,16 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     setLoaded(true);
   }, [members]);
   useEffect(() => { if (loaded) save(s); }, [s, loaded]);
+  // 창을 두 개 열어 둬도 한쪽이 다른 쪽의 확정 기록을 덮어쓰지 않게
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (e.key !== SAVE_KEY) return;
+      setPicked(null);
+      setS(load(new Set(members.map((m) => m.id))));
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [members]);
 
   useEffect(() => {
     if (!picked) return;
@@ -94,17 +109,20 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     const prev = s;
     setPicked(null);
     setS(next);
-    toast(msg, { duration: 8000, action: { label: '되돌리기', onClick: () => { setS(prev); setPicked(null); } } });
+    toast.dismiss();
+    undo.current = toast(msg, { duration: 5000, action: { label: '되돌리기', onClick: () => { setS(prev); setPicked(null); } } });
   };
 
   // ---------------------------------------------------------------- 명단
   const toggle = (id: number) => patch({ selected: selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id] });
 
-  const readRecruit = () => {
+  const readRecruit = (add = false) => {
     const reading = readRoster(s.recruitText, members);
     const ids = reading.entries.flatMap((e) => (e.status === 'hit' ? [e.id!] : []));
     if (reading.entries.length === 0) { toast.error('글에서 이름을 못 찾았어요'); patch({ reading }); return; }
-    change(`${ids.length}명 선택`, { ...s, reading, selected: ids });
+    if (!add) { change(`${ids.length}명 선택`, { ...s, reading, selected: ids }); return; }
+    const more = ids.filter((id) => !selected.includes(id));
+    change(`${more.length}명 추가`, { ...s, reading, selected: [...selected, ...more] });
   };
   const choose = (i: number, id: number | null) => {
     const entries = [...s.reading!.entries];
@@ -120,12 +138,12 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   };
   const swapOrder = (a: number, b: number) => patch({ selected: selected.map((x) => (x === a ? b : x === b ? a : x)) });
 
-  const reset = () => { change('모두 비웠어요', emptySaved()); setRosterOpen(true); };
+  const reset = () => { change('명단과 팀을 비웠어요', { ...emptySaved(), rounds }); setRosterOpen(true); };
 
   // ---------------------------------------------------------------- 짜기
   /** 앞 10명으로 짜고 나머지는 대기 */
-  const make = (order: number[], avoid?: Teams): Variant | null => {
-    const r = buildLineup(order.slice(0, TEAM_MAX).map((id) => byId.get(id)!), s.rules, avoid && keyOf(avoid));
+  const make = (order: number[], avoid: (Teams | undefined)[] = []): Variant | null => {
+    const r = buildLineup(order.slice(0, TEAM_MAX).map((id) => byId.get(id)!), s.rules, avoid.flatMap((t) => (t ? [keyOf(t)] : [])));
     if ('problem' in r) { toast.error(r.problem, { duration: 8000 }); return null; }
     return { id: newId(), ...r, bench: order.slice(TEAM_MAX) };
   };
@@ -137,7 +155,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   };
 
   const generate = () => {
-    const v = make(selected, rounds[rounds.length - 1]);
+    const v = make(selected, [rounds[rounds.length - 1]]);
     if (!v) return;
     if (variants.length > 0) change('팀을 새로 짰어요', { ...s, variants: [v], confirmed: null });
     else patch({ variants: [v], confirmed: null });
@@ -148,7 +166,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     const order = nextOrder(selected, base.rounds);
     const last = base.rounds[base.rounds.length - 1];
     if (!canRun) { toast.error('참가자를 2명 이상 골라 주세요'); return; }
-    const v = make(order, last);
+    const v = make(order, [last]);
     if (!v) return;
     const rest = last ? v.bench.filter((id) => playerIds(last).includes(id)) : [];
     const back = last ? playerIds(v).filter((id) => last.bench.includes(id)) : [];
@@ -166,11 +184,12 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     // 보드에서 대기자를 바꿔 뒀으면 그 사람들로 다시 짠다
     const order = d.added.length + d.removed.length === 0 ? [...playerIds(v), ...v.bench] : selected;
     if (order.length < 2) { toast.error('참가자를 2명 이상 골라 주세요'); return; }
-    const next = make(order, lastRound);
+    const next = make(order, [lastRound, ...variants]);
     if (next) { setPicked(null); patch({ variants: variants.map((x) => (x.id === v.id ? next : x)) }); }
   };
   const addVariant = () => {
-    const v = make(selected, lastRound);
+    const v = make(selected, [lastRound, ...variants]);
+    if (v && variants.some((x) => keyOf(x) === keyOf(v))) { toast('더 나눌 방법이 없어요'); return; }
     if (v) patch({ variants: [...variants, v] });
   };
 
@@ -219,11 +238,11 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
 
   return (
     <>
-      <PageHeader kicker="Scrim · Team Builder" title="내전 팀 짜기" />
+      <PageHeader title="내전 팀 짜기" />
 
       <section className="scrim-panel mb-5 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-base font-bold text-white"><Users className="h-4 w-4 text-violet-300" /> {countText}</h2>
+          <h2 className="flex items-center gap-2 text-base font-bold text-white"><Users className="h-4 w-4 text-white/60" /> {countText}</h2>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" onClick={toLadder} disabled={selected.length < 2} className="scrim-ghost !py-1.5"><Waypoints className="h-3.5 w-3.5" /> 이 명단으로 사다리</button>
             <button type="button" onClick={reset} className="scrim-ghost !py-1.5"><RotateCcw className="h-3.5 w-3.5" /> 처음부터</button>
@@ -240,7 +259,8 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
               <RecruitBox
                 text={s.recruitText} reading={s.reading} byId={byId}
                 onText={(recruitText) => patch({ recruitText })}
-                onRead={readRecruit}
+                onRead={() => readRecruit()}
+                onAdd={selected.length > 0 ? () => readRecruit(true) : undefined}
                 onChoose={choose}
                 onClear={() => patch({ recruitText: '', reading: null })}
               />
@@ -248,7 +268,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
             </div>
             <RosterStrip selected={selected} byId={byId} played={played} onSwap={swapOrder} onRemove={toggle} />
             <RulesBox selected={selected} byId={byId} rules={s.rules} onChange={(rules) => patch({ rules })} />
-            <button type="button" onClick={generate} disabled={!canRun} className="scrim-btn mt-4 w-full !py-3 !text-base">
+            <button type="button" onClick={generate} disabled={!canRun} className="scrim-btn sticky bottom-3 z-10 mt-4 w-full !py-3 !text-base sm:static">
               <Shuffle className="h-4 w-4" /> {variants.length > 0 ? '팀 새로 짜기' : '팀 짜기'}
             </button>
           </>
@@ -289,7 +309,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                         className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-white/[0.05]">
                         <b className="text-white">{i + 1}안</b>
                         <span className="tabular-nums text-white/85">{probText(p)}</span>
-                        {p && p !== 'error' && <span className={`rounded-full px-2 py-0.5 text-xs ring-1 ring-inset ${verdictOf(p).tone}`}>{verdictOf(p).label}</span>}
+                        {p && typeof p !== 'string' && <span className={`rounded-full px-2 py-0.5 text-xs ring-1 ring-inset ${verdictOf(p).tone}`}>{verdictOf(p).label}</span>}
                         {v.bench.length > 0 && <span className="text-white/70">대기 {names(v.bench)}</span>}
                         {s.confirmed === v.id && <span className="flex items-center gap-1 text-emerald-300"><Check className="h-4 w-4" /> 확정</span>}
                       </button>
@@ -329,7 +349,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
 
       {rounds.length > 0 && (
         <Panel title={`오늘의 판 ${rounds.length}`} Icon={History} className="mt-5"
-          right={<button type="button" onClick={nextRound} disabled={!canRun} className="scrim-btn !py-1.5">{rounds.length + 1}판 짜기 <ArrowRight className="h-4 w-4" /></button>}>
+          right={<button type="button" onClick={nextRound} disabled={!canRun} className="scrim-ghost !py-1.5">{rounds.length + 1}판 짜기 <ArrowRight className="h-4 w-4" /></button>}>
           <ol className="divide-y divide-white/[0.06]">
             {rounds.map((r, i) => (
               <li key={i} className="flex items-start gap-3 py-2 text-sm">

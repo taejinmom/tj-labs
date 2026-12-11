@@ -27,8 +27,8 @@ export function SearchBox({
           placeholder={placeholder}
           aria-label={placeholder}
           className={dark
-            ? 'h-9 w-full rounded-lg border border-white/10 bg-black/40 pl-8 pr-8 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/30'
-            : 'h-9 w-full rounded-md border border-border bg-background pl-8 pr-8 text-sm outline-none focus:border-foreground/40'}
+            ? 'h-10 w-full rounded-lg border border-white/10 bg-black/40 pl-8 pr-8 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/30'
+            : 'h-10 w-full rounded-md border border-border bg-background pl-8 pr-8 text-sm outline-none focus:border-foreground/40'}
         />
         {value && (
           <button type="button" onClick={() => onChange('')} aria-label="검색어 지우기" className={`absolute right-1 top-1/2 -translate-y-1/2 p-1.5 ${icon}`}>
