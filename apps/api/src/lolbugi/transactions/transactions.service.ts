@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
@@ -32,7 +32,7 @@ export class TransactionsService {
         where: {
           ...(filter.type && { type: filter.type }),
         },
-        include: { member: { select: { id: true, name: true } } },
+        include: { member: { select: { id: true, name: true } }, event: { select: { id: true, name: true } } },
         orderBy: { occurredAt: 'desc' },
       }),
       includeIncome
@@ -65,7 +65,9 @@ export class TransactionsService {
         occurredAt: t.occurredAt.toISOString(),
         member: t.member,
         relatedTeam: t.relatedTeam,
-        txId: t.id, // 삭제용
+        txId: t.id, // 수정·삭제용
+        event: t.event,
+        period: null as { year: number; quarter: number } | null,
       })),
       ...fees.map((f) => ({
         id: `fee:${f.id}`,
@@ -73,11 +75,13 @@ export class TransactionsService {
         type: 'INCOME' as const,
         category: 'FEE_INCOME',
         amount: f.amount,
-        description: `${f.year} Q${f.quarter} 회비`,
+        description: `${f.year}년 ${f.quarter}분기 회비`,
         occurredAt: (f.paidAt ?? f.createdAt).toISOString(),
         member: f.member,
         relatedTeam: null as string | null,
         txId: null as number | null,
+        event: null as { id: number; name: string } | null,
+        period: { year: f.year, quarter: f.quarter },
       })),
       ...evtPs.map((p) => ({
         id: `evt:${p.id}`,
@@ -85,11 +89,13 @@ export class TransactionsService {
         type: 'INCOME' as const,
         category: 'EVENT_INCOME',
         amount: p.amount,
-        description: p.event?.name ? `${p.event.name} 참가비` : '이벤트 참가비',
+        description: p.event?.name ? `${p.event.name} 참가비` : '행사 참가비',
         occurredAt: (p.paidAt ?? p.createdAt).toISOString(),
         member: p.member,
         relatedTeam: p.team,
         txId: null as number | null,
+        event: p.event,
+        period: null,
       })),
     ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
@@ -105,7 +111,8 @@ export class TransactionsService {
     return tx;
   }
 
-  create(dto: CreateTransactionDto) {
+  async create(dto: CreateTransactionDto) {
+    await this.checkEvent(dto.type, dto.eventId);
     return this.prisma.transaction.create({
       data: {
         type: dto.type,
@@ -115,12 +122,21 @@ export class TransactionsService {
         occurredAt: new Date(dto.occurredAt),
         memberId: dto.memberId ?? null,
         relatedTeam: dto.relatedTeam ?? null,
+        eventId: dto.eventId ?? null,
       },
     });
   }
 
+  // 행사 연결은 지출만 — 걷은 참가비는 참석자 기록에서 이미 장부로 들어온다 (이중 계산 방지)
+  private async checkEvent(type: string, eventId?: number | null) {
+    if (eventId == null) return;
+    if (type !== 'EXPENSE') throw new BadRequestException('행사 연결은 지출에만 할 수 있습니다');
+    if (!(await this.prisma.event.findUnique({ where: { id: eventId } }))) throw new BadRequestException('없는 행사입니다');
+  }
+
   async update(id: number, dto: UpdateTransactionDto) {
-    await this.findOne(id);
+    const old = await this.findOne(id);
+    await this.checkEvent(dto.type ?? old.type, dto.eventId === undefined ? old.eventId : dto.eventId);
     return this.prisma.transaction.update({
       where: { id },
       data: {
@@ -131,6 +147,7 @@ export class TransactionsService {
         ...(dto.occurredAt !== undefined && { occurredAt: new Date(dto.occurredAt) }),
         ...(dto.memberId !== undefined && { memberId: dto.memberId }),
         ...(dto.relatedTeam !== undefined && { relatedTeam: dto.relatedTeam }),
+        ...(dto.eventId !== undefined && { eventId: dto.eventId }),
       },
     });
   }

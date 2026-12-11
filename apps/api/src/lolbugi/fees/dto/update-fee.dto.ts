@@ -4,6 +4,7 @@ import {
   IsString,
   IsDateString,
   Min,
+  Max,
   IsIn,
 } from 'class-validator';
 import { FEE_STATUSES } from './upsert-fee.dto';
@@ -12,6 +13,7 @@ export class UpdateFeeDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(100_000_000)
   amount?: number;
 
   @IsOptional()

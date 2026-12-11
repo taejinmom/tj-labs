@@ -1,80 +1,35 @@
 import { serverFetch } from '@/lib/api';
-import LedgerClient from './ledger-client';
+import { ErrorBox, PageHeader } from '@/components/ui/admin-kit';
+import LedgerClient, { type Balance, type Tx } from './ledger-client';
 
-type Member = { id: number; name: string } | null;
-
-type Tx = {
-  id: string;             // "tx:1" | "fee:2" | "evt:3"
-  source: 'transaction' | 'fee' | 'event';
-  type: string;
-  category: string;
-  amount: number;
-  description: string | null;
-  occurredAt: string;
-  member: Member;
-  relatedTeam: string | null;
-  txId: number | null;    // Transaction만 삭제 가능
-};
-
-type Balance = {
-  totalBalance: number;
-  breakdown: {
-    feesTotal: number;
-    feesCount: number;
-    eventsTotal: number;
-    eventsCount: number;
-    miscIncome: number;
-    miscIncomeCount: number;
-    expenses: number;
-    expensesCount: number;
-  };
-  recent: Tx[];
-};
-
-async function getBalance(): Promise<Balance> {
-  const res = await serverFetch('/api/lolbugi/transactions/balance');
+async function get<T>(path: string): Promise<T> {
+  const res = await serverFetch(path);
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json();
-}
-
-async function getTransactions(): Promise<Tx[]> {
-  const res = await serverFetch('/api/lolbugi/transactions/timeline');
-  if (!res.ok) throw new Error(`${res.status}`);
-  return res.json();
-}
-
-async function getMembersLite(): Promise<Array<{ id: number; name: string }>> {
-  const res = await serverFetch('/api/lolbugi/members');
-  if (!res.ok) return [];
-  const list = await res.json();
-  return list.map((m: any) => ({ id: m.id, name: m.name }));
 }
 
 export default async function LedgerPage() {
-  let balance: Balance | null = null;
-  let txs: Tx[] = [];
-  let members: Array<{ id: number; name: string }> = [];
-  let error: string | null = null;
   try {
-    [balance, txs, members] = await Promise.all([
-      getBalance(),
-      getTransactions(),
-      getMembersLite(),
+    const [balance, txs, members, events] = await Promise.all([
+      get<Balance>('/api/lolbugi/transactions/balance'),
+      get<Tx[]>('/api/lolbugi/transactions/timeline'),
+      get<{ id: number; name: string; status: string }[]>('/api/lolbugi/members'),
+      get<{ id: number; name: string; heldAt: string }[]>('/api/lolbugi/events'),
     ]);
-  } catch (e) {
-    error = (e as Error).message;
-  }
-
-  if (!balance) {
     return (
-      <main>
-        <h1>장부</h1>
-        <div className="card" style={{ borderColor: '#ef4444', color: '#fca5a5' }}>
-          API 호출 실패: {error}
-        </div>
+      <LedgerClient
+        balance={balance}
+        txs={txs}
+        members={members.map(({ id, name, status }) => ({ id, name, left: status === 'LEFT' }))}
+        events={events.map(({ id, name, heldAt }) => ({ id, name, heldAt }))}
+      />
+    );
+  } catch (e) {
+    return (
+      <main className="mx-auto max-w-5xl">
+        <PageHeader title="장부" />
+        <ErrorBox>장부를 불러오지 못했습니다 ({(e as Error).message})</ErrorBox>
       </main>
     );
   }
-
-  return <LedgerClient balance={balance} txs={txs} members={members} />;
 }

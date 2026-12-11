@@ -1,8 +1,13 @@
 'use client';
 
-import { useTable } from '@/lib/use-table';
+import { Plus } from 'lucide-react';
+import { useCurrentUrl, useTable } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
+import { SearchBox } from '@/components/search-box';
+import { Empty, PageHeader, listCls, smBtn, tableBox, tableCls } from '@/components/ui/admin-kit';
+import { fmtDate, won } from '@/lib/periods';
+import { typeLabel } from './event-form';
 
 export type EventListItem = {
   id: number;
@@ -10,105 +15,98 @@ export type EventListItem = {
   type: string;
   heldAt: string;
   feePerPerson: number | null;
-  totalFee: number | null;
-  description: string | null;
-  _count: { participations: number };
   participations: Array<{ amount: number; status: string }>;
+  transactions: Array<{ amount: number }>;
 };
 
-const TYPE_LABEL: Record<string, string> = {
-  TOURNAMENT: '토너먼트',
-  SCRIM_LEAGUE: '내전 리그',
-  ETC: '기타',
-};
+type Row = EventListItem & { _people: number; _paid: number; _got: number; _spent: number; _typeLabel: string };
 
-type Row = EventListItem & {
-  _participantCount: number;
-  _paidCount: number;
-  _paidAmount: number;
-  _typeLabel: string;
-};
-
-export default function EventsTable({ events, currentUrl }: { events: EventListItem[]; currentUrl: string }) {
+export default function EventsTable({ events }: { events: EventListItem[] }) {
+  const currentUrl = useCurrentUrl();
   const rows: Row[] = events.map((e) => {
     const paid = e.participations.filter((p) => p.status === 'PAID');
     return {
       ...e,
-      _participantCount: e._count.participations,
-      _paidCount: paid.length,
-      _paidAmount: paid.reduce((s, p) => s + p.amount, 0),
-      _typeLabel: TYPE_LABEL[e.type] ?? e.type,
+      _people: e.participations.length,
+      _paid: paid.length,
+      _got: paid.reduce((s, p) => s + p.amount, 0),
+      _spent: e.transactions.reduce((s, x) => s + x.amount, 0),
+      _typeLabel: typeLabel(e.type),
     };
   });
-
-  const {
-    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(rows, { initialSort: { key: 'heldAt', dir: 'desc' }, urlKey: 'e' });
-
-  if (totalItems === 0) {
-    return (
-      <div className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        아직 등록된 이벤트가 없어요.
-      </div>
-    );
-  }
+  const t = useTable<Row>(rows, {
+    initialSort: { key: 'heldAt', dir: 'desc' },
+    urlKey: 'e',
+    searchText: (e) => e.name,
+  });
+  const back = encodeURIComponent(currentUrl);
+  const href = (e: Row) => `/lolbugi/admin/events/${e.id}?return=${back}`;
+  const newHref = `/lolbugi/admin/events/new?return=${back}`;
 
   return (
     <>
-      <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
-            <tr>
-              <SortableHeader<Row> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
-              <SortableHeader<Row> sortKey="_typeLabel" currentSort={sort} onSort={toggleSort}>유형</SortableHeader>
-              <SortableHeader<Row> sortKey="heldAt" currentSort={sort} onSort={toggleSort}>개최일</SortableHeader>
-              <SortableHeader<Row> sortKey="feePerPerson" currentSort={sort} onSort={toggleSort}>참가비</SortableHeader>
-              <SortableHeader<Row> sortKey="_participantCount" currentSort={sort} onSort={toggleSort}>참가자</SortableHeader>
-              <SortableHeader<Row> sortKey="_paidAmount" currentSort={sort} onSort={toggleSort}>납부율</SortableHeader>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((e) => {
-              const feeDisplay = e.feePerPerson != null ? `₩${e.feePerPerson.toLocaleString()}/인` : '-';
-              return (
-                <tr key={e.id} className="border-t border-border hover:bg-muted/20">
-                  <td className="px-3 py-2 font-medium">{e.name}</td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{e._typeLabel}</td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{new Date(e.heldAt).toLocaleDateString('ko-KR')}</td>
-                  <td className="px-3 py-2">{feeDisplay}</td>
-                  <td className="px-3 py-2">{e._participantCount}명</td>
-                  <td className="px-3 py-2">
-                    {e._participantCount > 0 ? (
-                      <span>
-                        {e._paidCount}/{e._participantCount}
-                        <span className="ml-1 text-xs text-muted-foreground">(₩{e._paidAmount.toLocaleString()})</span>
-                      </span>
-                    ) : '-'}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <a
-                      href={`/lolbugi/admin/events/${e.id}?return=${encodeURIComponent(currentUrl)}`}
-                      className="text-xs text-[var(--legacy-accent)] hover:underline"
-                    >
-                      상세
-                    </a>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <PageHeader title="행사" sub={`${events.length}건`}>
+        <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 행사 추가</a>
+      </PageHeader>
+      <SearchBox value={t.query} onChange={t.setQuery} count={t.totalItems} className="w-full sm:w-72" />
 
-      <DataTableFooter
-        page={page}
-        totalPages={totalPages}
-        totalItems={totalItems}
-        pageSize={pageSize}
-        setPage={setPage}
-        setPageSize={setPageSize}
-      />
+      {t.totalItems === 0 ? (
+        <Empty text={t.query ? '검색 결과가 없습니다' : '행사가 없습니다'}>
+          {t.query
+            ? <button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button>
+            : <a href={newHref} className="btn-primary min-h-10">행사 추가</a>}
+        </Empty>
+      ) : (
+        <>
+          <div className={tableBox}>
+            <table className={tableCls}>
+              <thead>
+                <tr>
+                  <SortableHeader<Row> sortKey="name" currentSort={t.sort} onSort={t.toggleSort}>이름</SortableHeader>
+                  <SortableHeader<Row> sortKey="_typeLabel" currentSort={t.sort} onSort={t.toggleSort}>종류</SortableHeader>
+                  <SortableHeader<Row> sortKey="heldAt" currentSort={t.sort} onSort={t.toggleSort}>날짜</SortableHeader>
+                  <SortableHeader<Row> sortKey="feePerPerson" currentSort={t.sort} onSort={t.toggleSort}>1인당</SortableHeader>
+                  <SortableHeader<Row> sortKey="_paid" currentSort={t.sort} onSort={t.toggleSort}>납부</SortableHeader>
+                  <SortableHeader<Row> sortKey="_got" currentSort={t.sort} onSort={t.toggleSort}>걷은 돈</SortableHeader>
+                  <SortableHeader<Row> sortKey="_spent" currentSort={t.sort} onSort={t.toggleSort}>쓴 돈</SortableHeader>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {t.data.map((e) => (
+                  <tr key={e.id}>
+                    <td className="font-medium"><a href={href(e)} className="hover:underline">{e.name}</a></td>
+                    <td className="text-muted-foreground">{e._typeLabel}</td>
+                    <td className="tabular-nums text-muted-foreground">{fmtDate(e.heldAt)}</td>
+                    <td className="tabular-nums">{e.feePerPerson != null ? won(e.feePerPerson) : '-'}</td>
+                    <td className="tabular-nums">{e._paid}/{e._people}명</td>
+                    <td className="tabular-nums">{won(e._got)}</td>
+                    <td className="tabular-nums">{won(e._spent)}</td>
+                    <td className="w-20 text-right"><a href={href(e)} className={smBtn}>열기</a></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className={listCls}>
+            {t.data.map((e) => (
+              <li key={e.id}>
+                <a href={href(e)} className="block px-3 py-3">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium">{e.name}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtDate(e.heldAt)}</span>
+                  </span>
+                  <span className="mt-1 flex justify-between gap-3 text-sm tabular-nums text-muted-foreground">
+                    <span>납부 {e._paid}/{e._people}명</span>
+                    <span>걷음 {won(e._got)} · 씀 {won(e._spent)}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <DataTableFooter {...t} />
+        </>
+      )}
     </>
   );
 }

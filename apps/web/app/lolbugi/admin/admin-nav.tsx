@@ -180,9 +180,9 @@ function Crumb({ pathname }: { pathname: string }) {
 
   const section = parts[0];
   const sectionLabel = ({
-    members: '회원 관리',
-    fees: '회비 관리',
-    events: '이벤트 회비',
+    members: '회원',
+    fees: '회비',
+    events: '행사',
     ledger: '장부',
     admins: '관리자',
     'access-requests': '접근 요청',

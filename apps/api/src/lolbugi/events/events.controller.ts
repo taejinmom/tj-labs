@@ -13,6 +13,7 @@ import { EventsService } from './events.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import {
+  BulkParticipationDto,
   UpsertParticipationDto,
   UpdateParticipationDto,
 } from './dto/upsert-participation.dto';
@@ -51,6 +52,14 @@ export class EventsController {
   }
 
   // Participations
+  @Post(':id/participations/bulk')
+  addParticipations(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: BulkParticipationDto,
+  ) {
+    return this.eventsService.addParticipations(id, dto);
+  }
+
   @Post(':id/participations')
   upsertParticipation(
     @Param('id', ParseIntPipe) id: number,

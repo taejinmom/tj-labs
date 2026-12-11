@@ -1,17 +1,25 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, X, Trash2, Wallet } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { dateInput, fmtDate, won } from '@/lib/periods';
 import { useTable } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
+import { SearchBox } from '@/components/search-box';
+import {
+  Empty, MoreMenu, PageHeader, Stat, api, listCls, smBtn, tableBox, tableCls, useUrlState,
+} from '@/components/ui/admin-kit';
+import { useAsk } from '@/components/ui/ask-dialog';
+import TxForm, { CATEGORY_LABELS, type TxDraft } from './tx-form';
 
-type Tx = {
-  id: string;             // "tx:1" | "fee:2" | "evt:3"
+export type Tx = {
+  id: string; // "tx:1" | "fee:2" | "evt:3"
   source: 'transaction' | 'fee' | 'event';
-  type: string;
+  type: 'INCOME' | 'EXPENSE';
   category: string;
   amount: number;
   description: string | null;
@@ -19,399 +27,218 @@ type Tx = {
   member: { id: number; name: string } | null;
   relatedTeam: string | null;
   txId: number | null;
+  event: { id: number; name: string } | null;
+  period: { year: number; quarter: number } | null;
 };
 
-type Balance = {
-  totalBalance: number;
-  breakdown: {
-    feesTotal: number;
-    feesCount: number;
-    eventsTotal: number;
-    eventsCount: number;
-    miscIncome: number;
-    miscIncomeCount: number;
-    expenses: number;
-    expensesCount: number;
-  };
-  recent: unknown[];
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  REFUND: '환급',
-  EVENT_COST: '이벤트 운영비',
-  MISC: '기타',
-  OTHER_INCOME: '기타 수입',
-  FEE_INCOME: '회비 수금',
-  EVENT_INCOME: '이벤트 수금',
-};
-
-const EXPENSE_CATEGORIES = ['REFUND', 'EVENT_COST', 'MISC'];
-const INCOME_CATEGORIES = ['OTHER_INCOME', 'MISC'];
+export type Balance = { totalBalance: number };
 
 type Row = Tx & { _date: string };
 
-export default function LedgerClient({
-  balance,
-  txs,
-  members,
-}: {
+const monthLabel = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5))}월`;
+const groupOf = (t: Tx) => (t.type === 'EXPENSE' ? 'EXPENSE' : t.source === 'fee' ? 'FEE' : t.source === 'event' ? 'EVENT' : 'MISC');
+const sum = (list: Tx[]) => list.reduce((s, t) => s + t.amount, 0);
+
+export default function LedgerClient({ balance, txs, members, events }: {
   balance: Balance;
   txs: Tx[];
-  members: Array<{ id: number; name: string }>;
+  members: { id: number; name: string; left: boolean }[];
+  events: { id: number; name: string; heldAt: string }[];
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  type LedgerFilter = 'ALL' | 'FEE_INCOME' | 'EVENT_INCOME' | 'MISC_INCOME' | 'EXPENSE';
-  const [filter, setFilter] = useState<LedgerFilter>('ALL');
+  const { ask, askUi } = useAsk();
+  const [draft, setDraft] = useState<TxDraft | null>(null);
+  const formBox = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useUrlState('kind', 'ALL', 'l');
+  const [month, setMonth] = useUrlState('month', '', 'l');
 
-  const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({
-    type: 'EXPENSE',
-    category: 'REFUND',
-    amount: '',
-    description: '',
-    occurredAt: today,
-    memberId: '',
+  useEffect(() => { if (draft) formBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [draft]);
+
+  const all: Row[] = useMemo(() => txs.map((t) => ({ ...t, _date: dateInput(t.occurredAt) })), [txs]);
+  // 월별 합계 (최신 달이 위)
+  const months = useMemo(() => {
+    const map = new Map<string, { income: number; expense: number }>();
+    for (const t of all) {
+      const m = map.get(t._date.slice(0, 7)) ?? { income: 0, expense: 0 };
+      if (t.type === 'INCOME') m.income += t.amount; else m.expense += t.amount;
+      map.set(t._date.slice(0, 7), m);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [all]);
+
+  const inMonth = month ? all.filter((t) => t._date.startsWith(month)) : all;
+  const of = (k: string) => inMonth.filter((t) => groupOf(t) === k);
+  const income = sum(inMonth.filter((t) => t.type === 'INCOME'));
+  const expense = sum(of('EXPENSE'));
+
+  const t = useTable<Row>(filter === 'ALL' ? inMonth : of(filter), {
+    initialSort: { key: 'occurredAt', dir: 'desc' },
+    urlKey: 'l',
+    searchText: (r) => `${r.description ?? ''} ${r.member?.name ?? ''} ${r.relatedTeam ?? ''} ${r.event?.name ?? ''}`,
   });
-  const [submitting, setSubmitting] = useState(false);
 
-  const handleTypeChange = (t: string) => {
-    setForm((prev) => ({
-      ...prev,
-      type: t,
-      category: t === 'INCOME' ? 'OTHER_INCOME' : 'REFUND',
-    }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
+  const edit = (r: Row) => setDraft({
+    id: r.txId!, type: r.type, category: r.category, amount: r.amount, description: r.description ?? '',
+    date: r._date, memberId: r.member?.id ?? null, eventId: r.event?.id ?? null,
+  });
+  const remove = async (r: Row) => {
+    const ok = await ask({
+      title: '이 거래를 지울까요?',
+      body: `${fmtDate(r.occurredAt)} · ${r.description || CATEGORY_LABELS[r.category] || r.category} · ${r.type === 'INCOME' ? '+' : '-'}${won(r.amount)}`,
+      ok: '삭제', danger: true,
+    });
+    if (ok === null) return;
     try {
-      const payload: Record<string, unknown> = {
-        type: form.type,
-        category: form.category,
-        amount: parseInt(form.amount, 10),
-        occurredAt: new Date(form.occurredAt).toISOString(),
-      };
-      if (form.description) payload.description = form.description;
-      if (form.memberId) payload.memberId = parseInt(form.memberId, 10);
-
-      const res = await fetch('/api/lolbugi/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(
-          Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText,
-        );
-      }
-      toast.success('거래 추가됨');
-      setForm({ type: 'EXPENSE', category: 'REFUND', amount: '', description: '', occurredAt: today, memberId: '' });
-      setOpen(false);
+      await api(`/api/lolbugi/transactions/${r.txId}`, 'DELETE');
+      toast.success('거래를 지웠습니다');
       router.refresh();
-    } catch (err) {
-      toast.error('추가 실패', { description: (err as Error).message });
-    } finally {
-      setSubmitting(false);
+    } catch (e) {
+      toast.error('지우지 못했습니다', { description: (e as Error).message });
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm('이 거래를 삭제하시겠어요?')) return;
-    const res = await fetch(`/api/lolbugi/transactions/${id}`, { method: 'DELETE' });
-    if (res.ok || res.status === 204) {
-      toast.success('거래 삭제됨');
-      router.refresh();
-    } else {
-      toast.error('삭제 실패');
+  const card = (key: string) => ({ active: filter === key, onClick: () => setFilter(filter === key ? 'ALL' : key) });
+  const who = (r: Row) => r.member?.name ?? r.relatedTeam ?? null;
+  const amountText = (r: Row) => `${r.type === 'INCOME' ? '+' : '-'}${won(r.amount)}`;
+  // 회비·행사에서 자동으로 들어온 줄은 원래 화면에서 고친다
+  const origin = (r: Row) => {
+    if (r.source === 'fee' && r.period) {
+      const q = new URLSearchParams({ year: String(r.period.year), quarter: String(r.period.quarter), f_q: r.member?.name ?? '' });
+      return { href: `/lolbugi/admin/fees?${q}`, label: '회비에서 수정' };
     }
+    return { href: `/lolbugi/admin/events/${r.event?.id ?? ''}`, label: '행사에서 수정' };
   };
-
-  const filteredTxs = useMemo(() => {
-    if (filter === 'ALL') return txs;
-    if (filter === 'FEE_INCOME') return txs.filter((t) => t.category === 'FEE_INCOME');
-    if (filter === 'EVENT_INCOME') return txs.filter((t) => t.category === 'EVENT_INCOME');
-    if (filter === 'MISC_INCOME') {
-      return txs.filter((t) => t.type === 'INCOME' && (t.category === 'OTHER_INCOME' || t.category === 'MISC'));
-    }
-    return txs.filter((t) => t.type === 'EXPENSE');
-  }, [filter, txs]);
-
-  const tableRows: Row[] = useMemo(
-    () => filteredTxs.map((t) => ({ ...t, _date: t.occurredAt.slice(0, 10) })),
-    [filteredTxs],
-  );
-
-  const {
-    data: pagedTxs, page, setPage, pageSize, setPageSize,
-    sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(tableRows, { initialSort: { key: 'occurredAt', dir: 'desc' }, urlKey: 'l' });
-
-  const { breakdown } = balance;
+  const actions = (r: Row) => (r.txId !== null ? (
+    <div className="flex justify-end gap-1.5">
+      <button type="button" onClick={() => edit(r)} className={smBtn}>수정</button>
+      <MoreMenu label={r.description ?? '거래'} items={[{ label: '삭제', onClick: () => void remove(r), danger: true }]} />
+    </div>
+  ) : (
+    <Link href={origin(r).href} className={`${smBtn} text-muted-foreground`}>{origin(r).label}</Link>
+  ));
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-8">
-      <div className="flex items-center gap-3">
-        <Wallet className="h-6 w-6 text-emerald-400" />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">장부</h1>
-          <p className="mt-1 text-xs text-muted-foreground">회비 · 이벤트 · 기타 수입/지출 통합 집계</p>
+    <main className="mx-auto max-w-5xl">
+      <PageHeader title="장부">
+        <button type="button" onClick={() => setDraft({ type: 'INCOME' })} className="btn-ghost min-h-10"><Plus className="h-4 w-4" /> 수입 추가</button>
+        <button type="button" onClick={() => setDraft({ type: 'EXPENSE' })} className="btn-primary min-h-10"><Minus className="h-4 w-4" /> 지출 추가</button>
+      </PageHeader>
+
+      <div className="rounded-md border border-border bg-card p-4">
+        <div className="text-xs text-muted-foreground">남은 돈 (전체)</div>
+        <div className="mt-1 text-3xl font-semibold tabular-nums">{won(balance.totalBalance)}</div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="월 선택" className="h-10 rounded-md border border-border bg-background px-3 text-sm md:h-9">
+          <option value="">전체 기간</option>
+          {month && !months.some(([m]) => m === month) && <option value={month}>{month}</option>}
+          {months.map(([m]) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums text-muted-foreground">
+          <span>수입 <b className="font-semibold text-foreground">{won(income)}</b></span>
+          <span>지출 <b className="font-semibold text-foreground">{won(expense)}</b></span>
+          <span>남은 돈 <b className="font-semibold text-foreground">{won(income - expense)}</b></span>
         </div>
       </div>
-
-      {/* 주머니 */}
-      <div
-        className="mt-6 rounded-lg border border-[var(--legacy-accent)] p-6 text-center"
-        style={{ background: 'linear-gradient(135deg, #0d1117, #0f1d1a)' }}
-      >
-        <div className="text-xs text-muted-foreground">💰 주머니 (총 잔액)</div>
-        <div className="mt-1 text-4xl font-bold text-[var(--legacy-accent)]">
-          ₩{balance.totalBalance.toLocaleString()}
-        </div>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="회비" value={won(sum(of('FEE')))} sub={`${of('FEE').length}건`} {...card('FEE')} />
+        <Stat label="행사 참가비" value={won(sum(of('EVENT')))} sub={`${of('EVENT').length}건`} {...card('EVENT')} />
+        <Stat label="기타 수입" value={won(sum(of('MISC')))} sub={`${of('MISC').length}건`} {...card('MISC')} />
+        <Stat label="지출" value={won(expense)} sub={`${of('EXPENSE').length}건`} {...card('EXPENSE')} />
       </div>
 
-      {/* 세부 집계 — 클릭하면 해당 항목만 필터 */}
-      <div
-        className="mt-4 grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}
-      >
-        <SummaryFilterCard
-          label="회비 (수금)"
-          value={`₩${breakdown.feesTotal.toLocaleString()}`}
-          sub={`${breakdown.feesCount}건`}
-          color="text-emerald-400"
-          borderActive="border-emerald-400"
-          active={filter === 'FEE_INCOME'}
-          onClick={() => setFilter((f) => (f === 'FEE_INCOME' ? 'ALL' : 'FEE_INCOME'))}
-        />
-        <SummaryFilterCard
-          label="이벤트 (수금)"
-          value={`₩${breakdown.eventsTotal.toLocaleString()}`}
-          sub={`${breakdown.eventsCount}건`}
-          color="text-emerald-400"
-          borderActive="border-emerald-400"
-          active={filter === 'EVENT_INCOME'}
-          onClick={() => setFilter((f) => (f === 'EVENT_INCOME' ? 'ALL' : 'EVENT_INCOME'))}
-        />
-        <SummaryFilterCard
-          label="기타 수입"
-          value={`₩${breakdown.miscIncome.toLocaleString()}`}
-          sub={`${breakdown.miscIncomeCount}건`}
-          color="text-sky-400"
-          borderActive="border-sky-400"
-          active={filter === 'MISC_INCOME'}
-          onClick={() => setFilter((f) => (f === 'MISC_INCOME' ? 'ALL' : 'MISC_INCOME'))}
-        />
-        <SummaryFilterCard
-          label="지출"
-          value={`-₩${breakdown.expenses.toLocaleString()}`}
-          sub={`${breakdown.expensesCount}건`}
-          color="text-rose-400"
-          borderActive="border-rose-400"
-          active={filter === 'EXPENSE'}
-          onClick={() => setFilter((f) => (f === 'EXPENSE' ? 'ALL' : 'EXPENSE'))}
-        />
-      </div>
-
-      {/* 추가 버튼 */}
-      <div className="mt-6 flex items-center justify-end">
-        <button type="button" onClick={() => setOpen((v) => !v)} className={open ? 'btn-ghost' : 'btn-primary'}>
-          {open ? (<><X className="h-3.5 w-3.5" /> 취소</>) : (<><Plus className="h-3.5 w-3.5" /> 수입/지출 추가</>)}
-        </button>
-      </div>
-
-      {open && (
-        <form onSubmit={handleSubmit} className="mt-3 rounded-md border border-border bg-card p-5">
-          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            <SelectField label="유형" value={form.type} onChange={handleTypeChange} options={[
-              { value: 'EXPENSE', label: '지출' },
-              { value: 'INCOME', label: '수입' },
-            ]} />
-            <SelectField
-              label="카테고리"
-              value={form.category}
-              onChange={(v) => setForm({ ...form, category: v })}
-              options={(form.type === 'INCOME' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => ({
-                value: c,
-                label: CATEGORY_LABELS[c] ?? c,
-              }))}
-            />
-            <Field label="금액 (원) *" type="number" value={form.amount} onChange={(v) => setForm({ ...form, amount: v })} required />
-            <Field label="날짜 *" type="date" value={form.occurredAt} onChange={(v) => setForm({ ...form, occurredAt: v })} required />
-            <SelectField label="관련 회원 (선택)" value={form.memberId} onChange={(v) => setForm({ ...form, memberId: v })} options={[
-              { value: '', label: '—' },
-              ...members.map((m) => ({ value: String(m.id), label: m.name })),
-            ]} />
-          </div>
-          <div className="mt-3">
-            <Field label="설명" value={form.description} onChange={(v) => setForm({ ...form, description: v })} />
-          </div>
-          <div className="mt-4 flex items-center gap-2">
-            <button type="submit" disabled={submitting} className="btn-primary">
-              {submitting ? '추가 중...' : '추가'}
-            </button>
-          </div>
-        </form>
+      {months.length > 0 && (
+        <details className="mt-2 rounded-md border border-border">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm">월별 합계 <ChevronDown className="h-4 w-4 text-muted-foreground" /></summary>
+          <table className={`${tableCls} border-t border-border [&_td]:!px-2 [&_th]:!px-2 sm:[&_td]:!px-3 sm:[&_th]:!px-3 tabular-nums`}>
+            <thead><tr><th>월</th><th className="!text-right">수입</th><th className="!text-right">지출</th><th className="!text-right">남은 돈</th></tr></thead>
+            <tbody>
+              {months.map(([m, v]) => (
+                <tr key={m}>
+                  <td><button type="button" onClick={() => setMonth(m)} className="min-h-8 underline-offset-4 hover:underline">{m.replace('-', '.')}</button></td>
+                  <td className="text-right">{won(v.income)}</td>
+                  <td className="text-right">{won(v.expense)}</td>
+                  <td className="text-right font-medium">{won(v.income - v.expense)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
 
-      {/* 거래 타임라인 */}
-      {totalItems === 0 ? (
-        <div className="mt-4 rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-          거래 내역이 없습니다.
-        </div>
+      <div ref={formBox}>
+        {draft && (
+          <TxForm
+            key={`${draft.id ?? 'new'}-${draft.type}`}
+            draft={draft}
+            members={members}
+            events={events}
+            onDone={(saved) => { setDraft(null); if (saved) router.refresh(); }}
+          />
+        )}
+      </div>
+
+      <div className="mt-4"><SearchBox value={t.query} onChange={t.setQuery} placeholder="내용 · 이름 검색" count={t.totalItems} className="w-full sm:w-72" /></div>
+
+      {t.totalItems === 0 ? (
+        <Empty text={t.query ? '검색 결과가 없습니다' : '거래가 없습니다'}>
+          {txs.length === 0
+            ? <button type="button" className="btn-primary min-h-10" onClick={() => setDraft({ type: 'EXPENSE' })}>지출 추가</button>
+            : <button type="button" className="btn-ghost min-h-10" onClick={() => { t.setQuery(''); setFilter('ALL'); setMonth(''); }}>전체 보기</button>}
+        </Empty>
       ) : (
         <>
-          <div className="mt-4 overflow-x-auto rounded-md border border-border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+          <div className={tableBox}>
+            <table className={tableCls}>
+              <thead>
                 <tr>
-                  <SortableHeader<Row> sortKey="_date" currentSort={sort} onSort={toggleSort}>날짜</SortableHeader>
-                  <SortableHeader<Row> sortKey="type" currentSort={sort} onSort={toggleSort}>유형</SortableHeader>
-                  <SortableHeader<Row> sortKey="category" currentSort={sort} onSort={toggleSort}>카테고리</SortableHeader>
-                  <SortableHeader<Row> sortKey="amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
-                  <th className="px-3 py-2 text-left">관련</th>
-                  <th className="px-3 py-2 text-left">설명</th>
-                  <th></th>
+                  <SortableHeader<Row> sortKey="occurredAt" currentSort={t.sort} onSort={t.toggleSort}>날짜</SortableHeader>
+                  <SortableHeader<Row> sortKey="category" currentSort={t.sort} onSort={t.toggleSort}>분류</SortableHeader>
+                  <th>내용</th>
+                  <th>이름</th>
+                  <SortableHeader<Row> sortKey="amount" currentSort={t.sort} onSort={t.toggleSort} align="right">금액</SortableHeader>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {pagedTxs.map((t) => (
-                  <tr key={t.id} className="border-t border-border hover:bg-muted/20">
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {new Date(t.occurredAt).toLocaleDateString('ko-KR')}
+                {t.data.map((r) => (
+                  <tr key={r.id}>
+                    <td className="whitespace-nowrap tabular-nums text-muted-foreground">{fmtDate(r.occurredAt)}</td>
+                    <td className="whitespace-nowrap">{CATEGORY_LABELS[r.category] ?? r.category}</td>
+                    <td className="break-words">
+                      {r.description ?? '-'}
+                      {r.source === 'transaction' && r.event && <span className="ml-1.5 text-xs text-muted-foreground">{r.event.name}</span>}
                     </td>
-                    <td className="px-3 py-2">
-                      <TypeBadge type={t.type} />
-                    </td>
-                    <td className="px-3 py-2 text-xs">{CATEGORY_LABELS[t.category] ?? t.category}</td>
-                    <td className={`px-3 py-2 font-semibold ${t.type === 'INCOME' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {t.type === 'INCOME' ? '+' : '-'}₩{t.amount.toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2 text-xs">{t.member?.name ?? t.relatedTeam ?? '-'}</td>
-                    <td className="px-3 py-2 text-xs">{t.description ?? '-'}</td>
-                    <td className="px-3 py-2 text-right">
-                      {t.source === 'transaction' && t.txId !== null ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(t.txId as number)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
-                          title="삭제"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      ) : (
-                        <span className="text-[10px] text-muted-foreground" title={t.source === 'fee' ? '회비 페이지에서 관리' : '이벤트 상세 페이지에서 관리'}>
-                          {t.source === 'fee' ? '회비' : '이벤트'}
-                        </span>
-                      )}
-                    </td>
+                    <td className="whitespace-nowrap">{who(r) ?? '-'}</td>
+                    <td className={`whitespace-nowrap text-right tabular-nums ${r.type === 'INCOME' ? 'font-semibold' : 'text-muted-foreground'}`}>{amountText(r)}</td>
+                    <td className="w-32 text-right">{actions(r)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <DataTableFooter
-            page={page}
-            totalPages={totalPages}
-            totalItems={totalItems}
-            pageSize={pageSize}
-            setPage={setPage}
-            setPageSize={setPageSize}
-          />
+
+          <ul className={listCls}>
+            {t.data.map((r) => (
+              <li key={r.id} className="px-3 py-2.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate font-medium">{r.description || (CATEGORY_LABELS[r.category] ?? r.category)}</span>
+                  <span className={`shrink-0 tabular-nums ${r.type === 'INCOME' ? 'font-semibold' : 'text-muted-foreground'}`}>{amountText(r)}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                    {[fmtDate(r.occurredAt), CATEGORY_LABELS[r.category] ?? r.category, who(r)].filter(Boolean).join(' · ')}
+                  </span>
+                  {actions(r)}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <DataTableFooter {...t} />
         </>
       )}
+      {askUi}
     </main>
-  );
-}
-
-function SummaryFilterCard({
-  label, value, sub, color, borderActive, active, onClick,
-}: {
-  label: string; value: string; sub?: string; color: string;
-  borderActive: string; active: boolean; onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={
-        active
-          ? `rounded-md border-2 ${borderActive} bg-card p-3 text-left shadow-sm transition-all`
-          : 'rounded-md border border-border bg-card p-3 text-left transition-all hover:border-foreground/40'
-      }
-    >
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-muted-foreground">{sub}</div>}
-    </button>
-  );
-}
-
-function TypeBadge({ type }: { type: string }) {
-  if (type === 'INCOME') {
-    return (
-      <span className="inline-flex rounded border border-emerald-400/60 bg-emerald-400/15 px-2 py-0.5 text-xs font-semibold text-emerald-400">
-        수입
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
-      지출
-    </span>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  type = 'text',
-  required = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  required?: boolean;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="form-label">{label}</span>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        className="form-input"
-      />
-    </label>
-  );
-}
-
-function SelectField({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="form-label">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="form-input">
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }

@@ -2,360 +2,183 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { useTable } from '@/lib/use-table';
+import { fmtDateTime } from '@/lib/periods';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
+import { SearchBox } from '@/components/search-box';
+import {
+  Empty, Field, MoreMenu, PageHeader, Tag, api, cardBox, listCls, smBtn, tableBox, tableCls,
+} from '@/components/ui/admin-kit';
+import { useAsk } from '@/components/ui/ask-dialog';
 
-type Admin = {
+export type Admin = {
   id: number;
   username: string;
   email: string | null;
   name: string | null;
-  avatarUrl: string | null;
   role: string;
-  createdAt: string;
   lastLoginAt: string | null;
 };
 
-const ROLES = [
-  { value: 'ADMIN', label: 'ADMIN' },
-  { value: 'SUPER', label: 'SUPER' },
-];
-
-type Mode = 'closed' | 'create' | 'edit';
-
-type FormState = {
-  username: string;
-  password: string;
-  email: string;
-  name: string;
-  role: string;
-};
+type FormState = { username: string; password: string; email: string; name: string; role: string };
 
 const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN' };
 
-export default function AdminsClient({
-  admins,
-  meId,
-  meRole,
-}: {
-  admins: Admin[];
-  meId: number | null;
-  meRole: string | null;
-}) {
+export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: number }) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>('closed');
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const { ask, askUi } = useAsk();
+  const [editing, setEditing] = useState<Admin | 'new' | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [messageType, setMessageType] = useState<'info' | 'error' | 'success'>('info');
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<FormState>) => setForm((p) => ({ ...p, ...patch }));
 
-  const reset = () => {
-    setForm(EMPTY_FORM);
-    setMode('closed');
-    setEditingId(null);
-    setMessage(null);
-  };
+  const t = useTable<Admin>(admins, {
+    initialSort: { key: 'id', dir: 'asc' },
+    urlKey: 'a',
+    searchText: (a) => `${a.username} ${a.name ?? ''} ${a.email ?? ''}`,
+  });
 
-  const openCreate = () => {
-    setForm(EMPTY_FORM);
-    setMode('create');
-    setEditingId(null);
-    setMessage(null);
-  };
-
-  const openEdit = (admin: Admin) => {
-    setForm({
-      username: admin.username,
-      password: '',
-      email: admin.email ?? '',
-      name: admin.name ?? '',
-      role: admin.role,
+  const open = (target: Admin | 'new') => {
+    setForm(target === 'new' ? EMPTY_FORM : {
+      username: target.username, password: '', email: target.email ?? '', name: target.name ?? '', role: target.role,
     });
-    setEditingId(admin.id);
-    setMode('edit');
-    setMessage(null);
+    setEditing(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
-    setMessage(null);
-    try {
-      const res = await fetch('/api/admins', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: form.username,
-          password: form.password,
-          email: form.email || undefined,
-          name: form.name || undefined,
-          role: form.role,
-        }),
+    if (!editing) return;
+    const isNew = editing === 'new';
+    const payload: Record<string, unknown> = {};
+    if (isNew) {
+      Object.assign(payload, {
+        username: form.username, password: form.password, email: form.email || undefined, name: form.name || undefined, role: form.role,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText);
-      }
-      setMessage(`${form.username} 추가 완료`);
-      setMessageType('success');
-      reset();
-      router.refresh();
-    } catch (err) {
-      setMessage(`에러: ${(err as Error).message}`);
-      setMessageType('error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (editingId === null) return;
-    setSubmitting(true);
-    setMessage(null);
-    try {
-      const target = admins.find((a) => a.id === editingId);
-      const payload: Record<string, unknown> = {};
-      if (target) {
-        if (form.username !== target.username) payload.username = form.username;
-        if (form.email !== (target.email ?? '')) payload.email = form.email || null;
-        if (form.name !== (target.name ?? '')) payload.name = form.name;
-        if (form.role !== target.role) payload.role = form.role;
-      }
-      if (form.password) payload.password = form.password;
-
-      if (Object.keys(payload).length === 0) {
-        setMessage('변경 사항 없음');
-        setMessageType('info');
-        setSubmitting(false);
-        return;
-      }
-
-      const res = await fetch(`/api/admins/${editingId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText);
-      }
-      setMessage(`수정 완료`);
-      setMessageType('success');
-      reset();
-      router.refresh();
-    } catch (err) {
-      setMessage(`에러: ${(err as Error).message}`);
-      setMessageType('error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async (admin: Admin) => {
-    if (!confirm(`${admin.username} 관리자를 삭제하시겠어요?`)) return;
-    const res = await fetch(`/api/admins/${admin.id}`, { method: 'DELETE' });
-    if (res.ok || res.status === 204) {
-      router.refresh();
     } else {
-      const data = await res.json().catch(() => ({ message: res.statusText }));
-      alert(`삭제 실패: ${data.message}`);
+      if (form.username !== editing.username) payload.username = form.username;
+      if (form.email !== (editing.email ?? '')) payload.email = form.email || null;
+      if (form.name !== (editing.name ?? '')) payload.name = form.name;
+      if (form.role !== editing.role) payload.role = form.role;
+      if (form.password) payload.password = form.password;
+      if (Object.keys(payload).length === 0) { toast.info('바뀐 것이 없습니다'); return; }
+    }
+    setBusy(true);
+    try {
+      await (isNew ? api('/api/admins', 'POST', payload) : api(`/api/admins/${editing.id}`, 'PATCH', payload));
+      toast.success(isNew ? `${form.username} 추가됨` : `${form.username} 저장됨`);
+      setEditing(null);
+      router.refresh();
+    } catch (err) {
+      toast.error('저장하지 못했습니다', { description: (err as Error).message });
+    } finally {
+      setBusy(false);
     }
   };
+
+  const remove = async (a: Admin) => {
+    const ok = await ask({ title: `${a.username} 관리자를 삭제할까요?`, ok: '삭제', danger: true });
+    if (ok === null) return;
+    try {
+      await api(`/api/admins/${a.id}`, 'DELETE');
+      toast.success(`${a.username} 삭제됨`);
+      router.refresh();
+    } catch (err) {
+      toast.error('삭제하지 못했습니다', { description: (err as Error).message });
+    }
+  };
+
+  const actions = (a: Admin) => (
+    <div className="flex justify-end gap-1.5">
+      <button type="button" onClick={() => open(a)} className={smBtn}>수정</button>
+      {a.id !== meId && <MoreMenu label={a.username} items={[{ label: '삭제', onClick: () => void remove(a), danger: true }]} />}
+    </div>
+  );
+  const name = (a: Admin) => <>{a.username}{a.id === meId && <span className="ml-1 text-xs text-muted-foreground">(나)</span>}</>;
 
   return (
     <>
-      <div style={{ marginTop: '1rem' }}>
-        {mode === 'closed' && (
-          <button type="button" onClick={openCreate} style={btn('primary')}>
-            + 관리자 추가
-          </button>
-        )}
-        {mode !== 'closed' && (
-          <form onSubmit={mode === 'create' ? handleCreate : handleUpdate} className="card" style={{ margin: 0 }}>
-            <h2 style={{ marginTop: 0 }}>{mode === 'create' ? '관리자 추가' : `관리자 수정 — ${form.username}`}</h2>
-            <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-              <Field label="아이디 *" value={form.username} onChange={(v) => setForm({ ...form, username: v })} required />
-              <Field
-                label={mode === 'create' ? '비밀번호 * (4자 이상)' : '새 비밀번호 (변경 시만, 4자 이상)'}
-                type="password"
-                value={form.password}
-                onChange={(v) => setForm({ ...form, password: v })}
-                required={mode === 'create'}
-              />
-              <Field label="Google 이메일 (OAuth용)" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
-              <Field label="이름" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-              <SelectField label="역할" value={form.role} onChange={(v) => setForm({ ...form, role: v })} options={ROLES} />
-            </div>
-            <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <button type="submit" disabled={submitting} style={btn('primary')}>
-                {submitting ? '처리 중...' : (mode === 'create' ? '추가' : '수정 저장')}
-              </button>
-              <button type="button" onClick={reset} style={btn('ghost')}>
-                취소
-              </button>
-              {message && (
-                <span style={{ fontSize: '0.85rem', color: messageType === 'error' ? '#f87171' : messageType === 'success' ? '#5eead4' : 'var(--legacy-muted)' }}>
-                  {message}
-                </span>
-              )}
-            </div>
-          </form>
-        )}
-      </div>
+      <PageHeader title="관리자" sub={`${admins.length}명`}>
+        <button type="button" onClick={() => open('new')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 관리자 추가</button>
+      </PageHeader>
 
-      <AdminsList
-        admins={admins}
-        meId={meId}
-        onEdit={openEdit}
-        onDelete={handleDelete}
-      />
-    </>
-  );
-}
+      {editing && (
+        <form onSubmit={submit} className={`mb-4 ${cardBox}`}>
+          <h2 className="text-sm font-semibold">{editing === 'new' ? '관리자 추가' : `관리자 수정 · ${editing.username}`}</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="아이디 *"><input required minLength={3} value={form.username} onChange={(e) => set({ username: e.target.value })} className="form-input" autoComplete="off" /></Field>
+            <Field label={editing === 'new' ? '비밀번호 * (4자 이상)' : '새 비밀번호 (바꿀 때만)'}>
+              <input type="password" required={editing === 'new'} minLength={4} value={form.password} onChange={(e) => set({ password: e.target.value })} className="form-input" autoComplete="new-password" />
+            </Field>
+            <Field label="이름"><input value={form.name} onChange={(e) => set({ name: e.target.value })} className="form-input" /></Field>
+            <Field label="Google 이메일"><input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} className="form-input" /></Field>
+            <Field label="권한">
+              <select value={form.role} onChange={(e) => set({ role: e.target.value })} className="form-input">
+                <option value="ADMIN">ADMIN</option>
+                <option value="SUPER">SUPER</option>
+              </select>
+            </Field>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : editing === 'new' ? '관리자 추가' : '저장'}</button>
+            <button type="button" onClick={() => setEditing(null)} className="btn-ghost min-h-10">취소</button>
+          </div>
+        </form>
+      )}
 
-function AdminsList({
-  admins, meId, onEdit, onDelete,
-}: {
-  admins: Admin[];
-  meId: number | null;
-  onEdit: (a: Admin) => void;
-  onDelete: (a: Admin) => void;
-}) {
-  const {
-    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Admin>(admins, { initialSort: { key: 'id', dir: 'asc' } });
+      <SearchBox value={t.query} onChange={t.setQuery} placeholder="아이디 · 이름 검색" count={t.totalItems} className="w-full sm:w-72" />
 
-  if (totalItems === 0) return null;
-
-  return (
-    <div style={{ marginTop: '1rem' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table>
-            <thead>
-              <tr>
-                <SortableHeader<Admin> sortKey="id" currentSort={sort} onSort={toggleSort}>#</SortableHeader>
-                <SortableHeader<Admin> sortKey="username" currentSort={sort} onSort={toggleSort}>아이디</SortableHeader>
-                <SortableHeader<Admin> sortKey="email" currentSort={sort} onSort={toggleSort}>Google 이메일</SortableHeader>
-                <SortableHeader<Admin> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
-                <SortableHeader<Admin> sortKey="role" currentSort={sort} onSort={toggleSort}>역할</SortableHeader>
-                <SortableHeader<Admin> sortKey="lastLoginAt" currentSort={sort} onSort={toggleSort}>마지막 로그인</SortableHeader>
-                <th style={{ textAlign: 'right' }}>작업</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((a) => {
-                const isMe = meId === a.id;
-                return (
+      {t.totalItems === 0 ? (
+        <Empty text="검색 결과가 없습니다"><button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button></Empty>
+      ) : (
+        <>
+          <div className={tableBox}>
+            <table className={tableCls}>
+              <thead>
+                <tr>
+                  <SortableHeader<Admin> sortKey="username" currentSort={t.sort} onSort={t.toggleSort}>아이디</SortableHeader>
+                  <SortableHeader<Admin> sortKey="name" currentSort={t.sort} onSort={t.toggleSort}>이름</SortableHeader>
+                  <SortableHeader<Admin> sortKey="email" currentSort={t.sort} onSort={t.toggleSort}>Google 이메일</SortableHeader>
+                  <SortableHeader<Admin> sortKey="role" currentSort={t.sort} onSort={t.toggleSort}>권한</SortableHeader>
+                  <SortableHeader<Admin> sortKey="lastLoginAt" currentSort={t.sort} onSort={t.toggleSort}>마지막 로그인</SortableHeader>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {t.data.map((a) => (
                   <tr key={a.id}>
-                    <td>{a.id}</td>
-                    <td>
-                      {a.username}
-                      {isMe && (
-                        <span style={{ marginLeft: '0.3rem', fontSize: '0.7rem', color: 'var(--legacy-accent)' }}>
-                          (나)
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>
-                      {a.email ?? '-'}
-                    </td>
-                    <td>{a.name ?? '-'}</td>
-                    <td>
-                      <RoleBadge role={a.role} />
-                    </td>
-                    <td style={{ color: 'var(--legacy-muted)', fontSize: '0.85rem' }}>
-                      {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('ko-KR') : '-'}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
-                        <button
-                          onClick={() => onEdit(a)}
-                          style={{ background: 'none', border: 'none', color: 'var(--legacy-accent)', cursor: 'pointer', fontSize: '0.85rem' }}
-                        >
-                          수정
-                        </button>
-                        {!isMe && (
-                          <button
-                            onClick={() => onDelete(a)}
-                            style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.85rem' }}
-                          >
-                            삭제
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                    <td className="font-medium">{name(a)}</td>
+                    <td>{a.name || '-'}</td>
+                    <td className="text-muted-foreground">{a.email || '-'}</td>
+                    <td><Tag>{a.role}</Tag></td>
+                    <td className="tabular-nums text-muted-foreground">{fmtDateTime(a.lastLoginAt)}</td>
+                    <td className="w-32">{actions(a)}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <DataTableFooter
-          page={page}
-          totalPages={totalPages}
-          totalItems={totalItems}
-          pageSize={pageSize}
-          setPage={setPage}
-          setPageSize={setPageSize}
-        />
-    </div>
-  );
-}
-
-function RoleBadge({ role }: { role: string }) {
-  const isSuper = role === 'SUPER';
-  return (
-    <span
-      style={{
-        padding: '0.1rem 0.45rem',
-        borderRadius: 4,
-        fontSize: '0.75rem',
-        fontWeight: 600,
-        background: isSuper ? 'rgba(94, 234, 212, 0.15)' : 'rgba(147, 197, 253, 0.15)',
-        color: isSuper ? 'var(--legacy-accent)' : '#93c5fd',
-        border: `1px solid ${isSuper ? 'var(--legacy-accent)' : '#93c5fd55'}`,
-      }}
-    >
-      {role}
-    </span>
-  );
-}
-
-const labelStyle: React.CSSProperties = { color: 'var(--legacy-muted)', fontSize: '0.8rem' };
-const inputStyle: React.CSSProperties = {
-  padding: '0.45rem 0.6rem',
-  background: '#0d0e12',
-  color: 'var(--legacy-fg)',
-  border: '1px solid var(--legacy-border)',
-  borderRadius: '6px',
-  fontSize: '0.95rem',
-};
-
-function btn(kind: 'primary' | 'ghost'): React.CSSProperties {
-  const base = { padding: '0.5rem 1.1rem', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 };
-  if (kind === 'primary') return { ...base, background: 'var(--legacy-accent)', color: 'var(--background)' };
-  return { ...base, background: 'transparent', color: 'var(--legacy-muted)', border: '1px solid var(--legacy-border)' };
-}
-
-function Field({ label, value, onChange, type = 'text', required = false }: { label: string; value: string; onChange: (v: string) => void; type?: string; required?: boolean }) {
-  return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} style={inputStyle} />
-    </label>
-  );
-}
-
-function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }> }) {
-  return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-      <span style={labelStyle}>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} style={inputStyle}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </label>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className={listCls}>
+            {t.data.map((a) => (
+              <li key={a.id} className="flex items-center gap-2 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{name(a)}</span><Tag>{a.role}</Tag>
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">{[a.name, a.email].filter(Boolean).join(' · ') || '-'}</div>
+                  <div className="text-xs tabular-nums text-muted-foreground">로그인 {fmtDateTime(a.lastLoginAt)}</div>
+                </div>
+                {actions(a)}
+              </li>
+            ))}
+          </ul>
+          <DataTableFooter {...t} />
+        </>
+      )}
+      {askUi}
+    </>
   );
 }

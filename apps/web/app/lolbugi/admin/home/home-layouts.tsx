@@ -6,9 +6,10 @@ import {
   Users, Wallet, Trophy, BookOpen, Swords, Shield, Inbox, ClipboardList, Settings as SettingsIcon,
   Plus, Minus, ChevronRight, Search, CalendarDays, Link2, CircleAlert, Sparkles,
 } from 'lucide-react';
-import { matches } from '@/app/scrim/search-select';
+import { matches } from '@/lib/search';
+import { fmtDate, won } from '@/lib/periods';
 
-// 관리 홈 — 설정 [홈 레이아웃]에서 사이드 메뉴형(기본)·카드형·검색형 중 하나를 고른다. 같은 데이터, 모양만 다르다.
+// 관리 홈 — 설정 [홈 레이아웃]에서 개요형(기본)·카드형·검색형 중 하나를 고른다. 같은 데이터, 모양만 다르다.
 
 export type HomeSummary = {
   name: string;
@@ -39,7 +40,7 @@ type Icon = React.ComponentType<{ className?: string }>;
 const ALL_MENU: { key?: string; href: string; title: string; sub: string; Icon: Icon; superOnly?: boolean }[] = [
   { key: 'members', href: '/lolbugi/admin/members', title: '회원', sub: '명단 · 티어 · 라인', Icon: Users },
   { key: 'fees', href: '/lolbugi/admin/fees', title: '회비', sub: '분기별 납부', Icon: Wallet },
-  { key: 'events', href: '/lolbugi/admin/events', title: '이벤트', sub: '대회 · 참가비', Icon: Trophy },
+  { key: 'events', href: '/lolbugi/admin/events', title: '행사', sub: '대회 · 참가비', Icon: Trophy },
   { key: 'ledger', href: '/lolbugi/admin/ledger', title: '장부', sub: '수입 · 지출 · 잔액', Icon: BookOpen },
   { href: '/scrim', title: '내전', sub: '팀 짜기 · 통계', Icon: Swords },
   { href: '/lolbugi/admin/admins', title: '관리자', sub: '운영진 계정', Icon: Shield, superOnly: true },
@@ -48,8 +49,6 @@ const ALL_MENU: { key?: string; href: string; title: string; sub: string; Icon: 
   { href: '/lolbugi/admin/settings', title: '설정', sub: '메뉴 · 화면', Icon: SettingsIcon, superOnly: true },
 ];
 
-const won = (n: number) => `₩${n.toLocaleString('ko-KR')}`;
-const md = (s: string) => { const d = new Date(s); return `${d.getMonth() + 1}.${d.getDate()}`; };
 const ago = (s: string | null) => {
   if (!s) return '-';
   const m = Math.round((Date.now() - +new Date(s)) / 60000);
@@ -60,7 +59,7 @@ const ago = (s: string | null) => {
 
 function todos(d: HomeSummary) {
   return [
-    { show: d.unpaid > 0, href: '/lolbugi/admin/fees', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
+    { show: d.unpaid > 0, href: '/lolbugi/admin/fees?status=UNPAID', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
     { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `접근 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
     { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `내전 5판 이상인데 회원과 안 이어진 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },
   ].filter((t) => t.show);
@@ -78,7 +77,7 @@ export default function HomeView({ data, layout }: { data: HomeSummary; layout: 
 function CardHome({ d }: { d: HomeSummary }) {
   const list = todos(d);
   return (
-    <div className="mx-auto max-w-3xl px-6 py-8">
+    <div className="mx-auto max-w-3xl px-4 py-6">
       <p className="scrim-rise text-sm text-muted-foreground">{d.period ? `${d.period.year}년 ${d.period.quarter}분기` : ''}</p>
       <h1 className="scrim-rise mt-1 text-2xl font-bold tracking-tight">{d.name}님, 오늘 확인할 게 {list.length ? `${list.length}개 있어요` : '없어요'}</h1>
 
@@ -145,7 +144,7 @@ function TxList({ d, dense = false }: { d: HomeSummary; dense?: boolean }) {
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{t.title}</div>
-            <div className="text-xs text-muted-foreground">{md(t.at)}{t.who ? ` · ${t.who}` : ''}</div>
+            <div className="text-xs text-muted-foreground">{fmtDate(t.at)}{t.who ? ` · ${t.who}` : ''}</div>
           </div>
           <span className={`text-sm font-semibold tabular-nums ${t.income ? '' : 'text-muted-foreground'}`}>{t.income ? '+' : '-'}{won(t.amount)}</span>
         </div>
@@ -154,32 +153,17 @@ function TxList({ d, dense = false }: { d: HomeSummary; dense?: boolean }) {
   );
 }
 
-/* ───────── 사이드 메뉴형 ───────── */
+/* ───────── 개요형 (기본) — 메뉴는 화면 위·아래 고정 줄에 있다 ───────── */
 function SidebarHome({ d }: { d: HomeSummary }) {
   const list = todos(d);
   const kpi = [
     { k: '잔액', v: won(d.balance), href: '/lolbugi/admin/ledger' },
     { k: '활동 회원', v: `${d.memberCount}명`, href: '/lolbugi/admin/members' },
-    { k: '이번 분기 미납', v: `${d.unpaid}명`, href: '/lolbugi/admin/fees' },
+    { k: '이번 분기 미납', v: `${d.unpaid}명`, href: '/lolbugi/admin/fees?status=UNPAID' },
     { k: '내전 기록', v: d.scrim ? `${d.scrim.matches}판` : '-', href: '/scrim/stats' },
   ];
   return (
-    <div className="mx-auto flex max-w-6xl gap-8 px-6 py-8">
-      <aside className="hidden w-52 flex-shrink-0 md:block">
-        <div className="sticky top-20 space-y-0.5">
-          <div className="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">롤부기</div>
-          {menusFor(d).map((m, i, arr) => (
-            <div key={m.href}>
-              {m.superOnly && !arr[i - 1]?.superOnly && <div className="mb-1 mt-4 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">운영</div>}
-              <Link href={m.href} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                <m.Icon className="h-4 w-4" />{m.title}
-                {m.href.endsWith('access-requests') && d.pendingRequests > 0 && <span className="ml-auto rounded bg-foreground px-1.5 text-[10px] font-bold text-background">{d.pendingRequests}</span>}
-              </Link>
-            </div>
-          ))}
-        </div>
-      </aside>
-
+    <div className="mx-auto flex max-w-5xl px-4 py-6">
       <div className="min-w-0 flex-1">
         <div className="flex items-end justify-between border-b border-border pb-4">
           <div>
@@ -215,12 +199,12 @@ function SidebarHome({ d }: { d: HomeSummary }) {
               </div>
             </section>
             <section>
-              <h2 className="mb-2 text-sm font-medium">다가오는 이벤트</h2>
+              <h2 className="mb-2 text-sm font-medium">다가오는 행사</h2>
               <div className="rounded-lg ring-1 ring-border">
                 {d.upcoming.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">예정 없음</p>}
                 {d.upcoming.map((e) => (
                   <Link key={e.id} href={`/lolbugi/admin/events/${e.id}`} className="flex items-center gap-2 border-b border-border px-3 py-2.5 text-sm last:border-0 hover:bg-accent/40">
-                    <CalendarDays className="h-4 w-4 text-muted-foreground" /><span className="flex-1 truncate">{e.name}</span><span className="text-xs text-muted-foreground">{md(e.at)} · {e.people}명</span>
+                    <CalendarDays className="h-4 w-4 text-muted-foreground" /><span className="flex-1 truncate">{e.name}</span><span className="text-xs text-muted-foreground">{fmtDate(e.at)} · {e.people}명</span>
                   </Link>
                 ))}
               </div>
@@ -235,7 +219,7 @@ function SidebarHome({ d }: { d: HomeSummary }) {
                       <span className="text-xs tabular-nums text-muted-foreground">{p.games}판 · {p.winRate}%</span>
                     </div>
                   ))}
-                  <div className="px-3 py-2 text-[11px] text-muted-foreground">마지막 수집 {ago(d.scrim.lastSync)}</div>
+                  <div className="px-3 py-2 text-xs text-muted-foreground">마지막 수집 {ago(d.scrim.lastSync)}</div>
                 </div>
               </section>
             )}

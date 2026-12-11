@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsString,
   IsOptional,
@@ -5,12 +6,16 @@ import {
   IsDateString,
   Min,
   IsIn,
+  IsNotEmpty,
+  Max,
 } from 'class-validator';
 
 export const EVENT_TYPES = ['TOURNAMENT', 'SCRIM_LEAGUE', 'ETC'] as const;
 
 export class CreateEventDto {
   @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty({ message: '행사 이름을 입력해 주세요' })
   name!: string;
 
   @IsOptional()
@@ -24,7 +29,8 @@ export class CreateEventDto {
   @IsOptional()
   @IsInt()
   @Min(0)
-  feePerPerson?: number;
+  @Max(100_000_000)
+  feePerPerson?: number | null;
 
   @IsOptional()
   @IsInt()
@@ -33,5 +39,5 @@ export class CreateEventDto {
 
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 }

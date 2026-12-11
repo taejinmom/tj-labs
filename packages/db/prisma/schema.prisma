@@ -158,6 +158,8 @@ model Transaction {
   memberId    Int?     @map("member_id")
   member      Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
   relatedTeam String?  @map("related_team") // "재홍팀", "재영팀" 등
+  eventId     Int?     @map("event_id") // 행사에 쓴 돈(지출)일 때만
+  event       Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
 
   createdAt   DateTime @default(now()) @map("created_at")
 
@@ -183,6 +185,7 @@ model Event {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   participations EventParticipation[]
+  transactions   Transaction[]
 
   @@index([heldAt])
   @@map("events")

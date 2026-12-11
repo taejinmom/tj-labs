@@ -50,11 +50,17 @@ export function normalizeTier(raw: string | null | undefined): string | null {
   // 숫자 티어 (예: "에4", "다2")
   const m = s.match(/^(.+?)([1-4])$/);
   if (!m) return s;
-  const prefix = m[1];
+  const prefix = m[1].trim();
   const num = m[2];
   const full = TIER_ALIASES[prefix];
   if (!full) return s;
   return `${full}${num}`;
+}
+
+/** 저장해도 되는 티어인지 — 정해진 표기로 읽히는 값만 (빈 값은 호출하는 쪽에서 허용) */
+export const TIER_EXAMPLE = '예: 에메랄드4, 다2, 마스터 350점, 언랭';
+export function isReadableTier(raw: string): boolean {
+  return normalizeTier(raw) === '언랭' || tierRank(raw) >= 0;
 }
 
 /**

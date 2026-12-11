@@ -4,6 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
   Min,
 } from 'class-validator';
 
@@ -18,21 +19,27 @@ export class CreateTransactionDto {
   category!: string; // free text: REFUND | EVENT_COST | MISC | ...
 
   @IsInt()
-  @Min(0)
+  @Min(1)
+  @Max(100_000_000)
   amount!: number;
 
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @IsDateString()
   occurredAt!: string;
 
   @IsOptional()
   @IsInt()
-  memberId?: number;
+  memberId?: number | null;
+
+  // 행사에 쓴 돈일 때 (지출만)
+  @IsOptional()
+  @IsInt()
+  eventId?: number | null;
 
   @IsOptional()
   @IsString()
-  relatedTeam?: string;
+  relatedTeam?: string | null;
 }

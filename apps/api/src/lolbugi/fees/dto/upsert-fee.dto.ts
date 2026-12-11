@@ -8,7 +8,7 @@ import {
   IsIn,
 } from 'class-validator';
 
-export const FEE_STATUSES = ['PAID', 'UNPAID', 'LEFT'] as const;
+export const FEE_STATUSES = ['PAID', 'UNPAID', 'EXEMPT', 'LEFT'] as const;
 
 export class UpsertFeeDto {
   @IsInt()
@@ -26,6 +26,7 @@ export class UpsertFeeDto {
 
   @IsInt()
   @Min(0)
+  @Max(100_000_000)
   amount!: number;
 
   @IsOptional()

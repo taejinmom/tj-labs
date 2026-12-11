@@ -12,14 +12,16 @@ async function get<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
+const CATEGORY_LABELS: Record<string, string> = { REFUND: '환급', EVENT_COST: '행사 운영비', MISC: '기타', OTHER_INCOME: '기타 수입' };
+
 type Tx = { id: number; type: string; category: string; amount: number; description: string | null; occurredAt: string; member: { name: string } | null };
 
 export async function getHomeSummary(): Promise<HomeSummary> {
-  const [balance, members, events, pivot, pending, stats, accounts, me, visibility] = await Promise.all([
+  const [balance, members, events, fees, pending, stats, accounts, me, visibility] = await Promise.all([
     get<{ totalBalance: number; recent: Tx[]; feesTotal?: number }>('/api/lolbugi/transactions/balance', { totalBalance: 0, recent: [] }),
     get<{ id: number; name: string; lolId: string | null; status: string }[]>('/api/lolbugi/members', []),
     get<{ id: number; name: string; heldAt: string; _count: { participations: number } }[]>('/api/lolbugi/events', []),
-    get<{ rows: { memberId: number; status: string; byPeriod: Record<string, { status: string } | null> }[]; summary: { currentPeriod: { year: number; quarter: number } } } | null>('/api/lolbugi/fees/pivot?count=1', null),
+    get<{ period: { year: number; quarter: number }; summary: { unpaidCount: number } } | null>('/api/lolbugi/fees/by-period', null),
     get<{ count: number } | null>('/api/access-requests/count-pending', null),
     get<{ totals: { matches: number; to: string | null }; lastSync: { finishedAt: string | null; startedAt: string } | null; players: { name: string; memberId: number | null; games30d: number; winRate: number; games: number }[] } | null>('/api/lolbugi/scrim-stats', null),
     get<{ memberId: number | null; groupGames: number | null; departed?: boolean }[]>('/api/lolbugi/scrim-stats/accounts', []),
@@ -28,19 +30,16 @@ export async function getHomeSummary(): Promise<HomeSummary> {
   ]);
 
   const active = members.filter((m) => m.status !== 'LEFT');
-  const cur = pivot ? `${pivot.summary.currentPeriod.year}Q${pivot.summary.currentPeriod.quarter}` : null;
-  const unpaid = pivot && cur
-    ? pivot.rows.filter((r) => r.status !== 'LEFT' && r.byPeriod[cur]?.status !== 'PAID').length
-    : 0;
+  const unpaid = fees?.summary.unpaidCount ?? 0; // 회비 화면과 같은 값
   const now = Date.now();
 
   const data: HomeSummary = {
     name: me?.user?.name ?? me?.user?.username ?? '운영진',
     isSuper: me?.user?.role === 'SUPER',
-    period: pivot ? { year: pivot.summary.currentPeriod.year, quarter: pivot.summary.currentPeriod.quarter } : null,
+    period: fees?.period ?? null,
     balance: balance.totalBalance,
     recent: balance.recent.slice(0, 6).map((t) => ({
-      id: t.id, income: t.type === 'INCOME', amount: t.amount, title: t.description || t.category, who: t.member?.name ?? null, at: t.occurredAt,
+      id: t.id, income: t.type === 'INCOME', amount: t.amount, title: t.description || CATEGORY_LABELS[t.category] || t.category, who: t.member?.name ?? null, at: t.occurredAt,
     })),
     memberCount: active.length,
     members: active.map((m) => ({ id: m.id, name: m.name, lolId: m.lolId })),

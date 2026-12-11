@@ -1,163 +1,178 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
-import { Trash2, Pencil, Search } from 'lucide-react';
+import { useMemo } from 'react';
+import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTable, useCurrentUrl } from '@/lib/use-table';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
+import { SearchBox } from '@/components/search-box';
+import {
+  Empty, MoreMenu, PageHeader, Tabs, Tag, api, listCls, smBtn, tableBox, tableCls, useUrlState,
+} from '@/components/ui/admin-kit';
+import { useAsk } from '@/components/ui/ask-dialog';
 import { tierRank, laneRank, laneLabel, normalizeTier } from '@/lib/lol';
+import { fmtDate } from '@/lib/periods';
 
-export type Member = {
+export type MemberRow = {
   id: number;
   name: string;
   birthYear: number | null;
   lolId: string | null;
   mainLane: string | null;
   currentTier: string | null;
+  status: string;
+  leftAt: string | null;
   internalTier: { internalTier: string; locked?: boolean } | null;
+  lolAccounts: { riotName: string; riotTag: string }[];
 };
 
-type Row = Member & {
+type Row = MemberRow & {
   _mainLaneRank: number;
   _currentTierRank: number;
   _internalTierRank: number;
-  _internalTierText: string | null;
 };
 
-export default function MembersTable({ members }: { members: Member[] }) {
+export default function MembersTable({ members }: { members: MemberRow[] }) {
   const router = useRouter();
   const currentUrl = useCurrentUrl();
-  const [query, setQuery] = useState('');
+  const { ask, askUi } = useAsk();
+  const [show, setShow] = useUrlState('show', 'ACTIVE', 'm');
+  const leftCount = members.filter((m) => m.status === 'LEFT').length;
 
-  // 검색 필터 — 이름/소환사명
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        (m.lolId ?? '').toLowerCase().includes(q),
-    );
-  }, [members, query]);
+  const rows: Row[] = useMemo(() => members
+    .filter((m) => show === 'ALL' || (m.status === 'LEFT') === (show === 'LEFT'))
+    .map((m) => ({
+      ...m,
+      _mainLaneRank: laneRank(m.mainLane),
+      _currentTierRank: tierRank(m.currentTier),
+      _internalTierRank: tierRank(m.internalTier?.internalTier),
+    })), [members, show]);
 
-  // 정렬 보조 필드 미리 계산
-  const rows: Row[] = filtered.map((m) => ({
-    ...m,
-    _mainLaneRank: laneRank(m.mainLane),
-    _currentTierRank: tierRank(m.currentTier),
-    _internalTierRank: tierRank(m.internalTier?.internalTier),
-    _internalTierText: m.internalTier?.internalTier ?? null,
-  }));
+  const t = useTable<Row>(rows, {
+    initialSort: { key: 'name', dir: 'asc' },
+    urlKey: 'm',
+    // 부계정 이름으로도 찾는다
+    searchText: (m) => [m.name, m.lolId, ...m.lolAccounts.map((a) => `${a.riotName}#${a.riotTag}`)].filter(Boolean).join(' '),
+  });
 
-  const {
-    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(rows, { initialSort: { key: 'name', dir: 'asc' }, urlKey: 'm' });
+  const back = encodeURIComponent(currentUrl);
+  const editHref = (m: Row) => `/lolbugi/admin/members/${m.id}?return=${back}`;
+  const newHref = `/lolbugi/admin/members/new?return=${back}`;
 
-  const handleDelete = async (m: Row) => {
-    if (!confirm(`'${m.name}' 회원을 삭제할까요?\n\n회비·참가비 기록이 있는 회원은 삭제되지 않습니다. 그만둔 회원은 수정 화면에서 '탈퇴'로 바꿔 주세요.`)) return;
+  const remove = async (m: Row) => {
+    const ok = await ask({
+      title: `${m.name}님을 삭제할까요?`,
+      body: '회비·참가비 기록이 있으면 삭제되지 않습니다. 그만둔 회원은 수정에서 탈퇴로 바꿔 주세요.',
+      ok: '삭제', danger: true,
+    });
+    if (ok === null) return;
     try {
-      const r = await fetch(`/api/lolbugi/members/${m.id}`, { method: 'DELETE' });
-      if (!r.ok && r.status !== 204) {
-        const d = await r.json().catch(() => null);
-        throw new Error(d?.message || `HTTP ${r.status}`);
-      }
-      toast.success(`${m.name} 삭제됨`);
+      await api(`/api/lolbugi/members/${m.id}`, 'DELETE');
+      toast.success(`${m.name}님을 삭제했습니다`);
       router.refresh();
     } catch (e) {
-      toast.error('삭제 실패', { description: (e as Error).message });
+      toast.error('삭제하지 못했습니다', { description: (e as Error).message });
     }
   };
 
+  const status = (m: Row) => (m.status === 'LEFT'
+    ? <Tag>탈퇴{m.leftAt ? ` ${fmtDate(m.leftAt)}` : ''}</Tag>
+    : <span className="text-muted-foreground">활동</span>);
+  const internal = (m: Row) => (
+    <>
+      {normalizeTier(m.internalTier?.internalTier) ?? '-'}
+      {m.internalTier?.locked && <span className="ml-1 text-xs text-muted-foreground" title="운영진이 정한 값 — 자동 갱신 안 함">고정</span>}
+    </>
+  );
+  const actions = (m: Row) => (
+    <div className="flex justify-end gap-1.5">
+      <a href={editHref(m)} className={smBtn}>수정</a>
+      <MoreMenu label={m.name} items={[{ label: '삭제', onClick: () => void remove(m), danger: true }]} />
+    </div>
+  );
+
   return (
     <>
-      <div className="mb-3 flex items-center gap-2">
-        <div className="relative flex-1 min-w-0 max-w-md">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="이름 · 소환사명 검색"
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-7 pr-2 text-sm"
-          />
-        </div>
-        {query && (
-          <span className="text-xs text-muted-foreground">
-            {totalItems}명
-          </span>
-        )}
+      <PageHeader title="회원" sub={`활동 ${members.length - leftCount}명${leftCount ? ` · 탈퇴 ${leftCount}명` : ''}`}>
+        <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 회원 추가</a>
+      </PageHeader>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Tabs
+          label="회원 상태"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: 'ACTIVE', label: '활동 중', count: members.length - leftCount },
+            { value: 'LEFT', label: '탈퇴', count: leftCount },
+            { value: 'ALL', label: '전체', count: members.length },
+          ]}
+        />
+        <SearchBox value={t.query} onChange={t.setQuery} placeholder="이름 · 소환사명 검색" count={t.totalItems} className="w-full sm:ml-auto sm:w-72" />
       </div>
 
-      {totalItems === 0 ? (
-        <div className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-          {query ? '검색 결과가 없습니다.' : '등록된 회원이 없습니다.'}
-        </div>
-      ) : (<>
-      <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
-            <tr>
-              <th className="px-3 py-2 text-left">#</th>
-              <SortableHeader<Row> sortKey="name" currentSort={sort} onSort={toggleSort}>이름</SortableHeader>
-              <SortableHeader<Row> sortKey="birthYear" currentSort={sort} onSort={toggleSort}>년생</SortableHeader>
-              <SortableHeader<Row> sortKey="lolId" currentSort={sort} onSort={toggleSort}>소환사명</SortableHeader>
-              <SortableHeader<Row> sortKey="_mainLaneRank" currentSort={sort} onSort={toggleSort}>주라인</SortableHeader>
-              <SortableHeader<Row> sortKey="_currentTierRank" currentSort={sort} onSort={toggleSort}>현티어</SortableHeader>
-              <SortableHeader<Row> sortKey="_internalTierRank" currentSort={sort} onSort={toggleSort}>내부티어</SortableHeader>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((m, i) => (
-              <tr key={m.id} className="border-t border-border hover:bg-muted/20">
-                <td className="px-3 py-2 text-muted-foreground tabular-nums">
-                  {(page - 1) * pageSize + i + 1}
-                </td>
-                <td className="px-3 py-2 font-medium">{m.name}</td>
-                <td className="px-3 py-2">{m.birthYear ?? '-'}</td>
-                <td className="px-3 py-2 text-xs text-muted-foreground">{m.lolId ?? '-'}</td>
-                <td className="px-3 py-2">{laneLabel(m.mainLane)}</td>
-                <td className="px-3 py-2">{normalizeTier(m.currentTier) ?? '-'}</td>
-                <td className="px-3 py-2">
-                  {normalizeTier(m._internalTierText) ?? '-'}
-                  {m.internalTier?.locked && <span className="ml-1 text-[10px] text-muted-foreground" title="운영진이 정한 값 — 자동 갱신 안 함">고정</span>}
-                </td>
-                <td className="px-3 py-2">
-                  <div className="flex items-center justify-end gap-2">
-                    <a
-                      href={`/lolbugi/admin/members/${m.id}?return=${encodeURIComponent(currentUrl)}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                      title="수정"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(m)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
-                      title="삭제"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
+      {t.totalItems === 0 ? (
+        <Empty text={t.query ? '검색 결과가 없습니다' : show === 'LEFT' ? '탈퇴한 회원이 없습니다' : '회원이 없습니다'}>
+          {t.query || show !== 'ACTIVE'
+            ? <button type="button" className="btn-ghost min-h-10" onClick={() => { t.setQuery(''); setShow('ACTIVE'); }}>활동 회원 보기</button>
+            : <a href={newHref} className="btn-primary min-h-10">회원 추가</a>}
+        </Empty>
+      ) : (
+        <>
+          <div className={tableBox}>
+            <table className={tableCls}>
+              <thead>
+                <tr>
+                  <SortableHeader<Row> sortKey="name" currentSort={t.sort} onSort={t.toggleSort}>이름</SortableHeader>
+                  <SortableHeader<Row> sortKey="birthYear" currentSort={t.sort} onSort={t.toggleSort}>년생</SortableHeader>
+                  <SortableHeader<Row> sortKey="lolId" currentSort={t.sort} onSort={t.toggleSort}>소환사명</SortableHeader>
+                  <SortableHeader<Row> sortKey="_mainLaneRank" currentSort={t.sort} onSort={t.toggleSort}>주라인</SortableHeader>
+                  <SortableHeader<Row> sortKey="_currentTierRank" currentSort={t.sort} onSort={t.toggleSort}>현티어</SortableHeader>
+                  <SortableHeader<Row> sortKey="_internalTierRank" currentSort={t.sort} onSort={t.toggleSort}>내부티어</SortableHeader>
+                  <SortableHeader<Row> sortKey="status" currentSort={t.sort} onSort={t.toggleSort}>상태</SortableHeader>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {t.data.map((m) => (
+                  <tr key={m.id}>
+                    <td className="font-medium"><a href={editHref(m)} className="hover:underline">{m.name}</a></td>
+                    <td className="tabular-nums">{m.birthYear != null ? String(m.birthYear).padStart(2, '0') : '-'}</td>
+                    <td className="text-muted-foreground">{m.lolId ?? '-'}</td>
+                    <td>{laneLabel(m.mainLane)}</td>
+                    <td>{normalizeTier(m.currentTier) ?? '-'}</td>
+                    <td>{internal(m)}</td>
+                    <td>{status(m)}</td>
+                    <td className="w-32">{actions(m)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className={listCls}>
+            {t.data.map((m) => (
+              <li key={m.id} className="flex items-center gap-2 px-3 py-2">
+                <a href={editHref(m)} className="min-w-0 flex-1 py-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{m.name}</span>
+                    <span className="shrink-0 text-sm">{internal(m)}</span>
+                    {m.status === 'LEFT' && <Tag>탈퇴</Tag>}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[m.mainLane && laneLabel(m.mainLane), m.lolId].filter(Boolean).join(' · ') || '-'}
+                  </span>
+                </a>
+                {actions(m)}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
-
-      <DataTableFooter
-        page={page}
-        totalPages={totalPages}
-        totalItems={totalItems}
-        pageSize={pageSize}
-        setPage={setPage}
-        setPageSize={setPageSize}
-      />
-      </>)}
+          </ul>
+          <DataTableFooter {...t} />
+        </>
+      )}
+      {askUi}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsOptional,
   IsString,
@@ -6,6 +7,7 @@ import {
   Max,
   IsBoolean,
   IsIn,
+  IsNotEmpty,
   IsDateString,
   ValidateIf,
 } from 'class-validator';
@@ -28,7 +30,14 @@ export class CreateMemberDto {
   leftAt?: string | null;
 
   @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty({ message: '이름을 입력해 주세요' })
   name!: string;
+
+  // 같은 이름이 있어도 저장 (화면에서 확인을 받은 경우)
+  @IsOptional()
+  @IsBoolean()
+  allowSameName?: boolean;
 
   @IsOptional()
   @IsInt()

@@ -1,5 +1,5 @@
-import { Settings } from 'lucide-react';
 import { serverFetch } from '@/lib/api';
+import { PageHeader } from '@/components/ui/admin-kit';
 import SettingsClient from './settings-client';
 import { requireSuper } from '@/lib/require-super';
 
@@ -23,16 +23,8 @@ export default async function SettingsPage() {
   await requireSuper();
   const { visibility, layout } = await getData();
   return (
-    <main className="mx-auto max-w-3xl px-6 py-8">
-      <div className="mb-6 flex items-center gap-3">
-        <Settings className="h-6 w-6 text-slate-400" />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">설정</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            SUPER 전용 · 메뉴 가시성 · 홈 레이아웃
-          </p>
-        </div>
-      </div>
+    <main className="mx-auto max-w-3xl">
+      <PageHeader title="설정" />
       <SettingsClient initial={visibility} initialLayout={layout} />
     </main>
   );

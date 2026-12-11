@@ -1,3 +1,5 @@
+import { parseBirthYear } from '../birth-year';
+
 // 라벨 → DB 필드명 매핑 (소모임 앱 템플릿 다양한 표기 지원)
 const KEY_MAP: Record<string, string> = {
   // name
@@ -63,17 +65,6 @@ function normalizeLane(val: string): string | null {
   return LANE_MAP[key] ?? null;
 }
 
-// "95", "1995", "95.11.20", "1995.11.20", "95년생" 등에서 년생 2자리 추출
-function normalizeBirthYear(val: string): number | null {
-  const m = val.match(/\d+/);
-  if (!m) return null;
-  const n = parseInt(m[0], 10);
-  if (isNaN(n)) return null;
-  if (n > 1900 && n < 2100) return n % 100;
-  if (n >= 0 && n <= 99) return n;
-  return null;
-}
-
 export type ParsedResult = {
   parsed: Record<string, string | number>;
   unmatched: Array<{ key: string; value: string }>;
@@ -102,8 +93,9 @@ export function parseTemplate(text: string): ParsedResult {
       }
 
       if (field === 'birthYear') {
-        const yr = normalizeBirthYear(value);
-        if (yr !== null) parsed[field] = yr;
+        const yr = parseBirthYear(value);
+        if (yr === undefined) unmatched.push({ key: keyRaw.trim(), value });
+        else parsed[field] = String(yr).padStart(2, '0');
       } else if (field === 'mainLane' || field === 'subLane') {
         const lane = normalizeLane(value);
         parsed[field] = lane ?? value; // 매칭 안 되면 raw 그대로 (사용자가 폼에서 선택)

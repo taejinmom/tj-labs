@@ -1,13 +1,21 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import SearchSelect from '@/app/scrim/search-select';
 import { useTable } from '@/lib/use-table';
+import { dateInput, fmtDate, parseAmount, won } from '@/lib/periods';
 import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
+import { SearchBox } from '@/components/search-box';
+import {
+  AmountInput, Empty, MoreMenu, PageHeader, Stat, api, listCls, smBtn, tableBox, tableCls,
+} from '@/components/ui/admin-kit';
+import { useAsk } from '@/components/ui/ask-dialog';
+import EventForm, { typeLabel } from '../event-form';
+import TxForm, { type TxDraft } from '../../ledger/tx-form';
+import AddParticipants from './add-participants';
 
 type Participation = {
   id: number;
@@ -16,318 +24,288 @@ type Participation = {
   amount: number;
   status: string;
   paidAt: string | null;
-  note: string | null;
   member: { id: number; name: string };
 };
 
-type Event = {
+type Expense = { id: number; category: string; amount: number; description: string | null; occurredAt: string; memberId: number | null };
+
+export type EventDetail = {
   id: number;
   name: string;
   type: string;
   heldAt: string;
   feePerPerson: number | null;
-  totalFee: number | null;
   description: string | null;
   participations: Participation[];
-};
-
-type MemberLite = { id: number; name: string };
-
-const TYPE_LABEL: Record<string, string> = {
-  TOURNAMENT: '토너먼트',
-  SCRIM_LEAGUE: '내전 리그',
-  ETC: '기타',
+  transactions: Expense[];
 };
 
 type Row = Participation & { _memberName: string };
+type Open = 'edit' | 'add' | TxDraft | null;
 
-export default function EventDetailClient({
-  event: initialEvent,
-  members,
-  returnUrl,
-}: {
-  event: Event;
-  members: MemberLite[];
+export default function EventDetailClient({ event, members, returnUrl }: {
+  event: EventDetail;
+  members: { id: number; name: string }[]; // 활동 회원만
   returnUrl: string;
 }) {
   const router = useRouter();
-  const [event, setEvent] = useState<Event>(initialEvent);
-  const [adding, setAdding] = useState(false);
-
-  const [newMemberId, setNewMemberId] = useState<string>('');
-  const [newAmount, setNewAmount] = useState<string>(
-    event.feePerPerson != null ? String(event.feePerPerson) : '',
-  );
-  const [newTeam, setNewTeam] = useState<string>('');
-  // 참가 신청만 한 사람이 수금액에 잡히지 않도록 기본은 미납
-  const [newPaid, setNewPaid] = useState(false);
-  const [addMessage, setAddMessage] = useState<string | null>(null);
-
-  const alreadyParticipating = new Set(event.participations.map((p) => p.memberId));
-  const availableMembers = members.filter((m) => !alreadyParticipating.has(m.id));
+  const { ask, askUi } = useAsk();
+  const [open, setOpen] = useState<Open>(null); // 펼친 입력 화면
+  const base = `/api/lolbugi/events/${event.id}`;
 
   const rows: Row[] = useMemo(
     () => event.participations.map((p) => ({ ...p, _memberName: p.member.name })),
     [event.participations],
   );
+  const t = useTable<Row>(rows, {
+    initialSort: { key: '_memberName', dir: 'asc' },
+    urlKey: 'p',
+    searchText: (p) => `${p.member.name} ${p.team ?? ''}`,
+  });
 
-  const {
-    data, page, setPage, pageSize, setPageSize, sort, toggleSort, totalPages, totalItems,
-  } = useTable<Row>(rows, { initialSort: { key: '_memberName', dir: 'asc' } });
+  const paid = event.participations.filter((p) => p.status === 'PAID');
+  const got = paid.reduce((s, p) => s + p.amount, 0);
+  const spent = event.transactions.reduce((s, x) => s + x.amount, 0);
+  const total = event.participations.length;
 
-  const refresh = async () => {
-    const res = await fetch(`/api/lolbugi/events/${event.id}`);
-    if (res.ok) setEvent(await res.json());
-    router.refresh();
-  };
-
-  const handleAddParticipation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMemberId) return;
-    setAdding(true);
-    setAddMessage(null);
+  // 저장하고 화면을 새로 읽는다. 실패하면 알린다
+  const save = async (fn: () => Promise<unknown>, fail: string): Promise<boolean> => {
     try {
-      const payload: Record<string, unknown> = {
-        memberId: parseInt(newMemberId, 10),
-        amount: newAmount === '' ? 0 : parseInt(newAmount, 10),
-        status: newPaid ? 'PAID' : 'UNPAID',
-      };
-      if (newTeam) payload.team = newTeam;
-
-      const res = await fetch(`/api/lolbugi/events/${event.id}/participations`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || res.statusText);
-      }
-      setNewMemberId('');
-      setNewAmount(event.feePerPerson != null ? String(event.feePerPerson) : '');
-      setNewTeam('');
-      setNewPaid(false);
-      await refresh();
-    } catch (err) {
-      setAddMessage(`에러: ${(err as Error).message}`);
-    } finally {
-      setAdding(false);
+      await fn();
+      router.refresh();
+      return true;
+    } catch (e) {
+      toast.error(fail, { description: (e as Error).message });
+      return false;
     }
   };
+  const patch = (p: Participation, body: unknown) =>
+    save(() => api(`${base}/participations/${p.id}`, 'PATCH', body), '저장하지 못했습니다');
 
-  // 참가자 변경 공통 — 실패하면 조용히 넘어가지 않고 알린다
-  const patchParticipation = async (p: Participation, init: RequestInit, failMsg: string) => {
-    const res = await fetch(`/api/lolbugi/events/${event.id}/participations/${p.id}`, {
-      headers: { 'Content-Type': 'application/json' },
-      ...init,
+  const togglePaid = async (p: Participation) => {
+    const toPaid = p.status !== 'PAID';
+    if (!(await patch(p, { status: toPaid ? 'PAID' : 'UNPAID' }))) return;
+    toast.success(`${p.member.name} ${toPaid ? '납부 기록' : '미납으로 바꿈'}`, {
+      duration: 10_000,
+      action: { label: '실행취소', onClick: () => void patch(p, toPaid ? { status: 'UNPAID' } : { status: 'PAID', paidAt: p.paidAt }) },
     });
-    if (res.ok) await refresh();
-    else toast.error(failMsg, { description: `${res.status} ${res.statusText}` });
   };
-
-  const handleToggleStatus = (p: Participation) =>
-    patchParticipation(
-      p,
-      { method: 'PATCH', body: JSON.stringify({ status: p.status === 'PAID' ? 'UNPAID' : 'PAID' }) },
-      '납부 상태 변경 실패',
-    );
-
-  const handleUpdateAmount = (p: Participation, amount: number) =>
-    patchParticipation(p, { method: 'PATCH', body: JSON.stringify({ amount }) }, '금액 변경 실패');
-
-  const handleUpdateTeam = (p: Participation, team: string) =>
-    patchParticipation(p, { method: 'PATCH', body: JSON.stringify({ team: team || null }) }, '팀 변경 실패');
-
-  const handleRemoveParticipation = async (p: Participation) => {
-    if (!confirm(`${p.member.name} 님을 참가자에서 제외하시겠어요?`)) return;
-    await patchParticipation(p, { method: 'DELETE' }, '참가자 제외 실패');
+  const removeParticipant = async (p: Participation) => {
+    const ok = await ask({
+      title: `${p.member.name}님을 참석자에서 뺄까요?`,
+      body: p.status === 'PAID' ? `낸 돈 ${won(p.amount)}도 장부에서 빠집니다.` : undefined,
+      ok: '빼기', danger: true,
+    });
+    if (ok !== null) await save(() => api(`${base}/participations/${p.id}`, 'DELETE'), '빼지 못했습니다');
   };
-
-  const handleDeleteEvent = async () => {
-    if (!confirm(`정말 "${event.name}" 이벤트를 삭제하시겠어요? 참가자 기록도 모두 삭제됩니다.`)) return;
-    const res = await fetch(`/api/lolbugi/events/${event.id}`, { method: 'DELETE' });
-    if (res.ok || res.status === 204) {
+  const removeExpense = async (x: Expense) => {
+    const ok = await ask({ title: '이 지출을 지울까요?', body: `${x.description ?? '지출'} · ${won(x.amount)}\n장부에서도 지워집니다.`, ok: '삭제', danger: true });
+    if (ok !== null) await save(() => api(`/api/lolbugi/transactions/${x.id}`, 'DELETE'), '지우지 못했습니다');
+  };
+  const removeEvent = async () => {
+    const ok = await ask({
+      title: `'${event.name}' 행사를 삭제할까요?`,
+      body: `참석자 기록 ${total}건이 함께 지워집니다.${spent > 0 ? ' 지출은 장부에 남습니다.' : ''}`,
+      ok: '삭제', danger: true,
+    });
+    if (ok === null) return;
+    try {
+      await api(base, 'DELETE');
+      toast.success('행사를 삭제했습니다');
       router.push(returnUrl);
       router.refresh();
-    } else {
-      const d = await res.json().catch(() => null);
-      toast.error('이벤트 삭제 실패', { description: d?.message || `${res.status}` });
+    } catch (e) {
+      toast.error('삭제하지 못했습니다', { description: (e as Error).message });
     }
   };
 
-  const total = event.participations.length;
-  const paid = event.participations.filter((p) => p.status === 'PAID').length;
-  const paidAmount = event.participations.reduce((s, p) => (p.status === 'PAID' ? s + p.amount : s), 0);
+  const payBtn = (p: Participation) => (
+    <button
+      type="button"
+      onClick={() => togglePaid(p)}
+      aria-label={`${p.member.name} ${p.status === 'PAID' ? '미납으로 바꾸기' : '납부로 바꾸기'}`}
+      className={`${smBtn} ${p.status === 'PAID'
+        ? 'border-emerald-600/40 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400'
+        : 'border-destructive/50 text-destructive'}`}
+    >
+      {p.status === 'PAID' ? '납부' : '미납'}
+    </button>
+  );
+  const more = (p: Participation) => (
+    <MoreMenu label={p.member.name} items={[{ label: '참석자에서 빼기', onClick: () => void removeParticipant(p), danger: true }]} />
+  );
+  const teamInput = (p: Participation) => (
+    <input
+      key={`t${p.team}`}
+      defaultValue={p.team ?? ''}
+      placeholder="팀"
+      aria-label={`${p.member.name} 팀`}
+      onBlur={(e) => { const v = e.target.value.trim(); if (v !== (p.team ?? '')) void patch(p, { team: v || null }); }}
+      className="h-10 w-full min-w-0 rounded border border-border bg-background px-2 text-sm md:h-8 md:w-28"
+    />
+  );
+  const amountInput = (p: Participation) => (
+    <RowAmount key={`a${p.amount}`} label={`${p.member.name} 금액`} amount={p.amount} onSave={(n) => patch(p, { amount: n })} />
+  );
 
   return (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{event.name}</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {TYPE_LABEL[event.type] ?? event.type} · {new Date(event.heldAt).toLocaleDateString('ko-KR')}
-            {event.feePerPerson != null && ` · 1인당 ₩${event.feePerPerson.toLocaleString()}`}
-            {event.totalFee != null && ` · 총액 ₩${event.totalFee.toLocaleString()}`}
-          </p>
-          {event.description && <p className="mt-1 text-sm">{event.description}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={handleDeleteEvent}
-          className="inline-flex items-center gap-1 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/20"
-        >
-          <Trash2 className="h-3.5 w-3.5" /> 이벤트 삭제
-        </button>
-      </div>
+      <PageHeader
+        title={event.name}
+        sub={[typeLabel(event.type), fmtDate(event.heldAt), event.feePerPerson != null && `1인당 ${won(event.feePerPerson)}`].filter(Boolean).join(' · ')}
+      >
+        <button type="button" onClick={() => setOpen(open === 'edit' ? null : 'edit')} className="btn-ghost min-h-10">행사 수정</button>
+        <button type="button" onClick={() => setOpen(open === 'add' ? null : 'add')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 참석자 추가</button>
+        <MoreMenu label="행사" items={[{ label: '행사 삭제', onClick: () => void removeEvent(), danger: true }]} />
+      </PageHeader>
+      {event.description && <p className="-mt-2 mb-4 whitespace-pre-line text-sm">{event.description}</p>}
 
-      {/* 요약 */}
-      <div className="mt-4 grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-        <SummaryCard label="참가자" value={`${total}명`} color="text-sky-400" />
-        <SummaryCard label="납부 완료" value={`${paid}/${total}`} color="text-emerald-400" />
-        <SummaryCard label="수금액" value={`₩${paidAmount.toLocaleString()}`} color="text-emerald-400" />
-      </div>
-
-      {/* 참가자 추가 */}
-      <div className="mt-6 rounded-md border border-border bg-card p-4">
-        <h2 className="mt-0 text-sm font-semibold">참가자 추가</h2>
-        {availableMembers.length === 0 ? (
-          <p className="mt-2 text-xs text-muted-foreground">추가 가능한 회원이 없습니다.</p>
-        ) : (
-          <form onSubmit={handleAddParticipation} className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="flex flex-1 flex-col gap-1" style={{ minWidth: 150 }}>
-              <span className="text-xs text-muted-foreground">회원</span>
-              <SearchSelect
-                variant="plain"
-                width="w-full"
-                value={String(newMemberId ?? '')}
-                onChange={(v) => setNewMemberId(v)}
-                placeholder="회원 검색"
-                options={availableMembers.map((m) => ({ value: String(m.id), label: m.name }))}
-              />
-            </label>
-            <label className="flex flex-col gap-1" style={{ flex: '0 0 120px' }}>
-              <span className="text-xs text-muted-foreground">금액</span>
-              <input
-                type="number"
-                value={newAmount}
-                onChange={(e) => setNewAmount(e.target.value)}
-                placeholder="0"
-                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
-              />
-            </label>
-            <label className="flex flex-col gap-1" style={{ flex: '0 0 120px' }}>
-              <span className="text-xs text-muted-foreground">팀 (선택)</span>
-              <input
-                type="text"
-                value={newTeam}
-                onChange={(e) => setNewTeam(e.target.value)}
-                placeholder="재홍팀 등"
-                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
-              />
-            </label>
-            <label className="flex items-center gap-1.5 self-end pb-2 text-xs">
-              <input type="checkbox" checked={newPaid} onChange={(e) => setNewPaid(e.target.checked)} />
-              이미 냈음
-            </label>
-            <button type="submit" disabled={adding} className="btn-primary">
-              {adding ? '추가 중...' : '+ 추가'}
-            </button>
-          </form>
-        )}
-        {addMessage && <p className="mt-2 text-xs text-destructive">{addMessage}</p>}
-      </div>
-
-      {/* 참가자 목록 */}
-      {totalItems > 0 && (
-        <>
-          <div className="mt-4 overflow-x-auto rounded-md border border-border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
-                <tr>
-                  <SortableHeader<Row> sortKey="_memberName" currentSort={sort} onSort={toggleSort}>회원</SortableHeader>
-                  <SortableHeader<Row> sortKey="team" currentSort={sort} onSort={toggleSort}>팀</SortableHeader>
-                  <SortableHeader<Row> sortKey="amount" currentSort={sort} onSort={toggleSort}>금액</SortableHeader>
-                  <SortableHeader<Row> sortKey="status" currentSort={sort} onSort={toggleSort}>상태</SortableHeader>
-                  <SortableHeader<Row> sortKey="paidAt" currentSort={sort} onSort={toggleSort}>납부일</SortableHeader>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.map((p) => (
-                  <tr key={p.id} className="border-t border-border hover:bg-muted/20">
-                    <td className="px-3 py-2 font-medium">{p.member.name}</td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="text"
-                        defaultValue={p.team ?? ''}
-                        onBlur={(e) => {
-                          if (e.target.value !== (p.team ?? '')) handleUpdateTeam(p, e.target.value);
-                        }}
-                        className="w-24 rounded border border-border bg-background px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        defaultValue={p.amount}
-                        onBlur={(e) => {
-                          const n = parseInt(e.target.value, 10);
-                          if (!isNaN(n) && n !== p.amount) handleUpdateAmount(p, n);
-                        }}
-                        className="w-24 rounded border border-border bg-background px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(p)}
-                        className={
-                          p.status === 'PAID'
-                            ? 'inline-flex rounded border border-emerald-400/60 bg-emerald-400/15 px-2 py-0.5 text-xs font-semibold text-emerald-400 hover:bg-emerald-400/25'
-                            : 'inline-flex rounded border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive hover:bg-destructive/20'
-                        }
-                      >
-                        {p.status === 'PAID' ? '납부' : '미납'}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {p.paidAt ? new Date(p.paidAt).toLocaleDateString('ko-KR') : '-'}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveParticipation(p)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-muted-foreground hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
-                        title="제외"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <DataTableFooter
-            page={page}
-            totalPages={totalPages}
-            totalItems={totalItems}
-            pageSize={pageSize}
-            setPage={setPage}
-            setPageSize={setPageSize}
+      {open === 'edit' && (
+        <div className="mb-4">
+          <EventForm
+            event={event}
+            people={{ paid: paid.length, unpaid: total - paid.length }}
+            onSaved={() => { setOpen(null); router.refresh(); }}
+            onCancel={() => setOpen(null)}
           />
-        </>
+        </div>
       )}
+      {open === 'add' && (
+        <AddParticipants
+          eventId={event.id}
+          fee={event.feePerPerson}
+          members={members.filter((m) => !event.participations.some((p) => p.memberId === m.id))}
+          onDone={(saved) => { setOpen(null); if (saved) router.refresh(); }}
+        />
+      )}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="납부" value={`${paid.length}/${total}명`} />
+        <Stat label="걷은 돈" value={won(got)} />
+        <Stat label="쓴 돈" value={won(spent)} />
+        <Stat label="남은 돈" value={won(got - spent)} tone={got - spent < 0 ? 'bad' : undefined} />
+      </div>
+
+      <section className="mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">참석자</h2>
+          {total > 0 && <SearchBox value={t.query} onChange={t.setQuery} count={t.totalItems} className="w-full sm:w-72" />}
+        </div>
+        {t.totalItems === 0 ? (
+          <Empty text={t.query ? '검색 결과가 없습니다' : '참석자가 없습니다'}>
+            {t.query
+              ? <button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button>
+              : <button type="button" className="btn-primary min-h-10" onClick={() => setOpen('add')}>참석자 추가</button>}
+          </Empty>
+        ) : (
+          <>
+            <div className={tableBox}>
+              <table className={tableCls}>
+                <thead>
+                  <tr>
+                    <SortableHeader<Row> sortKey="_memberName" currentSort={t.sort} onSort={t.toggleSort}>이름</SortableHeader>
+                    <SortableHeader<Row> sortKey="team" currentSort={t.sort} onSort={t.toggleSort}>팀</SortableHeader>
+                    <SortableHeader<Row> sortKey="amount" currentSort={t.sort} onSort={t.toggleSort}>금액</SortableHeader>
+                    <th>납부</th>
+                    <SortableHeader<Row> sortKey="paidAt" currentSort={t.sort} onSort={t.toggleSort}>납부일</SortableHeader>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {t.data.map((p) => (
+                    <tr key={p.id}>
+                      <td className="font-medium">{p.member.name}</td>
+                      <td>{teamInput(p)}</td>
+                      <td>{amountInput(p)}</td>
+                      <td>{payBtn(p)}</td>
+                      <td className="tabular-nums text-muted-foreground">{fmtDate(p.paidAt)}</td>
+                      <td className="w-16 text-right">{more(p)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className={listCls}>
+              {t.data.map((p) => (
+                <li key={p.id} className="px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-medium">{p.member.name}</span>
+                    {payBtn(p)}{more(p)}
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div>{teamInput(p)}</div><div>{amountInput(p)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <DataTableFooter {...t} />
+          </>
+        )}
+      </section>
+
+      <section className="mt-6">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold">쓴 돈</h2>
+          <button type="button" onClick={() => setOpen({ type: 'EXPENSE', eventId: event.id })} className={smBtn}><Plus className="h-4 w-4" /> 지출 추가</button>
+        </div>
+        {open && typeof open === 'object' && (
+          <TxForm
+            key={open.id ?? 'new'}
+            draft={open}
+            fixedEvent
+            onDone={(saved) => { setOpen(null); if (saved) router.refresh(); }}
+          />
+        )}
+        {event.transactions.length === 0 ? (
+          <p className="mt-3 rounded-md border border-border px-3 py-4 text-center text-sm text-muted-foreground">기록 없음</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border rounded-md border border-border">
+            {event.transactions.map((x) => (
+              <li key={x.id} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{x.description || '지출'}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{fmtDate(x.occurredAt)}</span>
+                </span>
+                <span className="tabular-nums">{won(x.amount)}</span>
+                <button
+                  type="button"
+                  className={smBtn}
+                  onClick={() => setOpen({
+                    id: x.id, type: 'EXPENSE', category: x.category, amount: x.amount, description: x.description ?? '',
+                    date: dateInput(x.occurredAt), memberId: x.memberId, eventId: event.id,
+                  })}
+                >
+                  수정
+                </button>
+                <MoreMenu label={x.description ?? '지출'} items={[{ label: '삭제', onClick: () => void removeExpense(x), danger: true }]} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {askUi}
     </>
   );
 }
 
-function SummaryCard({ label, value, color }: { label: string; value: string; color: string }) {
+/** 목록 안 금액 칸 — 벗어날 때 저장, 잘못 쓰면 알리고 원래 값으로 */
+function RowAmount({ label, amount, onSave }: { label: string; amount: number; onSave: (n: number) => Promise<boolean> }) {
+  const shown = amount.toLocaleString('ko-KR');
+  const [v, setV] = useState(shown);
   return (
-    <div className="rounded-md border border-border bg-card p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`mt-1 text-xl font-bold ${color}`}>{value}</div>
-    </div>
+    <AmountInput
+      value={v}
+      onChange={setV}
+      aria-label={label}
+      className="h-10 w-full rounded border border-border bg-background px-2 text-sm md:h-8 md:w-28"
+      onCommit={async (raw) => {
+        const n = parseAmount(raw);
+        if (n === amount) return;
+        if (n === null) {
+          toast.error('금액을 확인해 주세요', { description: '숫자로 입력해 주세요 (예: 15,000). 저장하지 않았습니다' });
+          setV(shown);
+        } else if (!(await onSave(n))) setV(shown);
+      }}
+    />
   );
 }

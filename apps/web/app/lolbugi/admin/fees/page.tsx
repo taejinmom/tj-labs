@@ -1,37 +1,8 @@
 import { serverFetch } from '@/lib/api';
-import FeesClient from './fees-client';
-import type { Period } from '@/lib/periods';
+import { ErrorBox, PageHeader } from '@/components/ui/admin-kit';
+import FeesClient, { type FeesData } from './fees-client';
 
-type Cell = {
-  id: number;
-  amount: number;
-  status: string;
-  paidAt: string | null;
-  note: string | null;
-};
-
-type Row = {
-  memberId: number;
-  name: string;
-  joinedAt: string;
-  memberStatus: string;
-  cell: Cell | null;
-};
-
-type ByPeriodResponse = {
-  period: Period;
-  rows: Row[];
-  summary: {
-    quarterFee: number;
-    totalMembers: number;
-    paidCount: number;
-    paidAmount: number;
-    unpaidCount: number;
-    leftCount: number;
-  };
-};
-
-async function getByPeriod(year?: string, quarter?: string): Promise<ByPeriodResponse> {
+async function getByPeriod(year?: string, quarter?: string): Promise<FeesData> {
   const params = new URLSearchParams();
   if (year) params.set('year', year);
   if (quarter) params.set('quarter', quarter);
@@ -46,24 +17,17 @@ export default async function FeesPage({
 }: {
   searchParams: { year?: string; quarter?: string };
 }) {
-  let data: ByPeriodResponse | null = null;
-  let error: string | null = null;
+  let data: FeesData;
   try {
     data = await getByPeriod(searchParams.year, searchParams.quarter);
   } catch (e) {
-    error = (e as Error).message;
-  }
-
-  if (!data) {
     return (
-      <main>
-        <h1>회비 관리</h1>
-        <div className="card" style={{ borderColor: '#ef4444', color: '#fca5a5' }}>
-          API 호출 실패: {error}
-        </div>
+      <main className="mx-auto max-w-5xl">
+        <PageHeader title="회비" />
+        <ErrorBox>회비를 불러오지 못했습니다 ({(e as Error).message})</ErrorBox>
       </main>
     );
   }
-
-  return <FeesClient data={data} />;
+  // 분기를 옮기면 고른 사람·처리 표시를 새로 시작한다
+  return <FeesClient key={`${data.period.year}Q${data.period.quarter}`} data={data} />;
 }

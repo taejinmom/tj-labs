@@ -23,8 +23,8 @@ type AuditRow = {
 const RESOURCE_LABEL: Record<string, string> = {
   member: '회원',
   fee: '회비',
-  event: '이벤트',
-  transaction: '거래',
+  event: '행사',
+  transaction: '장부',
   admin: '관리자',
   'access-request': '접근요청',
   setting: '설정',
@@ -143,8 +143,8 @@ export default function AuditClient() {
             <tr>
               <th className="w-[140px] px-3 py-2 text-left">시각</th>
               <th className="w-[100px] px-3 py-2 text-left">누가</th>
-              <th className="w-[90px] px-3 py-2 text-left">리소스</th>
-              <th className="w-[80px] px-3 py-2 text-left">액션</th>
+              <th className="w-[90px] px-3 py-2 text-left">대상</th>
+              <th className="w-[80px] px-3 py-2 text-left">동작</th>
               <th className="px-3 py-2 text-left">경로</th>
               <th className="w-[60px] px-3 py-2 text-right">상태</th>
               <th className="w-[32px] px-2 py-2"></th>

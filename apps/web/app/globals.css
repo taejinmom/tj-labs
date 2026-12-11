@@ -361,8 +361,13 @@ input[type="number"] {
 .admin-theme {
   --legacy-accent: var(--foreground); /* 예전 민트 포인트색을 관리 화면에선 단색으로 */
 }
-.admin-theme :is(a, a:hover, h1, h2):not([class*='btn-']) {
+.admin-theme :is(a, a:hover, h1, h2, table, th, td):not([class*='btn-']) {
   all: revert-layer;
+}
+/* 관리 화면 본문 폭은 위 메뉴(max-w-5xl)와 같게 */
+.admin-theme main {
+  max-width: 64rem;
+  padding: 1.5rem 1rem 2.5rem;
 }
 
 /* 예전 전역 요소 스타일(h1·h2·table·a·main)은 내전 화면에서 끄고 tailwind 클래스가 먹게 */

@@ -3,6 +3,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import {
+  BulkParticipationDto,
   UpsertParticipationDto,
   UpdateParticipationDto,
 } from './dto/upsert-participation.dto';
@@ -20,6 +21,7 @@ export class EventsService {
         participations: {
           select: { amount: true, status: true },
         },
+        transactions: { where: { type: 'EXPENSE' }, select: { amount: true } },
       },
     });
   }
@@ -32,6 +34,8 @@ export class EventsService {
           include: { member: true },
           orderBy: { id: 'asc' },
         },
+        // 이 행사에 쓴 돈 (장부의 지출)
+        transactions: { where: { type: 'EXPENSE' }, orderBy: { occurredAt: 'asc' } },
       },
     });
     if (!event) throw new NotFoundException(`Event ${id} not found`);
@@ -52,8 +56,8 @@ export class EventsService {
   }
 
   async update(id: number, dto: UpdateEventDto) {
-    await this.findOne(id);
-    return this.prisma.event.update({
+    const old = await this.findOne(id);
+    const updated = await this.prisma.event.update({
       where: { id },
       data: {
         ...(dto.name !== undefined && { name: dto.name }),
@@ -64,6 +68,14 @@ export class EventsService {
         ...(dto.description !== undefined && { description: dto.description }),
       },
     });
+    // 금액을 따로 정해 둔 사람은 빼고, 예전 1인당 금액 그대로인 미납자만
+    if (dto.applyFeeToUnpaid && dto.feePerPerson !== undefined) {
+      await this.prisma.eventParticipation.updateMany({
+        where: { eventId: id, status: 'UNPAID', amount: old.feePerPerson ?? 0 },
+        data: { amount: dto.feePerPerson ?? 0 },
+      });
+    }
+    return updated;
   }
 
   async remove(id: number) {
@@ -76,6 +88,28 @@ export class EventsService {
       );
     }
     await this.prisma.event.delete({ where: { id } });
+  }
+
+  // 여러 명 추가 — 이미 있는 사람의 금액·납부 기록은 건드리지 않는다
+  async addParticipations(eventId: number, dto: BulkParticipationDto) {
+    const event = await this.findOne(eventId);
+    const has = new Set(event.participations.map((p) => p.memberId));
+    const members = await this.prisma.member.findMany({
+      where: { id: { in: dto.memberIds }, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    const ids = members.map((m) => m.id).filter((id) => !has.has(id));
+    await this.prisma.eventParticipation.createMany({
+      data: ids.map((memberId) => ({
+        eventId,
+        memberId,
+        amount: dto.amount,
+        team: dto.team || null,
+        status: dto.status,
+        paidAt: dto.status === 'PAID' ? new Date() : null,
+      })),
+    });
+    return { added: ids.length, skipped: dto.memberIds.length - ids.length };
   }
 
   // Participation CRUD

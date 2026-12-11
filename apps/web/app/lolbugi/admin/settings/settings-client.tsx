@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { useAsk } from '@/components/ui/ask-dialog';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
   Eye, EyeOff, EyeClosed, LayoutGrid, PanelLeft, Search,
@@ -20,9 +21,9 @@ type MenuItem = {
 };
 
 const MENUS: MenuItem[] = [
-  { key: 'members', label: '회원 관리',    description: '멤버 등록/수정/삭제',      Icon: Users,     accent: 'text-muted-foreground' },
-  { key: 'fees',    label: '회비 관리',    description: '분기별 회비 납부',         Icon: Wallet,    accent: 'text-muted-foreground' },
-  { key: 'events',  label: '이벤트',       description: '토너먼트/리그전 참가비',   Icon: Trophy,    accent: 'text-muted-foreground' },
+  { key: 'members', label: '회원',         description: '명단 · 티어',     Icon: Users,     accent: 'text-muted-foreground' },
+  { key: 'fees',    label: '회비',         description: '분기별 회비 납부',         Icon: Wallet,    accent: 'text-muted-foreground' },
+  { key: 'events',  label: '행사',         description: '대회 · 참가비',   Icon: Trophy,    accent: 'text-muted-foreground' },
   { key: 'scrim',   label: '내전 팀 짜기', description: '티어 기반 밸런싱',         Icon: Swords,    accent: 'text-muted-foreground' },
   { key: 'stats',   label: '내전 통계',    description: '딥롤 수집 · 체감 티어',    Icon: BarChart3, accent: 'text-muted-foreground' },
   { key: 'ledger',  label: '장부',         description: '수입 · 지출 · 잔액',       Icon: BookOpen,  accent: 'text-muted-foreground' },
@@ -31,21 +32,21 @@ const MENUS: MenuItem[] = [
 const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeof Eye; color: string; activeCls: string }> = {
   PUBLIC: {
     label: '활성화',
-    desc: '모든 Admin이 메뉴를 봄',
+    desc: '모든 관리자가 봄',
     Icon: Eye,
     color: 'text-foreground',
     activeCls: 'bg-foreground text-background',
   },
   PREVIEW: {
     label: '미리보기',
-    desc: 'SUPER만 메뉴를 봄 (개발 중/테스트)',
+    desc: 'SUPER만 봄',
     Icon: EyeOff,
     color: 'text-foreground',
     activeCls: 'bg-accent text-foreground',
   },
   HIDDEN: {
     label: '비활성화',
-    desc: '아무도 메뉴를 못 봄',
+    desc: '아무도 못 봄',
     Icon: EyeClosed,
     color: 'text-muted-foreground',
     activeCls: 'bg-accent text-muted-foreground line-through',
@@ -56,7 +57,7 @@ const STATUSES: MenuStatus[] = ['PUBLIC', 'PREVIEW', 'HIDDEN'];
 
 type HomeLayoutKey = 'sidebar' | 'cards' | 'launcher';
 const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: typeof LayoutGrid }[] = [
-  { key: 'sidebar',  label: '사이드 메뉴형', desc: '왼쪽 메뉴 · 오른쪽 숫자와 확인할 것 (기본)', Icon: PanelLeft },
+  { key: 'sidebar',  label: '개요형', desc: '숫자와 확인할 것 한눈에 (기본)', Icon: PanelLeft },
   { key: 'cards',    label: '카드형',       desc: '큰 잔액 카드 · 할 일 목록 · 메뉴 아이콘',   Icon: LayoutGrid },
   { key: 'launcher', label: '검색형',       desc: '가운데 검색으로 회원·메뉴 바로 찾기',       Icon: Search },
 ];
@@ -78,6 +79,30 @@ export default function SettingsClient({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const { ask, askUi } = useAsk();
+
+  // 저장하지 않고 나가려 할 때 — 새로 고침·닫기는 브라우저가, 화면 안 이동은 확인창이 막는다
+  const unsaved = dirty || layoutDirty;
+  useEffect(() => {
+    if (!unsaved) return;
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    const onClick = async (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      if (a.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const ok = await ask({ title: '저장하지 않은 변경이 있습니다', body: '저장하지 않고 나갈까요?', ok: '나가기', danger: true });
+      if (ok !== null) router.push(a.pathname + a.search);
+    };
+    window.addEventListener('beforeunload', onUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [unsaved, ask, router]);
+
   const setStatus = (key: string, status: MenuStatus) => {
     setVis((prev) => ({ ...prev, [key]: status }));
     setDirty(true);
@@ -96,11 +121,11 @@ export default function SettingsClient({
         const data = await r.json().catch(() => ({}));
         throw new Error(data.message || r.statusText);
       }
-      toast.success('저장 완료');
+      toast.success('메뉴 상태를 저장했습니다');
       setDirty(false);
       router.refresh();
     } catch (err) {
-      toast.error('저장 실패', { description: (err as Error).message });
+      toast.error('저장하지 못했습니다', { description: (err as Error).message });
     } finally {
       setSaving(false);
     }
@@ -124,11 +149,11 @@ export default function SettingsClient({
         const data = await r.json().catch(() => ({}));
         throw new Error(data.message || r.statusText);
       }
-      toast.success('홈 레이아웃 저장됨');
+      toast.success('홈 화면 모양을 저장했습니다');
       setLayoutDirty(false);
       router.refresh();
     } catch (err) {
-      toast.error('저장 실패', { description: (err as Error).message });
+      toast.error('저장하지 못했습니다', { description: (err as Error).message });
     } finally {
       setLayoutSaving(false);
     }
@@ -136,11 +161,11 @@ export default function SettingsClient({
 
   return (
     <>
-      {/* 홈 레이아웃 (테마) */}
+      {/* 홈 화면 모양 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">홈 레이아웃 (테마)</h2>
-        <p className="mb-3 text-[11px] text-muted-foreground">
-          /lolbugi/admin 첫 화면에 표시될 레이아웃 · 모든 Admin에게 적용
+        <h2 className="mb-1 text-sm font-semibold">홈 화면 모양</h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          모든 관리자에게 적용됩니다
         </p>
         <div className="grid gap-2 sm:grid-cols-3">
           {LAYOUT_OPTIONS.map((opt) => {
@@ -160,7 +185,7 @@ export default function SettingsClient({
                   <opt.Icon className={`h-4 w-4 ${active ? 'text-foreground' : 'text-muted-foreground'}`} />
                   <span className="text-sm font-semibold">{opt.label}</span>
                 </div>
-                <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+                <div className="text-xs text-muted-foreground">{opt.desc}</div>
               </button>
             );
           })}
@@ -170,16 +195,16 @@ export default function SettingsClient({
             type="button"
             onClick={saveLayout}
             disabled={!layoutDirty || layoutSaving}
-            className="btn-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-primary min-h-10 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Save className="h-3.5 w-3.5" />
-            {layoutSaving ? '저장 중...' : '레이아웃 저장'}
+            {layoutSaving ? '저장 중...' : '저장'}
           </button>
           {layoutDirty && (
             <button
               type="button"
               onClick={() => { setLayout((LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey); setLayoutDirty(false); }}
-              className="btn-ghost"
+              className="btn-ghost min-h-10"
             >
               되돌리기
             </button>
@@ -190,8 +215,8 @@ export default function SettingsClient({
 
       <section className="rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
-        <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span><b className="text-foreground">활성화</b>: 모든 Admin</span>
+        <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span><b className="text-foreground">활성화</b>: 모든 관리자</span>
           <span><b className="text-foreground">미리보기</b>: SUPER만</span>
           <span><b className="text-foreground">비활성화</b>: 아무도 못 봄</span>
         </div>
@@ -218,8 +243,8 @@ export default function SettingsClient({
                         onClick={() => setStatus(m.key, s)}
                         className={
                           active
-                            ? `inline-flex items-center gap-1 border-r border-border px-2.5 py-1.5 text-xs font-semibold last:border-r-0 ${meta.activeCls}`
-                            : `inline-flex items-center gap-1 border-r border-border px-2.5 py-1.5 text-xs text-muted-foreground last:border-r-0 hover:bg-accent hover:text-foreground`
+                            ? `inline-flex items-center gap-1 border-r border-border min-h-10 px-2.5 text-xs md:min-h-8 font-semibold last:border-r-0 ${meta.activeCls}`
+                            : `inline-flex items-center gap-1 border-r border-border min-h-10 px-2.5 text-xs md:min-h-8 text-muted-foreground last:border-r-0 hover:bg-accent hover:text-foreground`
                         }
                         title={meta.desc}
                       >
@@ -240,13 +265,13 @@ export default function SettingsClient({
           type="button"
           onClick={handleSave}
           disabled={!dirty || saving}
-          className="btn-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn-primary min-h-10 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? '저장 중...' : '저장'}
         </button>
         {dirty && (
-          <button type="button" onClick={handleReset} className="btn-ghost">
+          <button type="button" onClick={handleReset} className="btn-ghost min-h-10">
             되돌리기
           </button>
         )}
@@ -254,6 +279,7 @@ export default function SettingsClient({
           <span className="text-xs text-muted-foreground">변경사항 저장 안 됨</span>
         )}
       </div>
+      {askUi}
     </>
   );
 }

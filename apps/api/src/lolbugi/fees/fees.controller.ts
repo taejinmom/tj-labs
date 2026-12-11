@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -13,6 +14,8 @@ import {
 import { FeesService } from './fees.service';
 import { UpsertFeeDto } from './dto/upsert-fee.dto';
 import { UpdateFeeDto } from './dto/update-fee.dto';
+import { ChangeFeeDto, UndoFeeDto } from './dto/change-fee.dto';
+import { getCurrentPeriod } from '../common/periods';
 
 @Controller('lolbugi/fees')
 export class FeesController {
@@ -31,26 +34,34 @@ export class FeesController {
     });
   }
 
-  @Get('pivot')
-  pivot(@Query('count') count?: string) {
-    const n = count ? parseInt(count, 10) : 6;
-    return this.feesService.getPivot(Math.min(Math.max(n, 1), 20));
-  }
-
   @Get('by-period')
   byPeriod(
     @Query('year') year?: string,
     @Query('quarter') quarter?: string,
   ) {
-    const now = new Date();
-    const month = now.getMonth() + 1;
-    const defaultYear = month === 12 ? now.getFullYear() + 1 : now.getFullYear();
-    const defaultQuarter =
-      month === 12 || month <= 2 ? 1 : month <= 5 ? 2 : month <= 8 ? 3 : 4;
-    return this.feesService.getByPeriod(
-      year ? parseInt(year, 10) : defaultYear,
-      quarter ? parseInt(quarter, 10) : defaultQuarter,
-    );
+    const cur = getCurrentPeriod();
+    const y = year ? Number(year) : cur.year;
+    const q = quarter ? Number(quarter) : cur.quarter;
+    if (!Number.isInteger(y) || y < 2020 || y > 2100 || ![1, 2, 3, 4].includes(q)) {
+      throw new BadRequestException('연도·분기가 올바르지 않습니다');
+    }
+    return this.feesService.getByPeriod(y, q);
+  }
+
+  // 회원 한 명의 최근 분기 회비
+  @Get('member/:memberId')
+  byMember(@Param('memberId', ParseIntPipe) memberId: number) {
+    return this.feesService.getByMember(memberId);
+  }
+
+  @Post('change')
+  change(@Body() dto: ChangeFeeDto) {
+    return this.feesService.change(dto);
+  }
+
+  @Post('undo')
+  undo(@Body() dto: UndoFeeDto) {
+    return this.feesService.undo(dto);
   }
 
   @Post()
