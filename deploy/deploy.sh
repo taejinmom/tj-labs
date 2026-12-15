@@ -16,6 +16,8 @@ main() {
   docker compose -f docker-compose.prod.yml pull api web
   echo "▶ 재시작"
   docker compose -f docker-compose.prod.yml up -d --no-build
+  # nginx 는 bind mount 로 설정을 읽으므로 파일만 바뀌어도 reload 필요 (다운타임 X)
+  docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload 2>/dev/null || true
   docker image prune -f >/dev/null
   docker compose -f docker-compose.prod.yml ps
 }
