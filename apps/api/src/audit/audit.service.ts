@@ -38,7 +38,14 @@ export class AuditService {
     offset?: number;
   }) {
     const where: Record<string, unknown> = {};
-    if (opts.actorId !== undefined) where.actorId = opts.actorId;
+    // admin 계정(초기 bootstrap 계정)이 한 작업은 기록은 남기되 조회 시 숨긴다.
+    // 특정 actorId로 조회하는 경우엔 의도 존중하여 그대로 보여준다.
+    const adminAccount = await this.prisma.admin.findUnique({ where: { username: 'admin' } });
+    if (opts.actorId !== undefined) {
+      where.actorId = opts.actorId;
+    } else if (adminAccount) {
+      where.actorId = { not: adminAccount.id };
+    }
     if (opts.resource) where.resource = opts.resource;
     if (opts.action) where.action = opts.action;
     if (opts.method) where.method = opts.method;
