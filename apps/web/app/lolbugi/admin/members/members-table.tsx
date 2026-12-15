@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTable, useCurrentUrl } from '@/lib/use-table';
@@ -34,12 +34,24 @@ type Row = MemberRow & {
   _internalTierRank: number;
 };
 
+type LaneRating = { games: number; fit: 'main' | 'sub' | 'off' };
+type MemberRating = { memberId: number; lanes: Record<string, LaneRating> };
+
 export default function MembersTable({ members }: { members: MemberRow[] }) {
   const router = useRouter();
   const currentUrl = useCurrentUrl();
   const { ask, askUi } = useAsk();
   const [show, setShow] = useUrlState('show', 'ACTIVE', 'm');
   const leftCount = members.filter((m) => m.status === 'LEFT').length;
+
+  // 실제 가장 많이 선 라인이 선언 주라인과 다른 사람을 알려주기 위한 집계 (팀 밸런스 비용은 선언 그대로 사용)
+  const [ratings, setRatings] = useState<Map<number, MemberRating> | null>(null);
+  useEffect(() => {
+    fetch('/api/lolbugi/scrim-stats/team-ratings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: MemberRating[] | null) => { if (d) setRatings(new Map(d.map((x) => [x.memberId, x]))); })
+      .catch(() => {});
+  }, []);
 
   const rows: Row[] = useMemo(() => members
     .filter((m) => show === 'ALL' || (m.status === 'LEFT') === (show === 'LEFT'))
@@ -136,18 +148,36 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
                 </tr>
               </thead>
               <tbody>
-                {t.data.map((m) => (
+                {t.data.map((m) => {
+                  const rating = ratings?.get(m.id);
+                  const actualTop = rating ? Object.entries(rating.lanes)
+                    .filter(([, v]) => v.games >= 5)
+                    .sort((a, b) => b[1].games - a[1].games)[0] : null;
+                  const mismatch = actualTop && actualTop[1].fit !== 'main';
+                  return (
                   <tr key={m.id}>
                     <td className="font-medium"><a href={editHref(m)} className="hover:underline">{m.name}</a></td>
                     <td className="tabular-nums">{m.birthYear != null ? String(m.birthYear).padStart(2, '0') : '-'}</td>
                     <td className="text-muted-foreground">{m.lolId ?? '-'}</td>
-                    <td>{laneLabel(m.mainLane)}</td>
+                    <td>
+                      {laneLabel(m.mainLane)}
+                      {mismatch && (
+                        <a
+                          href={editHref(m)}
+                          title={`실제로 많이 선 라인: ${laneLabel(actualTop[0])} (${actualTop[1].games}판) · 눌러서 선언 수정`}
+                          className="ml-1.5 inline-flex items-center rounded border border-amber-400/50 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-400/20"
+                        >
+                          실제: {laneLabel(actualTop[0])}
+                        </a>
+                      )}
+                    </td>
                     <td>{normalizeTier(m.currentTier) ?? '-'}</td>
                     <td>{internal(m)}</td>
                     <td>{status(m)}</td>
                     <td className="w-32">{actions(m)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

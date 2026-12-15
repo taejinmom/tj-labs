@@ -141,14 +141,19 @@ export class ScrimStatsService {
   /** 화면용 통계 (내부 계산 객체는 빼고 내보낸다) */
   async summary(period?: string) {
     const within = inPeriod(period);
-    if (!within) {
+    // 판수 기반 필터: "30g", "60g", "100g" — 최근 N판
+    const lastNMatch = period?.match(/^(\d+)g$/);
+    if (!within && !lastNMatch) {
       const { laneSkill: _, ...rest } = await this.compute();
       return rest;
     }
     // 판수·승률·KDA·맞라인·상대 전적은 그 기간 판만, 레이팅·티어는 언제나 전체 기록 기준
     const data = await this.load();
     const all = await this.compute(data);
-    const { laneSkill: _, ...part } = await this.compute({ ...data, matches: data.matches.filter((m) => within(m.playedAt)) });
+    const filtered = lastNMatch
+      ? [...data.matches].sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime()).slice(0, Math.min(Number(lastNMatch[1]), 500))
+      : data.matches.filter((m) => within!(m.playedAt));
+    const { laneSkill: _, ...part } = await this.compute({ ...data, matches: filtered });
     const allByKey = new Map(all.players.map((p) => [p.key, p]));
     const players = part.players.map((p) => {
       const a = allByKey.get(p.key)!;
@@ -260,9 +265,12 @@ export class ScrimStatsService {
     const laneOppBasis = new Map<string, number[]>(); // 판마다 맞라인 상대의 그 판 당시 티어
 
     const laneSkill = new LaneSkill();
+    // 라인전 승패 판정 — 15분 시점 점수 기준
+    // 임계값 2.0점: 실측 분포상 차이 중앙값이 10.8점이라 '2점 미만'은 접전(약 10%)으로 보고 반승 처리.
+    // 과거 0.5는 분포 대비 좁아 접전까지 승/패로 갈려 노이즈가 많았음.
     const laneOutcome = (x: Row, y: Row): number | null => {
       if (x.laneScore15 != null && y.laneScore15 != null) {
-        if (Math.abs(x.laneScore15 - y.laneScore15) < 0.5) return 0.5;
+        if (Math.abs(x.laneScore15 - y.laneScore15) < 2.0) return 0.5;
         return x.laneScore15 > y.laneScore15 ? 1 : 0;
       }
       if (x.laneAiScore === y.laneAiScore) return 0.5;
@@ -508,9 +516,12 @@ export class ScrimStatsService {
       .sort((a, b) => (a.lastPlayedAt ?? '') < (b.lastPlayedAt ?? '') ? -1 : 1);
 
     const lastSync = await this.prisma.scrimSyncLog.findFirst({ orderBy: { id: 'desc' } });
+    const since7d = new Date(Date.now() - 7 * 86_400_000);
+    const matches7d = games.filter((g) => g.playedAt >= since7d).length;
     return {
       totals: {
         matches: games.length,
+        matches7d,
         from: games[0]?.playedAt ?? null,
         to: games[games.length - 1]?.playedAt ?? null,
         players: playerList.length,
@@ -665,7 +676,7 @@ export class ScrimStatsService {
       const [ka, kb] = [keyOf(a.memberId), keyOf(b.memberId)];
       const [lo, hi] = ka < kb ? [ka, kb] : [kb, ka];
       const mu = s.matchups.find((m) => m.pos === a.lane && m.a === lo && m.b === hi);
-      if (!mu || mu.games < 2) continue;
+      if (!mu || mu.games < 3) continue;
       const aSide = mu.a === ka;
       const aLane = aSide ? mu.aLaneWins : mu.laneGames - mu.aLaneWins;
       const aWins = aSide ? mu.aWins : mu.games - mu.aWins;
@@ -678,8 +689,10 @@ export class ScrimStatsService {
         laneGames: mu.laneGames, laneBlue: aLane, laneRed: mu.laneGames - aLane, winBlue: aWins, winRed: mu.games - aWins,
       });
     }
-    // 팀 통합 궁합 — 팀 내 모든 2인 조합의 과거 같은 팀 전적을 합산 (2판 이상 pair만)
+    // 팀 통합 궁합 — 쌍별 승률을 산술 평균으로 집계 (한 선수가 여러 쌍에 포함돼도 과하게 가중되지 않게)
+    // 최소 조건: 각 쌍 ≥3판, 집계 가능 쌍 ≥3개 (그 미만이면 winRate=null → UI에서 "데이터 부족")
     const teamSynergy = (team: { memberId: number }[]) => {
+      const pairRates: number[] = [];
       let games = 0;
       let wins = 0;
       let pairs = 0;
@@ -687,16 +700,18 @@ export class ScrimStatsService {
         for (let j = i + 1; j < team.length; j++) {
           const [a, b] = [keyOf(team[i].memberId), keyOf(team[j].memberId)].sort();
           const syn = s.synergy.find((x) => x.a === a && x.b === b);
-          if (syn && syn.games >= 2) {
+          if (syn && syn.games >= 3) {
+            pairRates.push(syn.wins / syn.games);
             games += syn.games;
             wins += syn.wins;
             pairs += 1;
           }
         }
       }
+      const avg = pairs >= 3 ? pairRates.reduce((s, x) => s + x, 0) / pairRates.length : null;
       return {
         pairs, games, wins,
-        winRate: games > 0 ? Math.round((wins / games) * 1000) / 10 : null,
+        winRate: avg !== null ? Math.round(avg * 1000) / 10 : null,
       };
     };
 

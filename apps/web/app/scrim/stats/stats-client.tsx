@@ -102,7 +102,7 @@ type TabId = (typeof TABS)[number]['id'];
 // 기간을 고를 수 있는 탭 / 최소 판수를 쓰는 탭
 const PERIOD_TABS: TabId[] = ['ranking', 'lanes', 'matchups', 'synergy', 'rivals', 'player', 'recent'];
 const MIN_TABS: TabId[] = ['overview', 'ranking', 'lanes', 'matchups', 'synergy', 'rivals', 'player'];
-const PERIODS = [['', '전체'], ['30d', '최근 30일'], ['month', '이번 달'], ['prev', '지난달']] as const;
+const PERIODS = [['', '전체'], ['30d', '최근 30일'], ['month', '이번 달'], ['prev', '지난달'], ['60g', '최근 60판'], ['30g', '최근 30판']] as const;
 
 // SUPER용 통계 탭 가시성 설정 모달
 function TabVisibilityModal({
@@ -180,7 +180,12 @@ function Rate({ w, n, min, bare }: { w: number; n: number; min: number; bare?: b
   return (
     <span className="inline-flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1.5" title={`${n}판 ${w}승`}>
       <span className={`tabular-nums ${rateClass(r, n, min)}`}>{r}%</span>
-      {!bare && <ConfidenceTag games={n} />}
+      {!bare && (
+        <>
+          <span className="text-[10px] tabular-nums text-white/45">· {n}판</span>
+          <ConfidenceTag games={n} />
+        </>
+      )}
     </span>
   );
 }
@@ -799,14 +804,26 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
   const p = summary.players.find((x) => x.key === key);
   if (!p) return <div className="space-y-4">{select}<p className="scrim-panel p-5 text-sm text-white/70">이 기간에 뛴 기록이 없어요</p></div>;
   const groupKeys = new Set(players.map((x) => x.key));
-  const mates = summary.synergy.filter((s) => (s.a === p.key || s.b === p.key) && s.games >= minGames)
+  // 궁합·상대는 한 쌍 기준 데이터가 적어 전역 minGames(승률 신뢰도용)보다 낮게 잡는다.
+  // 2판 이상이면 참고 가치 있음 — 승률 색은 여전히 Rate 안에서 min={minGames} 로 "확실/잠정" 구분됨.
+  const pairMin = 3;
+  const mates = summary.synergy.filter((s) => (s.a === p.key || s.b === p.key) && s.games >= pairMin)
     .map((s) => ({ name: s.a === p.key ? s.bName : s.aName, key: s.a === p.key ? s.b : s.a, games: s.games, wins: s.wins }))
     .filter((s) => groupKeys.has(s.key));
-  const foes = summary.rivals.filter((s) => (s.a === p.key || s.b === p.key) && s.games >= minGames)
+  const foes = summary.rivals.filter((s) => (s.a === p.key || s.b === p.key) && s.games >= pairMin)
     .map((s) => ({ name: s.a === p.key ? s.bName : s.aName, key: s.a === p.key ? s.b : s.a, games: s.games, wins: s.a === p.key ? s.aWins : s.games - s.aWins }))
     .filter((s) => groupKeys.has(s.key));
-  const byRate = <T extends { games: number; wins: number }>(xs: T[], dir: 1 | -1) =>
-    [...xs].sort((a, b) => dir * (b.wins / b.games - a.wins / a.games) || b.games - a.games).slice(0, 5);
+  // 좌우로 겹치지 않게 승률 50% 기준으로 쪼갠다.
+  // ≥50% 는 "잘 맞는 / 잘 이기는", <50% 는 "안 맞는 / 천적".
+  const splitByRate = <T extends { games: number; wins: number }>(xs: T[]) => {
+    const good = [...xs].filter((x) => x.wins / x.games >= 0.5)
+      .sort((a, b) => (b.wins / b.games - a.wins / a.games) || b.games - a.games).slice(0, 5);
+    const bad = [...xs].filter((x) => x.wins / x.games < 0.5)
+      .sort((a, b) => (a.wins / a.games - b.wins / b.games) || b.games - a.games).slice(0, 5);
+    return { good, bad };
+  };
+  const mateSplit = splitByRate(mates);
+  const foeSplit = splitByRate(foes);
   const lanes = summary.matchups.filter((m) => (m.a === p.key || m.b === p.key) && m.games >= minGames)
     .map((m) => m.a === p.key
       ? { pos: m.pos, name: m.bName, games: m.games, wins: m.aWins, laneGames: m.laneGames, laneWins: m.aLaneWins, cs: m.aCsDiff }
@@ -874,8 +891,8 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="text-xs text-white/65">잘 맞는 팀원</div>
             <div className="text-xs text-white/65">안 맞는 팀원</div>
-            <div>{byRate(mates, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
-            <div>{byRate(mates, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
+            <div>{mateSplit.good.length === 0 ? <span className="text-white/35">—</span> : mateSplit.good.map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
+            <div>{mateSplit.bad.length === 0 ? <span className="text-white/35">—</span> : mateSplit.bad.map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
         </Card>
 
@@ -883,8 +900,8 @@ function PlayerDetail({ summary, minGames, focus, setFocus, players, champ }: {
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="text-xs text-white/65">잘 이기는 상대</div>
             <div className="text-xs text-white/65">천적 · 자주 지는 상대</div>
-            <div>{byRate(foes, 1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
-            <div>{byRate(foes, -1).map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
+            <div>{foeSplit.good.length === 0 ? <span className="text-white/35">—</span> : foeSplit.good.map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
+            <div>{foeSplit.bad.length === 0 ? <span className="text-white/35">—</span> : foeSplit.bad.map((m) => <div key={m.key} className="flex justify-between gap-2"><span>{m.name}</span><Rate w={m.wins} n={m.games} min={minGames} /></div>)}</div>
           </div>
         </Card>
       </div>

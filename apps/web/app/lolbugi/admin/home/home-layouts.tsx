@@ -22,8 +22,9 @@ export type HomeSummary = {
   unpaid: number;
   pendingRequests: number;
   unlinkedAccounts: number;
+  laneMismatchCount: number;
   upcoming: { id: number; name: string; at: string; people: number }[];
-  scrim: { matches: number; lastMatch: string | null; lastSync: string | null; hot: { name: string; games: number; winRate: number }[] } | null;
+  scrim: { matches: number; matches7d: number; lastMatch: string | null; lastSync: string | null; hot: { name: string; games: number; winRate: number }[] } | null;
   visibility: Record<string, 'PUBLIC' | 'PREVIEW' | 'HIDDEN'>;
 };
 
@@ -61,6 +62,8 @@ function todos(d: HomeSummary) {
     { show: d.unpaid > 0, href: '/lolbugi/admin/fees?status=UNPAID', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
     { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `접근 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
     { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `내전 5판 이상인데 회원과 안 이어진 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },
+    { show: d.laneMismatchCount > 0, href: '/lolbugi/admin/members', Icon: Users, text: `실제 주라인이 선언과 다른 회원 ${d.laneMismatchCount}명`, cta: '선언 확인' },
+    { show: (d.scrim?.matches7d ?? 0) > 0, href: '/scrim/stats', Icon: Sparkles, text: `최근 7일 수집된 내전 ${d.scrim?.matches7d ?? 0}판`, cta: '통계 보기' },
   ].filter((t) => t.show);
 }
 

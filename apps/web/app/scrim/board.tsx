@@ -43,7 +43,7 @@ const probs = (r: PredictResult) => {
 };
 export const probText = (r: Predicted) => (r && typeof r !== 'string' ? `블루 ${probs(r)[0]}% : ${probs(r)[1]}% 레드` : verdictOf(r).label);
 
-/** 편성이 바뀔 때마다 예상 승률을 다시 받는다 */
+/** 편성이 바뀔 때마다 예상 승률을 다시 받는다 — 새 결과를 받을 때까지는 이전 결과를 유지해 하단 패널이 깜빡이지 않도록 한다 */
 function usePredict(v: Variant): PredictResult | 'error' | null {
   const [got, setGot] = useState<{ body: string; result: PredictResult | 'error' } | null>(null);
   const team = (side: Side) => LANES.flatMap((lane) => (v[side][lane] != null ? [{ memberId: v[side][lane]!, lane }] : []));
@@ -60,8 +60,9 @@ function usePredict(v: Variant): PredictResult | 'error' | null {
     }, 300);
     return () => { clearTimeout(t); ac.abort(); };
   }, [body]);
-  // 바꾼 직후 예전 편성의 승률이 남아 보이지 않게
-  return got?.body === body ? got.result : null;
+  // stale-while-revalidate: 편성이 바뀌어도 새 결과가 올 때까지 이전 결과를 계속 보여준다.
+  // 첫 로드만 null 반환.
+  return got?.result ?? null;
 }
 
 export function LineupBoard({
@@ -154,6 +155,7 @@ export function LineupBoard({
       )}
 
       <WinBar result={result} countA={slotIds(v.A).length} countB={slotIds(v.B).length} />
+      <ReasonBox result={result} teamSynergy={ok?.teamSynergy ?? null} matchups={matchups} />
 
       {picked && (
         <div className="px-3 pb-2 text-center text-sm font-semibold text-amber-200 sm:px-5" aria-live="polite">
@@ -166,7 +168,7 @@ export function LineupBoard({
       <div className="mx-auto max-w-5xl space-y-1.5 px-2.5 pb-4 sm:px-5">
         {LANES.map((lane) => {
           const Icon = LANE_ICONS[lane];
-          const mu = matchups.find((n) => KR_TO_LANE[n.laneKr] === lane && n.laneGames > 0);
+          const mu = matchups.find((n) => KR_TO_LANE[n.laneKr] === lane && n.laneGames >= 3);
           return (
             <div key={lane} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-3">
               {seat('A', lane, mu)}
@@ -197,10 +199,13 @@ export function LineupBoard({
         )}
 
         {broken.length > 0 && <p className="!mt-3 text-sm text-amber-200">고정 조건과 다름: {broken.join(' / ')}</p>}
-        {matchups.length > 0 && <div className="!mt-5"><MatchupBox notes={matchups} /></div>}
-        {ok?.teamSynergy && (ok.teamSynergy.A.games > 0 || ok.teamSynergy.B.games > 0) && (
-          <TeamSynergySummary a={ok.teamSynergy.A} b={ok.teamSynergy.B} />
-        )}
+        {/* 하단 정보 섹션 — min-height 로 라인업 교체 시 레이아웃 흔들림 최소화 */}
+        <div className="!mt-5 min-h-[280px] space-y-4">
+          {matchups.length > 0 && <MatchupBox notes={matchups} />}
+          {ok?.teamSynergy && (ok.teamSynergy.A.games > 0 || ok.teamSynergy.B.games > 0) && (
+            <TeamSynergySummary a={ok.teamSynergy.A} b={ok.teamSynergy.B} />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -324,6 +329,46 @@ function WinBar({ result, countA, countB }: { result: Predicted; countA: number;
           <span>{r ? `${b}%` : '-'}</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+// 승률 "근거" 토글 — 티어차·궁합·맞라인을 한 줄씩 요약
+function ReasonBox({ result, teamSynergy, matchups }: {
+  result: Predicted;
+  teamSynergy: { A: TeamSynergy; B: TeamSynergy } | null;
+  matchups: MatchupNote[];
+}) {
+  const [open, setOpen] = useState(false);
+  if (!result || typeof result === 'string') return null;
+  const skew = Math.abs(result.probA - 50);
+  const favor = result.probA > 50 ? '블루' : '레드';
+  const reasons: string[] = [];
+  if (result.tierA && result.tierB) reasons.push(`평균 티어 — 블루 ${result.tierA} · 레드 ${result.tierB}${skew >= 3 ? ` → ${favor} 유리` : ' → 비슷'}`);
+  if (teamSynergy) {
+    const a = teamSynergy.A; const b = teamSynergy.B;
+    if (a.winRate != null || b.winRate != null) {
+      const fmt = (s: TeamSynergy) => s.winRate != null ? `${s.winRate}% (${s.pairs}쌍)` : '-';
+      reasons.push(`팀 궁합 — 블루 ${fmt(a)} · 레드 ${fmt(b)}`);
+    }
+  }
+  if (matchups.length > 0) {
+    const blueWon = matchups.filter((m) => m.laneBlue > m.laneRed).length;
+    const redWon = matchups.filter((m) => m.laneRed > m.laneBlue).length;
+    if (blueWon !== redWon) reasons.push(`과거 맞라인 — 블루 유리 ${blueWon}라인 · 레드 유리 ${redWon}라인`);
+  }
+  if (reasons.length === 0) return null;
+  return (
+    <div className="mx-auto max-w-5xl px-3 pb-2 sm:px-5">
+      <button type="button" onClick={() => setOpen(!open)}
+        className="text-[11px] font-medium text-white/50 underline-offset-2 hover:text-white/80 hover:underline">
+        {open ? '근거 접기 ▲' : '왜 이 숫자? 근거 보기 ▼'}
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1 rounded-lg bg-black/25 p-3 text-[12px] text-white/75 ring-1 ring-inset ring-white/[0.06]">
+          {reasons.map((r, i) => <li key={i}>· {r}</li>)}
+        </ul>
+      )}
     </div>
   );
 }
