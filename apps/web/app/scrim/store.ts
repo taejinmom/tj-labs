@@ -77,9 +77,44 @@ export function restore(raw: string | null, members: Set<number>, day = today())
   return out;
 }
 
+// 지난 내전 화면 — 날이 바뀌면 빈 화면에서 시작하고, 지난 것은 여기 두었다가 「불러오기」로 되살린다
+export const PREV_KEY = 'lolbugi.scrim.prev';
+const dayOf = (raw: string | null): string | null => {
+  try { const d = obj(JSON.parse(raw ?? '{}')).day; return typeof d === 'string' ? d : null; } catch { return null; }
+};
+
 // 저장소를 못 쓰는 브라우저(비공개 창 등)에서도 화면은 그대로 돌아가야 한다
 export function load(members: Set<number>): Saved {
-  try { return restore(localStorage.getItem(SAVE_KEY), members); } catch { return emptySaved(); }
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    const was = dayOf(raw), day = today();
+    // 날이 바뀌었으면 명단·짜 둔 팀·고정 조건까지 새로 (예전엔 확정 기록만 지워 지난 팀이 계속 남았다)
+    if (raw && was && was !== day) {
+      const old = restore(raw, members, was);
+      if (old.selected.length || old.variants.length) localStorage.setItem(PREV_KEY, raw);
+      return emptySaved();
+    }
+    return restore(raw, members);
+  } catch {
+    return emptySaved();
+  }
+}
+
+/** 지난 내전 화면 — 있으면 날짜와 함께 (오늘 판 기록은 새로) */
+export function loadPrev(members: Set<number>): { day: string; saved: Saved } | null {
+  try {
+    const raw = localStorage.getItem(PREV_KEY);
+    const was = dayOf(raw);
+    if (!raw || !was) return null;
+    const old = restore(raw, members, was);
+    if (!old.selected.length && !old.variants.length) return null;
+    return { day: was, saved: { ...old, rounds: [], confirmed: null, day: today() } };
+  } catch {
+    return null;
+  }
+}
+export function forgetPrev() {
+  try { localStorage.removeItem(PREV_KEY); } catch { /* 무시 */ }
 }
 export function save(s: Saved) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* 저장만 건너뛴다 */ }

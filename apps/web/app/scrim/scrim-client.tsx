@@ -17,7 +17,7 @@ import {
   type ScrimMember, type Spot, type TeamRating, type Teams, type Variant,
 } from './lineup';
 import { readRoster } from './roster';
-import { emptySaved, freshDay, load, save, SAVE_KEY, type Saved } from './store';
+import { emptySaved, forgetPrev, freshDay, load, loadPrev, save, SAVE_KEY, type Saved } from './store';
 
 export type { ScrimMember };
 
@@ -52,6 +52,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   const result = useRef<HTMLElement>(null);
   // 다른 조작을 하면 앞 작업의 「되돌리기」는 닫는다 — 나중에 누르면 그 뒤에 한 일까지 지워진다
   const undo = useRef<string | number | null>(null);
+  const [prev, setPrev] = useState<{ day: string; saved: Saved } | null>(null);
   const patch = (p: Partial<Saved>) => {
     if (undo.current != null) { toast.dismiss(undo.current); undo.current = null; }
     setS((prev) => ({ ...prev, ...p }));
@@ -59,8 +60,11 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
 
   // 저장해 둔 화면은 첫 그림이 끝난 뒤에 불러온다 (서버가 그린 화면과 어긋나지 않게)
   useEffect(() => {
-    const saved = load(new Set(members.map((m) => m.id)));
+    const ids = new Set(members.map((m) => m.id));
+    const saved = load(ids);
     setS(saved);
+    // 오늘 아직 아무것도 안 했으면 지난 내전을 불러올 수 있게
+    setPrev(saved.selected.length === 0 && saved.variants.length === 0 ? loadPrev(ids) : null);
     setRosterOpen(saved.variants.length === 0);
     setLoaded(true);
   }, [members]);
@@ -247,6 +251,24 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
   return (
     <>
       <PageHeader title="내전 팀 짜기" />
+
+      {prev && selected.length === 0 && variants.length === 0 && (
+        <div className="scrim-rise mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.04] px-4 py-3 text-sm ring-1 ring-inset ring-white/10">
+          <History className="h-4 w-4 shrink-0 text-white/60" />
+          <span className="text-white/80">
+            지난 내전({Number(prev.day.slice(5, 7))}월 {Number(prev.day.slice(8, 10))}일) 명단 {prev.saved.selected.length}명
+            {prev.saved.variants.length > 0 && ` · 팀 ${prev.saved.variants.length}안`}이 남아 있어요
+          </span>
+          <div className="ml-auto flex gap-1.5">
+            <button type="button" className="scrim-btn !py-1.5 text-xs" onClick={() => {
+              change('지난 내전 명단과 팀을 불러왔어요', prev.saved);
+              setRosterOpen(prev.saved.variants.length === 0);
+              forgetPrev(); setPrev(null);
+            }}>불러오기</button>
+            <button type="button" className="scrim-ghost !py-1.5 text-xs" onClick={() => { forgetPrev(); setPrev(null); }}>새로 시작</button>
+          </div>
+        </div>
+      )}
 
       <section className="scrim-panel mb-5 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
