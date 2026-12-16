@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import NextTopLoader from 'nextjs-toploader';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
@@ -16,6 +17,7 @@ export default function RootLayout({
   return (
     <html lang="ko" suppressHydrationWarning>
       <body className="font-sans antialiased">
+        <NextTopLoader color="#a78bfa" height={2.5} showSpinner={false} shadow="0 0 10px #a78bfa,0 0 5px #a78bfa" />
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
