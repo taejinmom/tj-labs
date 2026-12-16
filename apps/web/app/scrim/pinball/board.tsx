@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { H, W, Sim, makeBoard, radiusFor, spawn, type Board, type MapId } from './engine';
+import { DEFAULT_H, W, Sim, makeBoard, radiusFor, spawn, type Board, type MapId } from './engine';
 
 const SLOW_FROM_Y = 840, SLOW_RATE = 0.6; // 슬로우는 살짝만 (0.3 은 너무 느렸다)
 
@@ -19,13 +19,14 @@ export const pickAt = (rule: Rule, total: number) =>
  * 굴리기를 누를 때마다 runId 가 바뀌어 새로 굴린다. 도착·당첨은 부모에 알려 목록을 그리게 한다.
  */
 export default function PinballBoard({
-  racers, runId, speed, paused, target, onArrive, onDecide, overlay, big = false, keep, map = 'windmill',
+  racers, runId, speed, paused, target, onArrive, onDecide, overlay, big = false, keep, map = 'windmill', height = DEFAULT_H,
 }: {
   racers: Racer[]; runId: number; speed: number; paused: boolean; target: number;
   onArrive: (arrivals: number[]) => void; onDecide: (owner: number) => void;
   overlay?: React.ReactNode;
   big?: boolean; // 크게 보기 — 화면 높이를 다 쓴다
   map?: MapId;
+  height?: number; // 맵 세로 길이 — 참가자·소스에 따라 다름
   keep?: React.MutableRefObject<Kept | null>; // 크게 보기 전환으로 판이 새로 그려져도 굴리던 판을 이어 가게
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -43,20 +44,20 @@ export default function PinballBoard({
       if (big) {
         // 크게 보기: 너비를 채우고(최대 720) 판은 세로로 넘친다 — 앞선 구슬을 따라 내려간다
         const w = Math.min(window.innerWidth - 16, 720);
-        setSize({ w, h: (w * H) / W, view: window.innerHeight - 64 });
+        setSize({ w, h: (w * height) / W, view: window.innerHeight - 64 });
         return;
       }
       // 기본은 작게 보여 준다 — 전체를 보려면 「크게 보기」 토글
       const maxH = 520;
-      const w = Math.min(box.clientWidth, (maxH * W) / H, 300);
-      setSize({ w, h: (w * H) / W, view: 0 });
+      const w = Math.min(box.clientWidth, (maxH * W) / height, 300);
+      setSize({ w, h: (w * height) / W, view: 0 });
     };
     fit();
     const ro = new ResizeObserver(fit);
     if (wrapRef.current) ro.observe(wrapRef.current);
     window.addEventListener('resize', fit);
     return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  }, [big]);
+  }, [big, height]);
 
   useEffect(() => {
     const running = runId > 0;
@@ -66,7 +67,7 @@ export default function PinballBoard({
     else {
       const owners = racers.flatMap((r, i) => Array.from({ length: r.count }, () => i));
       const r = radiusFor(owners.length);
-      state = { runId, racers, map, sim: new Sim(makeBoard(map), spawn(owners, r), r), decided: false, slow: false };
+      state = { runId, racers, map, sim: new Sim(makeBoard(map, height), spawn(owners, r), r), decided: false, slow: false };
       if (keep) keep.current = running ? state : null;
     }
     const { sim } = state;
@@ -123,7 +124,7 @@ function follow(box: HTMLDivElement | null, sim: Sim, running: boolean) {
   let lead = -1;
   for (const m of sim.marbles) if (!m.done && m.y > lead) lead = m.y;
   const y = running && lead >= 0 ? lead : 0;
-  const goal = (y / H) * box.scrollHeight - box.clientHeight * 0.55;
+  const goal = (y / sim.board.height) * box.scrollHeight - box.clientHeight * 0.55;
   box.scrollTop += (Math.max(0, goal) - box.scrollTop) * 0.12;
 }
 
@@ -225,4 +226,18 @@ function drawBoard(ctx: CanvasRenderingContext2D, b: Board) {
   // 풍차 축
   ctx.fillStyle = 'rgba(125, 211, 252, 1)';
   for (const d of b.disks) { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); }
+  // 점프패드 — 네온 노랑 바 + 위쪽 작은 화살표
+  for (const jp of b.jumpPads) {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.fillRect(jp.x, jp.y, jp.w, 5);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.fillRect(jp.x, jp.y - 4, jp.w, 4);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = 2;
+    const cx = jp.x + jp.w / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, jp.y - 14); ctx.lineTo(cx - 6, jp.y - 6);
+    ctx.moveTo(cx, jp.y - 14); ctx.lineTo(cx + 6, jp.y - 6);
+    ctx.stroke();
+  }
 }

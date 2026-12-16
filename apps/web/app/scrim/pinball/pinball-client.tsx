@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { PageHero, Panel } from '../ui';
 import { readNames, type RosterMember } from '../roster';
 import PinballBoard, { pickAt, type Kept, type Racer, type Rule } from './board';
+import { pinballHeight } from './engine';
 import { MAPS, colorOf, type MapId } from './engine';
 
 // 핀볼 룰렛 — 내전에 많이 나올수록(이길수록) 구슬이 많아지는 참여 보상 추첨.
@@ -322,6 +323,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
               big={big}
               keep={kept}
               racers={racers}
+              height={pinballHeight(racers.reduce((a, r) => a + r.count, 0), mode === 'record')}
               runId={run?.id ?? 0}
               speed={speed}
               paused={paused}
