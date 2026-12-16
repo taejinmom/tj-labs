@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { H, W, Sim, makeBoard, radiusFor, spawn, type Board, type MapId } from './engine';
 
-const SLOW_FROM_Y = 840, SLOW_RATE = 0.3;
+const SLOW_FROM_Y = 840, SLOW_RATE = 0.6; // 슬로우는 살짝만 (0.3 은 너무 느렸다)
 
 export type Kept = { runId: number; racers: Racer[]; map: MapId; sim: Sim; decided: boolean; slow: boolean };
 
