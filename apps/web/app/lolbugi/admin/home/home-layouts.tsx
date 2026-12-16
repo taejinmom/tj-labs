@@ -23,6 +23,7 @@ export type HomeSummary = {
   pendingRequests: number;
   unlinkedAccounts: number;
   laneMismatchCount: number;
+  myMemberId: number | null; // 내 Admin 계정과 매핑된 회원 id (null 이면 아직 매핑 안 함)
   upcoming: { id: number; name: string; at: string; people: number }[];
   scrim: { matches: number; matches7d: number; lastMatch: string | null; lastSync: string | null; hot: { name: string; games: number; winRate: number }[] } | null;
   visibility: Record<string, 'PUBLIC' | 'PREVIEW' | 'HIDDEN'>;
@@ -59,6 +60,8 @@ const ago = (s: string | null) => {
 
 function todos(d: HomeSummary) {
   return [
+    // SUPER 가 아닌 일반 운영진/사용자가 아직 내 회원과 연결 안 했을 때 안내 (매핑돼야 내 전적·내부티어 수정 가능)
+    { show: !d.isSuper && d.myMemberId == null, href: '/lolbugi/me/setup', Icon: Link2, text: '내 로그인 계정이 아직 회원과 연결되지 않았어요', cta: '연결하기' },
     { show: d.unpaid > 0, href: '/lolbugi/admin/fees?status=UNPAID', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
     { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `접근 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
     { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `내전 5판 이상인데 회원과 안 이어진 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },

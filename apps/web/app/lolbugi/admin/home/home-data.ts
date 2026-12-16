@@ -35,7 +35,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     get<{ totals: { matches: number; matches7d?: number; to: string | null }; lastSync: { finishedAt: string | null; startedAt: string } | null; players: { name: string; memberId: number | null; games30d: number; winRate: number; games: number }[] } | null>('/api/lolbugi/scrim-stats', null),
     get<{ memberId: number | null; groupGames: number | null; departed?: boolean }[]>('/api/lolbugi/scrim-stats/accounts', []),
     get<{ memberId: number; lanes: Record<string, { games: number; fit: 'main' | 'sub' | 'off' }> }[]>('/api/lolbugi/scrim-stats/team-ratings', []),
-    get<{ user?: { name: string | null; username: string; role: string } } | null>('/api/auth/me', null),
+    get<{ user?: { name: string | null; username: string; role: string; memberId?: number | null } } | null>('/api/auth/me', null),
     get<HomeSummary['visibility']>('/api/settings/my-menus', {}),
   ]);
 
@@ -75,6 +75,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
         .map((p) => ({ name: p.name, games: p.games30d, winRate: p.winRate })),
     } : null,
     laneMismatchCount,
+    myMemberId: me?.user?.memberId ?? null,
     visibility,
   };
   return data;
