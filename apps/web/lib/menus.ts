@@ -1,14 +1,35 @@
 // 메뉴 공개 설정 — 서버·화면 공용 (서버 전용 함수는 menus-server.ts)
+// 탭(area)은 구역이고, 구역마다 메뉴가 있다. 메뉴마다 활성화·미리보기(고른 계정만)·비활성화를 정한다
 export type MenuState = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 export type MyMenus = Record<string, MenuState>;
+export type MenuDef = { key: string; href: string; label: string };
 
-// 내전 메뉴 순서 — 보던 메뉴가 막히면 이 순서로 처음 보이는 곳으로 보낸다
-export const SCRIM_MENUS = [
+export const SCRIM_MENUS: readonly MenuDef[] = [
   { key: 'scrim', href: '/scrim', label: '팀 짜기' },
   { key: 'stats', href: '/scrim/stats', label: '통계' },
   { key: 'captain', href: '/scrim/captain', label: '팀장 뽑기' },
   { key: 'pinball', href: '/scrim/pinball', label: '핀볼' },
   { key: 'ladder', href: '/scrim/ladder', label: '사다리' },
+];
+export const LEAGUE_MENUS: readonly MenuDef[] = [
+  { key: 'league_home', href: '/league', label: '리그' },
+  { key: 'league_auction', href: '/league/auction', label: '경매' },
+  { key: 'league_draft', href: '/league/draft', label: '드래프트' },
+  { key: 'league_bracket', href: '/league/bracket', label: '대진표' },
+];
+export const ADMIN_MENUS: readonly MenuDef[] = [
+  { key: 'members', href: '/lolbugi/admin/members', label: '회원' },
+  { key: 'fees', href: '/lolbugi/admin/fees', label: '회비' },
+  { key: 'events', href: '/lolbugi/admin/events', label: '행사' },
+  { key: 'ledger', href: '/lolbugi/admin/ledger', label: '장부' },
+];
+
+// 운영 탭은 설정 화면이 있는 곳이라 끌 수 없다 (area 키 없음)
+export const SECTIONS = [
+  { id: 'scrim', area: 'area_scrim', label: '내전', home: '/scrim', menus: SCRIM_MENUS },
+  { id: 'league', area: 'area_league', label: '리그', home: '/league', menus: LEAGUE_MENUS },
+  { id: 'admin', area: null, label: '운영', home: '/lolbugi/admin', menus: ADMIN_MENUS },
 ] as const;
+export type SectionId = (typeof SECTIONS)[number]['id'];
 
 export const visible = (m: MyMenus, key: string) => (m[key] ?? 'PUBLIC') !== 'HIDDEN';

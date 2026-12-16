@@ -14,7 +14,8 @@ type MenuVisibility = Record<string, MenuStatus>;
 
 type MenuItem = {
   key: string;
-  group: 'admin' | 'area' | 'scrim';
+  group: 'admin' | 'scrim' | 'league';
+  tab?: boolean; // 구역(탭) 자체 — 끄면 그 안의 메뉴도 모두 안 보인다
   label: string;
   description: string;
   Icon: typeof Users;
@@ -27,18 +28,22 @@ const MENUS: MenuItem[] = [
   { group: 'admin', key: 'fees', label: '회비', description: '분기별 회비 납부', Icon: Wallet, accent: A },
   { group: 'admin', key: 'events', label: '행사', description: '대회 · 참가비', Icon: Trophy, accent: A },
   { group: 'admin', key: 'ledger', label: '장부', description: '수입 · 지출 · 잔액', Icon: BookOpen, accent: A },
-  { group: 'area', key: 'area_scrim', label: '내전 탭', description: '팀 짜기 · 통계 · 추첨', Icon: SwordsIcon, accent: A },
-  { group: 'area', key: 'area_league', label: '리그 탭', description: '경매 · 드래프트 · 대진표', Icon: Medal, accent: A },
+  { group: 'scrim', tab: true, key: 'area_scrim', label: '내전 탭 전체', description: '끄면 아래 메뉴도 모두 안 보임', Icon: SwordsIcon, accent: A },
   { group: 'scrim', key: 'scrim', label: '팀 짜기', description: '티어 기반 밸런싱', Icon: Swords, accent: A },
   { group: 'scrim', key: 'stats', label: '통계', description: '딥롤 수집 · 체감 티어', Icon: BarChart3, accent: A },
   { group: 'scrim', key: 'captain', label: '팀장 뽑기', description: '팀장이 번갈아 데려가기', Icon: Crown, accent: A },
   { group: 'scrim', key: 'pinball', label: '핀볼', description: '구슬 추첨', Icon: CircleDot, accent: A },
   { group: 'scrim', key: 'ladder', label: '사다리', description: '사다리 타기', Icon: GitBranch, accent: A },
+  { group: 'league', tab: true, key: 'area_league', label: '리그 탭 전체', description: '끄면 아래 메뉴도 모두 안 보임', Icon: Medal, accent: A },
+  { group: 'league', key: 'league_home', label: '리그', description: '리그 만들기 · 참가자 · 팀', Icon: Medal, accent: A },
+  { group: 'league', key: 'league_auction', label: '경매', description: '포인트로 선수 사기', Icon: Wallet, accent: A },
+  { group: 'league', key: 'league_draft', label: '드래프트', description: '순서대로 선수 뽑기', Icon: Users, accent: A },
+  { group: 'league', key: 'league_bracket', label: '대진표', description: '리그 · 승점 · 토너먼트', Icon: Trophy, accent: A },
 ];
 const GROUPS: { id: MenuItem['group']; title: string; note: string }[] = [
-  { id: 'area', title: '상단 탭', note: '화면 맨 위 가운데 탭 · 운영 탭은 늘 보입니다' },
-  { id: 'scrim', title: '내전 메뉴', note: '내전 탭 안의 메뉴' },
-  { id: 'admin', title: '운영 메뉴', note: '운영 탭 안의 메뉴' },
+  { id: 'scrim', title: '내전', note: '내전 탭과 그 안의 메뉴' },
+  { id: 'league', title: '리그', note: '리그 탭과 그 안의 메뉴' },
+  { id: 'admin', title: '운영', note: '운영 탭은 이 설정 화면이 있어 늘 보입니다' },
 ];
 export type AdminLite = { id: number; username: string; name: string | null; role: string };
 
@@ -264,8 +269,12 @@ export default function SettingsClient({
         <ul className="divide-y divide-border">
           {MENUS.filter((m) => m.group === g.id).map((m) => {
             const cur: MenuStatus = (vis[m.key] as MenuStatus) ?? 'PUBLIC';
+            // 탭(구역) 아래 메뉴는 들여 쓰고, 탭이 꺼져 있으면 흐리게 — 탭이 꺼지면 안의 메뉴도 안 보인다
+            const tab = MENUS.find((x) => x.group === m.group && x.tab);
+            const under = !!tab && !m.tab;
+            const off = under && (vis[tab.key] ?? 'PUBLIC') === 'HIDDEN';
             return (
-              <li key={m.key} className="flex flex-wrap items-center gap-3 py-3">
+              <li key={m.key} className={`flex flex-wrap items-center gap-3 py-3 ${under ? 'pl-6' : ''} ${off ? 'opacity-50' : ''}`}>
                 <m.Icon className={`h-5 w-5 flex-shrink-0 ${m.accent}`} strokeWidth={1.75} />
                 <div className="flex-1 min-w-0" style={{ minWidth: 160 }}>
                   <div className="text-sm font-medium">{m.label}</div>

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
-import { visible, type MyMenus } from '@/lib/menus';
+import { SECTIONS, visible, type MyMenus } from '@/lib/menus';
 
 // 화면 맨 위 가운데의 「내전 | 운영」 탭. 두 화면이 같은 자리에 같은 모양으로 쓴다.
 // 두 화면을 한꺼번에 띄우지는 않는다(방송 노출·서버 부담) — 대신 손을 대면 미리 불러오고, 마지막에 보던 곳으로 돌아간다.
@@ -63,7 +63,13 @@ export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }
   const shown = pending && target ? target : area; // 누르는 즉시 옮겨 보인다
   const menus = useMyMenus(given);
   // 확인 전에는 숨겨 둔다 (안 보일 탭이 잠깐 나왔다 사라지지 않게)
-  const areas = AREAS.filter((a) => a.id === area || !a.menu || (menus != null && visible(menus, a.menu)));
+  // 탭이 막혔거나 그 안에 보이는 메뉴가 하나도 없으면 탭도 뺀다
+  const open = (id: Area, menu?: string) => {
+    if (!menu) return true;
+    if (menus == null || !visible(menus, menu)) return false;
+    return SECTIONS.find((x) => x.id === id)!.menus.some((x) => visible(menus, x.key));
+  };
+  const areas = AREAS.filter((a) => a.id === area || open(a.id, a.menu));
 
   return (
     <nav aria-label="화면 전환" className="flex rounded-xl bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10">

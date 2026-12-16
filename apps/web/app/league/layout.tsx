@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getMyMenus, visible } from '@/lib/menus-server';
+import { firstOf, getMyMenus } from '@/lib/menus-server';
 import LeagueNav from './league-nav';
 import { LeagueProvider } from './store';
 
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 // 리그전 — 설정 → 메뉴에서 리그 탭이 이 계정에게 보일 때만 (API 도 같은 확인)
 export default async function LeagueLayout({ children }: { children: React.ReactNode }) {
   const menus = await getMyMenus();
-  if (!visible(menus, 'area_league')) redirect('/lolbugi/admin');
+  if (!firstOf(menus, 'league')) redirect('/lolbugi/admin'); // 리그 탭이 막혔거나 보이는 리그 메뉴가 없으면
   return (
     <div className="scrim-theme">
       <LeagueProvider>

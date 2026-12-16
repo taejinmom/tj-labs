@@ -19,6 +19,10 @@ class MenuVisibilityDto {
   @IsOptional() @IsIn(STATUSES as unknown as string[]) captain?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
   @IsOptional() @IsIn(STATUSES as unknown as string[]) pinball?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
   @IsOptional() @IsIn(STATUSES as unknown as string[]) ladder?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) league_home?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) league_auction?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) league_draft?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) league_bracket?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 }
 
 class StatsTabsDto {

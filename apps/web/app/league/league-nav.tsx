@@ -5,18 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { useLeague } from './store';
-import type { MyMenus } from '@/lib/menus';
+import { LEAGUE_MENUS, visible, type MyMenus } from '@/lib/menus';
 
 // 내전 머리말과 같은 모양 — 메뉴 · 탭 · 로그아웃 한 줄, 아래에 고른 리그와 저장 상태
-const TABS = [
-  { href: '/league', label: '리그' },
-  { href: '/league/auction', label: '경매' },
-  { href: '/league/draft', label: '드래프트' },
-  { href: '/league/bracket', label: '대진표' },
-];
+
 const SAVE_TEXT = { saved: '저장됨', dirty: '저장 대기', saving: '저장 중…', error: '저장 실패 — 다음 조작 때 다시 저장' } as const;
 
 export default function LeagueNav({ menus }: { menus: MyMenus }) {
+  const TABS = LEAGUE_MENUS.filter((t) => visible(menus, t.key)); // 설정 → 메뉴에서 막힌 리그 메뉴는 뺀다
   const pathname = usePathname();
   const router = useRouter();
   const { list, id, select, save } = useLeague();

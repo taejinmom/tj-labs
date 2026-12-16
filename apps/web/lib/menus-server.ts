@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { serverFetch } from '@/lib/api';
-
-import { SCRIM_MENUS, visible, type MyMenus } from '@/lib/menus';
+import { SECTIONS, visible, type MyMenus, type SectionId } from '@/lib/menus';
 
 export { visible };
 
@@ -15,11 +14,22 @@ export async function getMyMenus(): Promise<MyMenus> {
   }
 }
 
+/** 이 구역에서 처음 보이는 메뉴 주소 (구역 탭이 막혔거나 메뉴가 하나도 없으면 null) */
+export function firstOf(m: MyMenus, id: SectionId): string | null {
+  const sec = SECTIONS.find((x) => x.id === id)!;
+  if (sec.area && !visible(m, sec.area)) return null;
+  return sec.menus.find((x) => visible(m, x.key))?.href ?? null;
+}
 
-/** 내전 화면 진입 확인 — 막힌 메뉴면 보이는 다른 내전 메뉴로, 내전 탭 자체가 막혔으면 운영으로 */
-export async function requireScrimMenu(key: string): Promise<void> {
+/** 화면 진입 확인 — 막힌 메뉴면 같은 구역의 보이는 메뉴로, 구역이 막혔으면 운영 홈으로 */
+export async function requireMenu(id: SectionId, key: string): Promise<MyMenus> {
   const m = await getMyMenus();
-  if (visible(m, 'area_scrim') && visible(m, key)) return;
-  const next = visible(m, 'area_scrim') ? SCRIM_MENUS.find((x) => visible(m, x.key)) : undefined;
-  redirect(next?.href ?? '/lolbugi/admin');
+  const sec = SECTIONS.find((x) => x.id === id)!;
+  if ((!sec.area || visible(m, sec.area)) && visible(m, key)) return m;
+  redirect(firstOf(m, id) ?? '/lolbugi/admin');
+}
+
+/** 예전 이름 — 내전 화면들이 쓴다 */
+export async function requireScrimMenu(key: string): Promise<void> {
+  await requireMenu('scrim', key);
 }

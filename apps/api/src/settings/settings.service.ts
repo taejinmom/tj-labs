@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 
-// 운영 메뉴 + 상단 탭(area_*) + 내전 메뉴(scrim=팀 짜기, stats=통계, captain·pinball·ladder)
+// 탭(area_*)은 구역, 그 안의 메뉴마다 따로 — 운영(members·fees·events·ledger) / 내전(scrim=팀 짜기, stats=통계, captain·pinball·ladder) / 리그(league_*)
 export const MENU_KEYS = [
   'members', 'fees', 'events', 'scrim', 'stats', 'ledger',
   'area_scrim', 'area_league', 'captain', 'pinball', 'ladder',
+  'league_home', 'league_auction', 'league_draft', 'league_bracket',
 ] as const;
 export type MenuKey = typeof MENU_KEYS[number];
 
@@ -24,6 +25,10 @@ const DEFAULT_VISIBILITY: MenuVisibility = {
   captain: 'HIDDEN',
   pinball: 'PUBLIC',
   ladder: 'PUBLIC',
+  league_home: 'PUBLIC',
+  league_auction: 'PUBLIC',
+  league_draft: 'PUBLIC',
+  league_bracket: 'PUBLIC',
 };
 // 미리보기 계정 — 메뉴별 관리자 id. 아직 정한 적 없는 메뉴는 SUPER 계정이 미리보기한다 (예전 동작)
 const MENU_PREVIEW_KEY = 'menu.previewers';
