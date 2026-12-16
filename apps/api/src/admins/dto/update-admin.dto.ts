@@ -1,10 +1,12 @@
 import {
   IsEmail,
+  IsInt,
   IsOptional,
   IsString,
   MinLength,
   IsIn,
   Matches,
+  ValidateIf,
 } from 'class-validator';
 import { ADMIN_ROLES } from './create-admin.dto';
 
@@ -32,4 +34,10 @@ export class UpdateAdminDto {
   @IsString()
   @IsIn(ADMIN_ROLES as unknown as string[])
   role?: string;
+
+  // 운영-회원 매핑. null 로 보내면 해제
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsInt()
+  memberId?: number | null;
 }

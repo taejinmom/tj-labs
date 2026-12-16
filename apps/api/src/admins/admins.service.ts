@@ -17,6 +17,8 @@ const SELECT_SAFE = {
   role: true,
   createdAt: true,
   lastLoginAt: true,
+  memberId: true,
+  member: { select: { id: true, name: true } },
 };
 
 @Injectable()
@@ -87,6 +89,19 @@ export class AdminsService {
     if (dto.role !== undefined) data.role = dto.role;
     if (dto.password !== undefined) {
       data.passwordHash = await bcrypt.hash(dto.password, 10);
+    }
+    if (dto.memberId !== undefined) {
+      // null 이면 매핑 해제. 다른 Admin 이 이미 선점한 회원이면 거절
+      if (dto.memberId === null) {
+        data.memberId = null;
+      } else {
+        const member = await this.prisma.member.findUnique({ where: { id: dto.memberId }, select: { status: true } });
+        if (!member) throw new ConflictException('존재하지 않는 회원');
+        if (member.status === 'LEFT') throw new ConflictException('탈퇴 회원에는 매핑할 수 없습니다');
+        const taken = await this.prisma.admin.findUnique({ where: { memberId: dto.memberId }, select: { id: true } });
+        if (taken && taken.id !== id) throw new ConflictException('다른 관리자가 이미 매핑한 회원입니다');
+        data.memberId = dto.memberId;
+      }
     }
     return this.prisma.admin.update({
       where: { id },

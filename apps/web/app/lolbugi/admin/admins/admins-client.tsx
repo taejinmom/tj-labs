@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,11 +21,13 @@ export type Admin = {
   name: string | null;
   role: string;
   lastLoginAt: string | null;
+  memberId: number | null;
+  member: { id: number; name: string } | null;
 };
 
-type FormState = { username: string; password: string; email: string; name: string; role: string };
+type FormState = { username: string; password: string; email: string; name: string; role: string; memberId: string };
 
-const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN' };
+const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN', memberId: '' };
 
 export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: number }) {
   const router = useRouter();
@@ -41,9 +43,18 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
     searchText: (a) => `${a.username} ${a.name ?? ''} ${a.email ?? ''}`,
   });
 
+  // 매핑 가능한 회원 리스트 — 폼 열 때 한 번 로드
+  const [members, setMembers] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/lolbugi/members').then((r) => (r.ok ? r.json() : [])).then((xs: Array<{ id: number; name: string; status: string }>) => {
+      setMembers(xs.filter((m) => m.status !== 'LEFT').map((m) => ({ id: m.id, name: m.name })));
+    }).catch(() => {});
+  }, []);
+
   const open = (target: Admin | 'new') => {
     setForm(target === 'new' ? EMPTY_FORM : {
       username: target.username, password: '', email: target.email ?? '', name: target.name ?? '', role: target.role,
+      memberId: target.memberId != null ? String(target.memberId) : '',
     });
     setEditing(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -64,6 +75,8 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
       if (form.name !== (editing.name ?? '')) payload.name = form.name;
       if (form.role !== editing.role) payload.role = form.role;
       if (form.password) payload.password = form.password;
+      const nextMid = form.memberId ? Number(form.memberId) : null;
+      if (nextMid !== editing.memberId) payload.memberId = nextMid;
       if (Object.keys(payload).length === 0) { toast.info('바뀐 것이 없습니다'); return; }
     }
     setBusy(true);
@@ -122,6 +135,16 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                 <option value="USER">USER (보기 전용)</option>
               </select>
             </Field>
+            <Field label="운영 회원 매핑">
+              <select value={form.memberId} onChange={(e) => set({ memberId: e.target.value })} className="form-input">
+                <option value="">— 매핑 안 함 —</option>
+                {/* 현재 매핑된 회원은 리스트에 없어도 유지해서 보이게 */}
+                {editing !== 'new' && editing.member && !members.some((m) => m.id === editing.member!.id) && (
+                  <option value={editing.member.id}>{editing.member.name} (현재)</option>
+                )}
+                {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </Field>
           </div>
           <div className="mt-4 flex gap-2">
             <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : editing === 'new' ? '관리자 추가' : '저장'}</button>
@@ -144,6 +167,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                   <SortableHeader<Admin> sortKey="name" currentSort={t.sort} onSort={t.toggleSort}>이름</SortableHeader>
                   <SortableHeader<Admin> sortKey="email" currentSort={t.sort} onSort={t.toggleSort}>Google 이메일</SortableHeader>
                   <SortableHeader<Admin> sortKey="role" currentSort={t.sort} onSort={t.toggleSort}>권한</SortableHeader>
+                  <th>매핑 회원</th>
                   <SortableHeader<Admin> sortKey="lastLoginAt" currentSort={t.sort} onSort={t.toggleSort}>마지막 로그인</SortableHeader>
                   <th />
                 </tr>
@@ -155,6 +179,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                     <td>{a.name || '-'}</td>
                     <td className="text-muted-foreground">{a.email || '-'}</td>
                     <td><Tag>{a.role}</Tag></td>
+                    <td className="text-muted-foreground">{a.member?.name ?? '-'}</td>
                     <td className="tabular-nums text-muted-foreground">{fmtDateTime(a.lastLoginAt)}</td>
                     <td className="w-32">{actions(a)}</td>
                   </tr>
