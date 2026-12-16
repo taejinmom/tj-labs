@@ -4,6 +4,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { DeeplolClient, DeeplolMatch, MIN_GROUP_PLAYERS, isDeeplolCustom } from './deeplol.client';
 import { syncAllMemberProfiles } from './member-profile';
 import { ScrimScorecardService } from './scrim-scorecard.service';
+import { DiscordService } from './discord.service';
 import { ScrimStatsService } from './scrim-stats.service';
 
 // 딥롤 내전 통계가 제공되는 시작일 — 이보다 오래된 경기는 훑지 않는다
@@ -32,6 +33,7 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly config: ConfigService,
     private readonly stats: ScrimStatsService,
     private readonly score: ScrimScorecardService,
+    private readonly discord: DiscordService,
   ) {}
 
   onApplicationBootstrap() {
@@ -112,6 +114,8 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
         data: { status: 'DONE', finishedAt: new Date(), newMatches, requests: client.requests, message: r.message },
       });
       this.logger.log(`내전 수집 완료 — 새 경기 ${newMatches}판, 요청 ${client.requests}회`);
+      // 새 판이 있으면 디스코드에 결과 요약. 실패해도 수집에는 영향 없음
+      if (newMatches > 0) await this.discord.postResults(log.startedAt).catch((e) => this.logger.warn(`디스코드 결과 알림 실패: ${(e as Error).message}`));
     } catch (e: any) {
       this.logger.error(`내전 수집 실패: ${e?.message ?? e}`);
       await this.prisma.scrimSyncLog.update({

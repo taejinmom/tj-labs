@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useDraggable, useDroppable, type Modifier } from '@dnd-kit/core';
 import {
   Shuffle, X, Sword, Trees, Target, Crosshair, ShieldCheck, Handshake, Swords, Check, Copy, AlertTriangle, ArrowRight, UserPlus, Armchair,
-} from 'lucide-react';
+Send, } from 'lucide-react';
 import { TierChip } from './ui';
 import {
   LANES, LANE_KR, KR_TO_LANE, benchSpot, brokenRules, diffFrom, lanesOf, playerIds, slotIds, slotSpot,
@@ -67,7 +67,7 @@ function usePredict(v: Variant): PredictResult | 'error' | null {
 
 export function LineupBoard({
   variant: v, no, selected, rules, byId, confirmedRound, picked, canDelete,
-  onSpot, onFill, onReshuffle, onRemove, onCopy, onConfirm, onUnconfirm, onNext, onPredict,
+  onSpot, onFill, onReshuffle, onRemove, onCopy, onDiscord, onConfirm, onUnconfirm, onNext, onPredict,
 }: {
   variant: Variant;
   no: number;
@@ -82,6 +82,7 @@ export function LineupBoard({
   onReshuffle: () => void;
   onRemove: () => void;
   onCopy: () => void;
+  onDiscord?: () => void; // 봇이 켜져 있을 때만
   onConfirm: () => void;
   onUnconfirm: () => void;
   onNext: () => void;
@@ -131,6 +132,7 @@ export function LineupBoard({
             </>
           )}
           <button type="button" onClick={onCopy} className="scrim-ghost !py-1.5"><Copy className="h-3.5 w-3.5" /> 카톡용 복사</button>
+          {onDiscord && <button type="button" onClick={onDiscord} className="scrim-ghost !py-1.5"><Send className="h-3.5 w-3.5" /> 디스코드</button>}
           {canDelete && (
             <button type="button" onClick={onRemove} className="scrim-ghost !px-2 !py-2 hover:!text-rose-300" aria-label={`${no}안 지우기`} title="이 안 지우기">
               <X className="h-3.5 w-3.5" />

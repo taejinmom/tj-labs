@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { H, W, Sim, makeBoard, radiusFor, spawn, type Board } from './engine';
 
+const SLOW_FROM_Y = 840, SLOW_RATE = 0.3;
+
+export type Kept = { runId: number; racers: Racer[]; sim: Sim; decided: boolean };
+
 export type Racer = { name: string; color: string; count: number };
 export type Rule = { kind: 'first' | 'last' | 'nth'; n: number };
 
@@ -15,40 +19,56 @@ export const pickAt = (rule: Rule, total: number) =>
  * 굴리기를 누를 때마다 runId 가 바뀌어 새로 굴린다. 도착·당첨은 부모에 알려 목록을 그리게 한다.
  */
 export default function PinballBoard({
-  racers, runId, speed, paused, target, onArrive, onDecide, overlay,
+  racers, runId, speed, paused, target, onArrive, onDecide, overlay, big = false, keep,
 }: {
   racers: Racer[]; runId: number; speed: number; paused: boolean; target: number;
   onArrive: (arrivals: number[]) => void; onDecide: (owner: number) => void;
   overlay?: React.ReactNode;
+  big?: boolean; // 크게 보기 — 화면 높이를 다 쓴다
+  keep?: React.MutableRefObject<Kept | null>; // 크게 보기 전환으로 판이 새로 그려져도 굴리던 판을 이어 가게
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const live = useRef({ speed, paused, onArrive, onDecide, target });
   live.current = { speed, paused, onArrive, onDecide, target };
-  const [size, setSize] = useState({ w: 300, h: 750 });
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 300, h: 750, view: 0 });
 
   // 판 크기: 화면 높이에 맞춰 판 전체가 한눈에 보이게 (휴대폰도 판 안에서 스크롤하지 않게)
   useEffect(() => {
     const fit = () => {
       const box = wrapRef.current;
       if (!box) return;
+      if (big) {
+        // 크게 보기: 너비를 채우고(최대 720) 판은 세로로 넘친다 — 앞선 구슬을 따라 내려간다
+        const w = Math.min(window.innerWidth - 16, 720);
+        setSize({ w, h: (w * H) / W, view: window.innerHeight - 64 });
+        return;
+      }
       const maxH = Math.max(460, window.innerHeight - 130);
       const w = Math.min(box.clientWidth, (maxH * W) / H, 460);
-      setSize({ w, h: (w * H) / W });
+      setSize({ w, h: (w * H) / W, view: 0 });
     };
     fit();
     const ro = new ResizeObserver(fit);
     if (wrapRef.current) ro.observe(wrapRef.current);
     window.addEventListener('resize', fit);
     return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  }, []);
+  }, [big]);
 
   useEffect(() => {
-    const owners = racers.flatMap((r, i) => Array.from({ length: r.count }, () => i));
-    const r = radiusFor(owners.length);
-    const sim = new Sim(makeBoard(), spawn(owners, r), r);
     const running = runId > 0;
-    let raf = 0, last = 0, decided = false;
+    const old = keep?.current;
+    let state: Kept;
+    if (running && old && old.runId === runId && old.racers === racers) state = old;
+    else {
+      const owners = racers.flatMap((r, i) => Array.from({ length: r.count }, () => i));
+      const r = radiusFor(owners.length);
+      state = { runId, racers, sim: new Sim(makeBoard(), spawn(owners, r), r), decided: false };
+      if (keep) keep.current = running ? state : null;
+    }
+    const { sim } = state;
+    let raf = 0, last = 0;
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -58,10 +78,12 @@ export default function PinballBoard({
       const L = live.current;
       if (running && !L.paused && sim.left > 0) {
         // 대기 중엔 판만 돌린다 (구슬은 줄 선 채로)
-        if (sim.advance(dt * L.speed)) {
+        // 당첨이 걸린 구슬이 깔때기에 들어서면 느리게 — 누가 들어가는지 보이게
+        const slow = !state.decided && sim.arrivals.length === L.target - 1 && sim.marbles.some((m) => !m.done && m.y > SLOW_FROM_Y);
+        if (sim.advance(dt * L.speed * (slow ? SLOW_RATE : 1))) {
           L.onArrive([...sim.arrivals]);
-          if (!decided && sim.arrivals.length >= L.target) {
-            decided = true;
+          if (!state.decided && sim.arrivals.length >= L.target) {
+            state.decided = true;
             L.onDecide(sim.arrivals[L.target - 1]);
           }
         }
@@ -69,6 +91,7 @@ export default function PinballBoard({
         for (const s of sim.board.spinners) s.angle += s.speed * dt;
       }
       draw(canvasRef.current, sim, racers, running);
+      follow(scrollRef.current, sim, running);
     };
     const onVis = () => { last = 0; };
     document.addEventListener('visibilitychange', onVis);
@@ -78,15 +101,27 @@ export default function PinballBoard({
 
   return (
     <div ref={wrapRef} className="relative flex w-full justify-center">
-      <canvas
-        ref={canvasRef}
-        style={{ width: size.w, height: size.h }}
-        className="rounded-2xl bg-gradient-to-b from-[#0d1220] to-[#080a12] ring-1 ring-inset ring-white/10"
-        aria-label="핀볼 판"
-      />
+      <div ref={scrollRef} style={size.view ? { height: size.view, overflowY: 'auto', scrollbarWidth: 'none' } : undefined}>
+        <canvas
+          ref={canvasRef}
+          style={{ width: size.w, height: size.h }}
+          className="block rounded-2xl bg-gradient-to-b from-[#0d1220] to-[#080a12] ring-1 ring-inset ring-white/10"
+          aria-label="핀볼 판"
+        />
+      </div>
       {overlay}
     </div>
   );
+}
+
+/** 크게 보기에서 판이 화면보다 길면, 아직 안 들어간 구슬 중 가장 앞선 구슬이 화면 가운데쯤 오게 부드럽게 따라간다 */
+function follow(box: HTMLDivElement | null, sim: Sim, running: boolean) {
+  if (!box || box.scrollHeight <= box.clientHeight + 1) return;
+  let lead = -1;
+  for (const m of sim.marbles) if (!m.done && m.y > lead) lead = m.y;
+  const y = running && lead >= 0 ? lead : 0;
+  const goal = (y / H) * box.scrollHeight - box.clientHeight * 0.55;
+  box.scrollTop += (Math.max(0, goal) - box.scrollTop) * 0.12;
 }
 
 function draw(cv: HTMLCanvasElement | null, sim: Sim, racers: Racer[], running: boolean) {

@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, CircleDot, Copy, Play, Plus, RotateCcw, Trophy } from 'lucide-react';
+import { ChevronRight, CircleDot, Copy, Maximize2, Minimize2, Play, Plus, RotateCcw, Trophy } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { PageHero, Panel } from '../ui';
 import { readNames, type RosterMember } from '../roster';
-import PinballBoard, { pickAt, type Racer, type Rule } from './board';
+import PinballBoard, { pickAt, type Kept, type Racer, type Rule } from './board';
 import { colorOf } from './engine';
 
 // 핀볼 룰렛 — 내전에 많이 나올수록(이길수록) 구슬이 많아지는 참여 보상 추첨.
@@ -60,13 +61,39 @@ function shrink(counts: number[], cap: number): number[] {
   return counts.map((c) => Math.floor((c * cap) / total));
 }
 
+/** 크게 보기면 판을 페이지 맨 바깥(body)에 띄워 창 전체를 덮는다 — 페이지 안의 화면 효과에 갇히지 않게 */
+function BigFrame({ big, children }: { big: boolean; children: React.ReactNode }) {
+  if (!big) return <div className="order-1 lg:order-none">{children}</div>;
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex flex-col items-center gap-2 overflow-hidden bg-[#05060a] p-2">{children}</div>,
+    document.body,
+  );
+}
+
 const seg = (on: boolean) =>
   `rounded-lg px-2 py-2 text-sm transition-all ${on
     ? 'bg-white/[0.12] font-semibold text-white ring-1 ring-inset ring-white/25'
     : 'bg-white/[0.03] text-white/60 ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'}`;
 
 export default function PinballClient({ members }: { members: PinballMember[] }) {
-  const [mode, setMode] = useState<'record' | 'names'>('record');
+  // 크게 보기 — 판만 화면 가득. 브라우저 전체화면도 되면 같이 (아이폰은 안 돼서 화면 덮기만)
+  const [big, setBig] = useState(false);
+  const kept = useRef<Kept | null>(null);
+  const toggleBig = (on: boolean) => {
+    setBig(on);
+    if (on) document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+  };
+  useEffect(() => {
+    if (!big) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false); };
+    const onFs = () => { if (!document.fullscreenElement) setBig(false); };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFs);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); document.body.style.overflow = ''; };
+  }, [big]);
+  const [mode, setMode] = useState<'record' | 'names'>('names');
   const [period, setPeriod] = useState<Period>('month');
   const [winW, setWinW] = useState(2);
   const [loseW, setLoseW] = useState(1);
@@ -278,8 +305,17 @@ export default function PinballClient({ members }: { members: PinballMember[] })
           </div>
 
           {/* 가운데 — 판 (휴대폰에선 맨 위) */}
-          <div className="order-1 lg:order-none">
+          <BigFrame big={big}>
+            <div className="flex w-full max-w-[460px] items-center justify-end gap-2" style={big ? { maxWidth: 'none' } : undefined}>
+              {big && run && <span className="mr-auto text-xs text-white/60">{ruleText(rule)} · 도착 {arrivals.length}/{run.racers.reduce((a, r) => a + r.count, 0)}</span>}
+              {big && <button type="button" onClick={roll} disabled={!total || !ruleOk} className="scrim-btn !py-1.5 text-xs"><Play className="h-3.5 w-3.5" /> {run ? '다시 굴리기' : '굴리기'}</button>}
+              <button type="button" onClick={() => toggleBig(!big)} className="scrim-ghost !py-1.5 text-xs">
+                {big ? <><Minimize2 className="h-3.5 w-3.5" /> 닫기</> : <><Maximize2 className="h-3.5 w-3.5" /> 크게 보기</>}
+              </button>
+            </div>
             <PinballBoard
+              big={big}
+              keep={kept}
               racers={racers}
               runId={run?.id ?? 0}
               speed={speed}
@@ -302,7 +338,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                 </div>
               ) : null}
             />
-          </div>
+          </BigFrame>
 
           {/* 오른쪽 — 설정 (휴대폰에선 판 바로 아래) */}
           <div className="order-2 grid content-start gap-3 lg:order-none">
@@ -312,8 +348,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                 <span className={`text-xs tabular-nums ${total > MAX_MARBLES ? 'font-semibold text-amber-200' : 'text-white/55'}`}>{picked.length}명 · 구슬 {total}개</span>
               </div>
               <div className="mb-2 grid grid-cols-2 gap-1.5">
-                <button type="button" className={seg(mode === 'record')} onClick={() => setMode('record')}>내전 기록</button>
                 <button type="button" className={seg(mode === 'names')} onClick={() => setMode('names')}>이름만 (1개씩)</button>
+                <button type="button" className={seg(mode === 'record')} onClick={() => setMode('record')}>내전 기록</button>
               </div>
 
               {mode === 'record' ? (

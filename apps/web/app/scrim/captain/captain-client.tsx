@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Crown, Copy, Dices, RotateCcw, Undo2, UserPlus, Users, X } from 'lucide-react';
+import { Crown, Copy, Send, Dices, RotateCcw, Undo2, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Panel, PageHero, TierChip } from '../ui';
 import { LANE_KR, toScored, type Lane, type ScrimMember, type Scored, type TeamRating } from '../lineup';
 import { load as loadBoard } from '../store';
+import { useDiscord, sendTeams } from '../discord';
 
 // 팀장 뽑기 — 팀장 두 명이 번갈아 한 명씩 데려간다. 밸런스 짜기와 다른 재미용이라 점수로 팀을 고치지 않는다.
 // 순서는 선픽 1명 → 후픽 2명 → 선픽 2명 → … (첫 픽 이득을 줄이는 흔한 방식)
@@ -45,6 +46,7 @@ export default function CaptainClient({ members }: { members: ScrimMember[] }) {
   const rollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const [ratings, setRatings] = useState<Map<number, TeamRating> | null>(null);
   const [prob, setProb] = useState<number | null>(null);
+  const discord = useDiscord();
 
   const ids = useMemo(() => new Set(members.map((m) => m.id)), [members]);
   // 새로고침해도 하던 뽑기가 이어지게. 그 사이 나간 회원은 뺀다
@@ -310,6 +312,11 @@ export default function CaptainClient({ members }: { members: ScrimMember[] }) {
                 <p className="mb-3 text-xs text-white/50">두 팀 인원이 달라 예상 승률은 보여 주지 않아요</p>
               ) : null}
               <button type="button" className="scrim-btn w-full" onClick={share}><Copy className="h-3.5 w-3.5" />카톡용으로 복사</button>
+              {discord && (
+                <button type="button" className="scrim-ghost mt-2 w-full" onClick={() => void sendTeams({ title: '팀장 뽑기', blue: teamOf(0).map((id) => ({ name: nameOf(id) })), red: teamOf(1).map((id) => ({ name: nameOf(id) })) })}>
+                  <Send className="h-3.5 w-3.5" />디스코드에 올리기
+                </button>
+              )}
             </Panel>
           ) : (
             <Panel title={<span>남은 사람 <span className="text-white/45">· 눌러서 {turn === 0 ? '블루' : '레드'}로</span></span>}>

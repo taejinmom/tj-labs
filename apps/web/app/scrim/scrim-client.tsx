@@ -6,13 +6,14 @@ import {
   DndContext, MouseSensor, TouchSensor, useSensor, useSensors, DragOverlay, pointerWithin,
   type DragEndEvent,
 } from '@dnd-kit/core';
+import { useDiscord, sendTeams } from './discord';
 import { Shuffle, RotateCcw, Users, Plus, Swords, ChevronDown, ChevronUp, History, ArrowRight, X, Check, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
 import { Panel, PageHeader } from './ui';
 import { LineupBoard, DragCard, toPointer, probText, verdictOf, type Predicted } from './board';
 import { RecruitBox, MemberPicker, RosterStrip, RulesBox } from './roster-panel';
 import {
-  TEAM_MAX, buildLineup, fillChanged, memberAt, nextOrder, playerIds, diffFrom, shareText, slotIds, splitKey, swapSpots, toScored,
+  LANES, TEAM_MAX, buildLineup, fillChanged, memberAt, nextOrder, playerIds, diffFrom, shareText, slotIds, splitKey, swapSpots, toScored,
   type ScrimMember, type Spot, type TeamRating, type Teams, type Variant,
 } from './lineup';
 import { readRoster } from './roster';
@@ -232,6 +233,12 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
     if (await copy(text)) toast.success('복사했어요 · 카톡에 붙여 넣으세요');
     else setCopyText(text);
   };
+  const discord = useDiscord();
+  const sendVariant = (v: Variant, i: number) => {
+    const title = s.confirmed === v.id ? `${rounds.length}판 팀 편성` : variants.length > 1 ? `${i + 1}안` : '팀 편성';
+    const side = (sl: Variant['A']) => LANES.flatMap((lane) => (sl[lane] != null ? [{ name: name(sl[lane]!), lane }] : []));
+    void sendTeams({ title, blue: side(v.A), red: side(v.B) });
+  };
   const toLadder = () => router.push(`/scrim/ladder?names=${encodeURIComponent(selected.map(name).join(','))}`);
 
   const benchCount = Math.max(0, selected.length - TEAM_MAX);
@@ -329,6 +336,7 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
                   onReshuffle={() => reshuffle(v)}
                   onRemove={() => change(`${i + 1}안을 지웠어요`, { ...s, variants: variants.filter((x) => x.id !== v.id) })}
                   onCopy={() => copyVariant(v, i)}
+                  onDiscord={discord ? () => sendVariant(v, i) : undefined}
                   onConfirm={() => confirm(v)}
                   onUnconfirm={() => change('확정을 취소했어요', { ...s, rounds: rounds.slice(0, -1), confirmed: null })}
                   onNext={nextRound}
