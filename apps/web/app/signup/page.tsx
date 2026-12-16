@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,13 @@ import { Label } from '@/components/ui/label';
 type MemberOpt = { id: number; name: string };
 
 export default function SignupPage() {
+  const router = useRouter();
+  // 이미 로그인된 상태면 가입 페이지는 혼란만 — 바로 홈으로 돌려보냄
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then((r) => { if (r.ok) router.replace('/'); })
+      .catch(() => {});
+  }, [router]);
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
