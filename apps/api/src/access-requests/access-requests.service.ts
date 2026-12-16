@@ -11,13 +11,20 @@ import { PrismaService } from '../common/prisma/prisma.service';
 export class AccessRequestsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(filter: { status?: string } = {}) {
-    return this.prisma.accessRequest.findMany({
+  async findAll(filter: { status?: string } = {}) {
+    const rows = await this.prisma.accessRequest.findMany({
       where: {
         ...(filter.status && { status: filter.status }),
       },
       orderBy: [{ status: 'asc' }, { requestedAt: 'desc' }],
     });
+    // 선택한 운영 회원 이름을 함께 — 승인 화면에서 "누구로 매핑하려는지" 보이게
+    const ids = Array.from(new Set(rows.map((r) => r.memberId).filter((x): x is number => x != null)));
+    const members = ids.length > 0
+      ? await this.prisma.member.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+      : [];
+    const nameOf = new Map(members.map((m) => [m.id, m.name]));
+    return rows.map((r) => ({ ...r, memberName: r.memberId ? nameOf.get(r.memberId) ?? null : null }));
   }
 
   countPending() {

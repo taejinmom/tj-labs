@@ -18,6 +18,7 @@ export type AccessRequest = {
   email: string | null;    // Google OAuth 가입 경로 (일반 가입은 null)
   username: string | null; // 일반 가입 (아이디), Google 은 null
   memberId: number | null; // 가입 시 선택한 운영 회원
+  memberName: string | null; // 서버가 조인해 넘겨준 회원 이름
   name: string | null;
   avatarUrl: string | null;
   status: string;
@@ -131,7 +132,13 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
                 {t.data.map((r) => (
                   <tr key={r.id}>
                     <td className="min-w-14">{avatar(r)}</td>
-                    <td className="font-medium">{r.name ?? '-'}{r.username && <span className="ml-1 text-[11px] text-muted-foreground">(@{r.username})</span>}</td>
+                    <td className="font-medium">
+                      {r.name ?? '-'}
+                      {r.username && <span className="ml-1 text-[11px] text-muted-foreground">(@{r.username})</span>}
+                      {r.memberName && (
+                        <div className="text-[11px] text-emerald-500">→ 회원 매핑: {r.memberName}</div>
+                      )}
+                    </td>
                     <td className="text-muted-foreground">{r.email ?? <span className="text-[11px]">일반 가입</span>}</td>
                     <td><Tag>{label(r.status)}</Tag></td>
                     <td className="tabular-nums text-muted-foreground">{fmtDateTime(r.requestedAt)}</td>
@@ -148,6 +155,7 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5"><span className="truncate font-medium">{r.name ?? '-'}</span>{r.username && <span className="text-[11px] text-muted-foreground">@{r.username}</span>}<Tag>{label(r.status)}</Tag></div>
                   <div className="truncate text-xs text-muted-foreground">{r.email ?? '일반 가입'}</div>
+                  {r.memberName && <div className="text-[11px] text-emerald-500">→ 회원 매핑: {r.memberName}</div>}
                   <div className="text-xs tabular-nums text-muted-foreground">{fmtDateTime(r.requestedAt)}</div>
                 </div>
                 {actions(r)}
