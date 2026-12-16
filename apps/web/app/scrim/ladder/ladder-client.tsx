@@ -166,12 +166,6 @@ export default function LadderClient({ members, initialNames }: { members: Roste
             className="scrim-input text-sm leading-relaxed"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {members.length > 0 && (
-              <button type="button" className="scrim-ghost !py-1 text-xs"
-                onClick={() => setInput((v) => (v.trim() ? v.trim() + '\n' : '') + shuffle(members.map((m) => m.name)).slice(0, 10).join('\n'))}>
-                회원 10명 무작위 넣기
-              </button>
-            )}
             <button type="button" className="scrim-ghost !py-1 text-xs" onClick={() => setInput('')}>비우기</button>
           </div>
           {over > 0 && (

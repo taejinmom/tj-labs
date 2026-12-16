@@ -25,7 +25,7 @@ const MIN_GAMES = 10;
 /** 이번 달 Top 10 등급별 공 개수 — 1위 5, 2~5위 3, 6~10위 2, 그 외 1 */
 const BALLS_BY_RANK = [5, 3, 3, 3, 3, 2, 2, 2, 2, 2];
 type StatPlayer = { key: string; name: string; memberId: number | null; games: number; wins: number };
-type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number };
+type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number; memberId: number | null };
 
 /** 글을 클립보드로 — http 로 열었거나 막혀 있으면 예전 방식으로 한 번 더 */
 async function copy(text: string): Promise<boolean> {
@@ -168,14 +168,14 @@ export default function PinballClient({ members }: { members: PinballMember[] })
 
   const rows: Row[] = useMemo(() => {
     if (mode === 'names') {
-      return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1 }));
+      return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1, memberId: members.find((m) => m.name === name)?.id ?? null }));
     }
     // 이번 달 10판+ 뛴 사람만. 순위별 공 개수 차등: Top1 5 · Top2-5 3 · Top6-10 2 · 그 외 1
     const fromStats = (stats ?? [])
       .filter((p) => p.memberId != null && p.games >= MIN_GAMES)
       .sort((a, b) => b.games - a.games)
       .map((p, idx) => ({
-        key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false,
+        key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false, memberId: p.memberId,
         left: statusOf.get(p.memberId!) === 'LEFT',
         base: BALLS_BY_RANK[idx] ?? 1,
       }))
@@ -223,7 +223,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     const name = addName.trim();
     if (!name) return;
     if (rows.some((r) => r.name === name)) { toast.error('이미 있는 이름이에요'); return; }
-    setExtra((xs) => [...xs, { key: `x:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: Math.max(1, addCount) }]);
+    setExtra((xs) => [...xs, { key: `x:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: Math.max(1, addCount), memberId: members.find((m) => m.name === name)?.id ?? null }]);
     setAddName('');
   };
 
@@ -417,7 +417,21 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                           </li>
                         ))}
                       </ol>
-                      <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost mt-3 shrink-0 !py-1.5 text-xs">닫기</button>
+                      {canAdmin && mode === 'record' && (
+                        <button type="button" onClick={() => {
+                          const ids = ranking.slice(0, 10).map((o) => picked[o]?.memberId).filter((x): x is number => typeof x === 'number');
+                          if (ids.length === 0) { toast.error('지정할 회원이 없어요 (일반 명단은 불가)'); return; }
+                          fetch('/api/lolbugi/scrim-stats/top-players/designated', {
+                            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+                            body: JSON.stringify({ memberIds: ids }),
+                          }).then((r) => r.ok ? r.json() : Promise.reject(new Error(`${r.status}`)))
+                            .then((d) => { setDesignated(d.memberIds ?? []); toast.success(`Top 10 지정 완료 · ${d.memberIds?.length ?? 0}명`); })
+                            .catch((e) => toast.error('지정 실패', { description: (e as Error).message }));
+                        }} className="scrim-btn mt-3 shrink-0 !py-1.5 text-xs">
+                          <Trophy className="h-3.5 w-3.5" /> 상위 10명 Top10 권한 지정
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost mt-2 shrink-0 !py-1.5 text-xs">닫기</button>
                     </div>
                   </div>
                 )) : (
