@@ -3,7 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 
 // 탭(area_*)은 구역, 그 안의 메뉴마다 따로 — 운영(members·fees·events·ledger) / 내전(scrim=팀 짜기, stats=통계, captain·pinball·ladder) / 리그(league_*)
 export const MENU_KEYS = [
-  'members', 'fees', 'events', 'scrim', 'stats', 'ledger',
+  'members', 'fees', 'events', 'scrim', 'stats', 'tiers', 'ledger',
   'area_scrim', 'area_league', 'captain', 'pinball', 'ladder',
   'league_home', 'league_auction', 'league_draft', 'league_bracket',
 ] as const;
@@ -19,6 +19,7 @@ const DEFAULT_VISIBILITY: MenuVisibility = {
   events: 'PUBLIC',
   scrim: 'PUBLIC',
   stats: 'PUBLIC',
+  tiers: 'PUBLIC', // 메뉴 자체는 PUBLIC 이지만 getMyMenus 에서 Top10 아니면 HIDDEN 처리
   ledger: 'PUBLIC',
   area_scrim: 'PUBLIC',
   area_league: 'PREVIEW', // 시험 중
@@ -167,7 +168,7 @@ export class SettingsService {
   async getMyMenus(adminId: number): Promise<MenuVisibility> {
     const [vis, prev, roles, me] = await Promise.all([
       this.getMenuVisibility(), this.getMenuPreviewers(), this.getMenuRoles(),
-      this.prisma.admin.findUnique({ where: { id: adminId }, select: { role: true } }),
+      this.prisma.admin.findUnique({ where: { id: adminId }, select: { role: true, memberId: true } }),
     ]);
     const role = me?.role ?? 'USER';
     const out = { ...vis };
@@ -175,9 +176,35 @@ export class SettingsService {
       if (vis[k] === 'PREVIEW' && !prev[k].includes(adminId)) out[k] = 'HIDDEN';
       if (vis[k] === 'PUBLIC' && role !== 'SUPER' && !roles[k].includes(role as GrantRole)) out[k] = 'HIDDEN';
     }
+    // 티어 지정 메뉴는 "이번 달 Top 10 플레이어" 에게만 노출 — SUPER/ADMIN 도 Top10 아니면 메뉴는 숨김
+    // (URL 직접 접근은 SUPER/ADMIN 은 여전히 가능 — 서버 API 가드로 처리)
+    if (out.tiers !== 'HIDDEN') {
+      const isTop = me?.memberId ? await this.isTopPlayerThisMonth(me.memberId) : false;
+      if (!isTop) out.tiers = 'HIDDEN';
+    }
     // 운영 탭은 끌 수 없는 탭이라 키가 없다 — USER 는 운영 메뉴를 하나라도 받았을 때만 운영 탭을 본다
     const adminOpen = role !== 'USER' || (['members', 'fees', 'events', 'ledger'] as const).some((k) => out[k] !== 'HIDDEN');
     return { ...out, area_admin: adminOpen ? 'PUBLIC' : 'HIDDEN' } as MenuVisibility;
+  }
+
+  /** 이번 달(달력 KST) 가장 많이 한 Top 10 안에 들어 있는지 — 핀볼·티어 지정 메뉴 공통 기준 */
+  private async isTopPlayerThisMonth(memberId: number): Promise<boolean> {
+    const now = new Date();
+    const kst = new Date(now.getTime() + 9 * 3600_000);
+    const monthStartUtc = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), 1) - 9 * 3600_000;
+    const since = new Date(monthStartUtc);
+    const rows = await this.prisma.scrimPlayer.findMany({
+      where: { match: { playedAt: { gte: since } } },
+      select: { account: { select: { memberId: true } } },
+    });
+    const counts = new Map<number, number>();
+    for (const r of rows) {
+      const mid = r.account?.memberId;
+      if (!mid) continue;
+      counts.set(mid, (counts.get(mid) ?? 0) + 1);
+    }
+    const top10Ids = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([mid]) => mid);
+    return top10Ids.includes(memberId);
   }
 
   async canSee(key: MenuKey, adminId: number): Promise<boolean> {
