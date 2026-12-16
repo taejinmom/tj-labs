@@ -69,12 +69,15 @@ function extras(h: number): { pegs: Circle[]; bumpers: Circle[]; jumpPads: JumpP
     bumpers.push({ x: 90, y, r: 11 });
     bumpers.push({ x: W - 90, y, r: 11 });
   }
-  // 점프패드 — 중간에 1~2개. 위로 튀겨서 머무는 재미
-  if (extraEnd - extraStart > 300) {
-    jumpPads.push({ x: W / 2 - 50, y: extraStart + 130, w: 100, power: 900 });
-  }
-  if (extraEnd - extraStart > 600) {
-    jumpPads.push({ x: W / 2 - 50, y: extraStart + 450, w: 100, power: 1050 });
+  // 점프패드 — 좌우 번갈아 300px 간격으로 배치. 긴 맵에선 5~6개가 들어가 구슬이 머무는 시간이 늘어난다.
+  let yPad = extraStart + 150;
+  let side = 0;
+  while (yPad < extraEnd - 80) {
+    const padW = 120;
+    const x = side === 0 ? 30 : W - padW - 30; // 왼쪽·오른쪽 번갈아
+    jumpPads.push({ x, y: yPad, w: padW, power: 1200 });
+    yPad += 300;
+    side = 1 - side;
   }
   return { pegs, bumpers, jumpPads };
 }

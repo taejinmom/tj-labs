@@ -84,6 +84,12 @@ export class ScrimStatsController {
     return this.stats.accounts({ includeOutOfGroup: all === '1' || all === 'true' });
   }
 
+  /** 이번 달 Top 10 플레이어 — 리스트 조회 (로그인한 누구나 볼 수 있음) */
+  @Get('top-players')
+  topPlayers() {
+    return this.stats.topPlayersThisMonth(10);
+  }
+
   @Patch('accounts/:puuid')
   link(@Param('puuid') puuid: string, @Body() dto: LinkDto) {
     return this.stats.linkAccount(puuid, dto.memberId ?? null);

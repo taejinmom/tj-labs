@@ -16,12 +16,14 @@ import { MAPS, colorOf, type MapId } from './engine';
 const MAX_MARBLES = 300; // 이보다 많으면 판이 막히고 느려진다 — 무작위로 300개만 뽑아 굴린다
 
 export type PinballMember = RosterMember & { status?: string };
-// 최근 한 달 · 10판 이상만 — 핀볼은 참여 보상 추첨이라 활발한 사람만 대상
-type Period = '30d';
+// 달력 기준 이번 달 · 10판 이상만 — 활발한 사람만 대상. Top 10 에겐 등급별 공 개수 우대.
+type Period = 'month';
 const PERIODS: { id: Period; label: string }[] = [
-  { id: '30d', label: '최근 30일' },
+  { id: 'month', label: '이번 달' },
 ];
 const MIN_GAMES = 10;
+/** 이번 달 Top 10 등급별 공 개수 — 1위 5, 2~5위 3, 6~10위 2, 그 외 1 */
+const BALLS_BY_RANK = [5, 3, 3, 3, 3, 2, 2, 2, 2, 2];
 type StatPlayer = { key: string; name: string; memberId: number | null; games: number; wins: number };
 type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number };
 
@@ -94,7 +96,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); document.body.style.overflow = ''; };
   }, [big]);
   const [mode, setMode] = useState<'record' | 'names'>('names');
-  const [period, setPeriod] = useState<Period>('30d');
+  const [period, setPeriod] = useState<Period>('month');
   const [winW, setWinW] = useState(1);
   const [loseW, setLoseW] = useState(1);
   const [stats, setStats] = useState<StatPlayer[] | null>(null);
@@ -137,18 +139,16 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     if (mode === 'names') {
       return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1 }));
     }
-    // 이번 달 10판+ 뛴 사람만. 그 중 가장 많이 한 Top 10 (10명 넘으면 잘라냄 — 아래는 공 0개)
+    // 이번 달 10판+ 뛴 사람만. 순위별 공 개수 차등: Top1 5 · Top2-5 3 · Top6-10 2 · 그 외 1
     const fromStats = (stats ?? [])
       .filter((p) => p.memberId != null && p.games >= MIN_GAMES)
       .sort((a, b) => b.games - a.games)
-      .slice(0, 10)
-      .map((p) => ({
+      .map((p, idx) => ({
         key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false,
         left: statusOf.get(p.memberId!) === 'LEFT',
-        base: p.wins * winW + (p.games - p.wins) * loseW,
+        base: BALLS_BY_RANK[idx] ?? 1,
       }))
-      .filter((r) => withLeft || !r.left)
-      .sort((a, b) => b.base - a.base || a.name.localeCompare(b.name, 'ko'));
+      .filter((r) => withLeft || !r.left);
     return [...fromStats, ...extra];
   }, [mode, text, members, stats, statusOf, winW, loseW, withLeft, extra]);
 
@@ -218,7 +218,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
         icon={<CircleDot className="h-5 w-5" />}
         eyebrow="롤부기 내전"
         title="핀볼"
-        sub={`내전 한 판에 구슬이 쌓여요 · 이기면 ${winW}개, 지면 ${loseW}개`}
+        sub={mode === 'record' ? '이번 달 Top 10 등급 — 1위 5개 · 2~5위 3개 · 6~10위 2개 · 그 외 1개' : '명단 한 줄당 구슬 1개'}
         tone="from-pink-500/15 via-violet-500/10 to-transparent"
       />
 

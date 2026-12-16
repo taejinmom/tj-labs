@@ -823,4 +823,33 @@ export class ScrimStatsService {
     this.champCache = { at: Date.now(), data };
     return data;
   }
+
+  /** 최근 30일 내전 가장 많이 한 매핑된 Admin 상위 10명 (memberId 기준). 내부티어 수정 권한 체크에 사용 */
+  async topPlayersThisMonth(limit = 10): Promise<{ memberId: number; name: string; games: number }[]> {
+    const since = new Date(Date.now() - 30 * DAY);
+    const rows = await this.prisma.scrimPlayer.findMany({
+      where: { match: { playedAt: { gte: since } } },
+      select: { puuid: true, account: { select: { memberId: true, member: { select: { name: true } } } } },
+    });
+    const byMember = new Map<number, { name: string; games: number }>();
+    for (const r of rows) {
+      const mid = r.account?.memberId;
+      if (!mid || !r.account?.member) continue;
+      const cur = byMember.get(mid) ?? { name: r.account.member.name, games: 0 };
+      cur.games += 1;
+      byMember.set(mid, cur);
+    }
+    return [...byMember.entries()]
+      .map(([memberId, v]) => ({ memberId, name: v.name, games: v.games }))
+      .sort((a, b) => b.games - a.games)
+      .slice(0, limit);
+  }
+
+  /** 지정 Admin 이 이번 달 Top 10 안에 들었는지 — 내부티어 수정 권한 체크용 */
+  async isTopPlayer(adminId: number): Promise<boolean> {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId }, select: { memberId: true } });
+    if (!admin?.memberId) return false;
+    const top = await this.topPlayersThisMonth(10);
+    return top.some((t) => t.memberId === admin.memberId);
+  }
 }
