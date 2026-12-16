@@ -28,3 +28,6 @@ deploy/backups/
 
 # 운영 자격증명 하드코딩 — 로컬 전용
 scripts/seed-production.mjs
+
+# SQLite 백업
+*.db.bak.*
