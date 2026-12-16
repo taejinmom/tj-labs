@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_H, W, Sim, makeBoard, radiusFor, spawn, type Board, type MapId } from './engine';
 
-const SLOW_FROM_Y = 840, SLOW_RATE = 0.6; // 슬로우는 살짝만 (0.3 은 너무 느렸다)
+const SLOW_RATE = 0.6; // 슬로우는 살짝만 (0.3 은 너무 느렸다). 슬로우 시작 Y 는 깔때기 직전으로 맵 길이에 맞춰 동적 계산
 
 export type Kept = { runId: number; racers: Racer[]; map: MapId; sim: Sim; decided: boolean; slow: boolean };
 
@@ -82,7 +82,9 @@ export default function PinballBoard({
       if (running && !L.paused && sim.left > 0) {
         // 대기 중엔 판만 돌린다 (구슬은 줄 선 채로)
         // 당첨이 걸린 구슬이 깔때기에 들어서면 느리게 — 한번 느려지면 당첨이 나올 때까지 그대로 (튕겨 나가도 다시 빨라지지 않게)
-        if (!state.decided && sim.arrivals.length === L.target - 1 && sim.marbles.some((m) => !m.done && m.y > SLOW_FROM_Y)) state.slow = true;
+        // 깔때기 시작 ≈ exitY - 135 (frame 의 funnelTop)
+        const slowFromY = sim.board.exitY - 135;
+        if (!state.decided && sim.arrivals.length === L.target - 1 && sim.marbles.some((m) => !m.done && m.y > slowFromY)) state.slow = true;
         const slow = state.slow && !state.decided;
         if (sim.advance(dt * L.speed * (slow ? SLOW_RATE : 1))) {
           L.onArrive([...sim.arrivals]);

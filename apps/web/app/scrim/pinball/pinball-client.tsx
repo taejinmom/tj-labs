@@ -137,8 +137,11 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     if (mode === 'names') {
       return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1 }));
     }
+    // 이번 달 10판+ 뛴 사람만. 그 중 가장 많이 한 Top 10 (10명 넘으면 잘라냄 — 아래는 공 0개)
     const fromStats = (stats ?? [])
       .filter((p) => p.memberId != null && p.games >= MIN_GAMES)
+      .sort((a, b) => b.games - a.games)
+      .slice(0, 10)
       .map((p) => ({
         key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false,
         left: statusOf.get(p.memberId!) === 'LEFT',

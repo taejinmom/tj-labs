@@ -19,8 +19,11 @@ model Admin {
   passwordHash  String   @map("password_hash")
   name          String?
   avatarUrl     String?  @map("avatar_url")             // Google 프로필 사진 URL
-  role          String   @default("ADMIN") // ADMIN | SUPER
+  role          String   @default("ADMIN") // ADMIN | SUPER | USER
   preferences   String?                                // 개인 화면 설정 (JSON: 목록 한 페이지 개수 등)
+  // 가입자가 '나는 어떤 운영-회원'인지 고른 매핑. USER 가 통계·팀 짜기 같은 내 데이터 기반 기능을 쓰려면 매핑 필요.
+  memberId      Int?     @unique @map("member_id")
+  member        Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -108,6 +111,7 @@ model Member {
   transactions  Transaction[]
   eventParticipations EventParticipation[]
   lolAccounts   LolAccount[]
+  admin         Admin?   // 이 회원과 매핑된 가입 계정 (1:1)
 
   @@map("members")
 }

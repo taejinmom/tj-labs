@@ -3,14 +3,18 @@ import {
   Controller,
   Get,
   HttpCode,
+  Patch,
   Post,
   Query,
   Req,
   Res,
   UseGuards,
   Logger,
+  BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { IsInt, IsOptional, Min } from 'class-validator';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { Request, Response } from 'express';
 import { AuthService, GoogleProfile } from './auth.service';
@@ -18,6 +22,11 @@ import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
 import { AUTH_COOKIE, JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentAdmin, AdminJwtPayload } from './current-admin.decorator';
+import { PrismaService } from '../common/prisma/prisma.service';
+
+class SetMyMemberDto {
+  @IsOptional() @IsInt() @Min(1) memberId?: number | null;
+}
 
 const OAUTH_STATE_COOKIE = 'tj_oauth_state';
 const OAUTH_STATE_PATH = '/api/auth/google';
@@ -30,6 +39,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Public()
@@ -62,14 +72,49 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@CurrentAdmin() admin: AdminJwtPayload) {
+    // memberId · member 이름은 매핑 다이얼로그·권한 체크에 필요 — DB 에서 매번 조회
+    const row = await this.prisma.admin.findUnique({
+      where: { id: admin.sub },
+      select: { memberId: true, member: { select: { id: true, name: true } } },
+    });
     return {
       user: {
         id: admin.sub,
         username: admin.username,
         name: admin.name,
         role: admin.role,
+        memberId: row?.memberId ?? null,
+        memberName: row?.member?.name ?? null,
       },
     };
+  }
+
+  /** 내 Admin 계정에 운영-회원 매핑 설정/해제. 이미 다른 Admin 이 선점한 회원이면 거절. */
+  @UseGuards(JwtAuthGuard)
+  @Patch('me/member')
+  async setMyMember(@CurrentAdmin() admin: AdminJwtPayload, @Body() dto: SetMyMemberDto) {
+    const next = dto.memberId ?? null;
+    if (next !== null) {
+      const member = await this.prisma.member.findUnique({ where: { id: next }, select: { id: true, status: true } });
+      if (!member) throw new BadRequestException('존재하지 않는 회원입니다');
+      if (member.status === 'LEFT') throw new BadRequestException('탈퇴 회원에는 매핑할 수 없습니다');
+      const taken = await this.prisma.admin.findUnique({ where: { memberId: next }, select: { id: true } });
+      if (taken && taken.id !== admin.sub) throw new ConflictException('다른 사용자가 이미 매핑한 회원입니다');
+    }
+    await this.prisma.admin.update({ where: { id: admin.sub }, data: { memberId: next } });
+    return { memberId: next };
+  }
+
+  /** 매핑 다이얼로그용 — 아직 다른 Admin 에게 매핑 안 된 ACTIVE 회원 명단 */
+  @UseGuards(JwtAuthGuard)
+  @Get('me/member/candidates')
+  async memberCandidates() {
+    const members = await this.prisma.member.findMany({
+      where: { status: 'ACTIVE', admin: null },
+      select: { id: true, name: true, lolId: true, mainLane: true },
+      orderBy: { name: 'asc' },
+    });
+    return members;
   }
 
   // ========== Google OAuth ==========
