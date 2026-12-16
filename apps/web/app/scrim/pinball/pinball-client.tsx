@@ -95,7 +95,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   }, [big]);
   const [mode, setMode] = useState<'record' | 'names'>('names');
   const [period, setPeriod] = useState<Period>('30d');
-  const [winW, setWinW] = useState(2);
+  const [winW, setWinW] = useState(1);
   const [loseW, setLoseW] = useState(1);
   const [stats, setStats] = useState<StatPlayer[] | null>(null);
   const [loading, setLoading] = useState(false);
