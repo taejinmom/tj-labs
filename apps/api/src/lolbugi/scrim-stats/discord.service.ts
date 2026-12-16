@@ -13,8 +13,8 @@ import { ScrimStatsService } from './scrim-stats.service';
 // 내부티어·추천 티어·레이팅은 운영진 판단용이라 디스코드에는 내보내지 않는다 (솔랭 티어·승패·KDA 만).
 // DISCORD_BOT_TOKEN 이 없으면 켜지지 않는다 (로컬 개발 기본값)
 
-const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
-const LANE_ICON: Record<string, string> = { TOP: '🛡️', JUNGLE: '🌲', MID: '✨', BOT: '🏹', SUPPORT: '💖' };
+// 라인은 영문 대문자 굵게 — 이모지보다 깔끔하게
+const LANE_ICON: Record<string, string> = { TOP: '**TOP**', JUNGLE: '**JGL**', MID: '**MID**', BOT: '**BOT**', SUPPORT: '**SUP**' };
 const LANE_ORDER = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'];
 const PERIOD: Record<string, string> = { month: '이번 달', prev: '지난달', '30d': '최근 30일', all: '전체' };
 // 카드 색 — 사이트와 같은 결 (블루·레드는 진영, 보라는 롤부기)
@@ -27,7 +27,7 @@ const SITE = 'tj-labs.dev';
 /** 승률 막대 ▰▰▰▱▱ (10칸) */
 const bar = (pct: number) => { const n = Math.round(Math.min(Math.max(pct, 0), 100) / 10); return '▰'.repeat(n) + '▱'.repeat(10 - n); };
 const kda = (k: number, d: number, a: number) => `\`${k}/${d}/${a}\``;
-const laneLabel = (lane?: string) => (lane && LANE_KR[lane] ? `${LANE_ICON[lane]} ${LANE_KR[lane]}` : '');
+const laneLabel = (lane?: string) => (lane && LANE_ICON[lane] ? LANE_ICON[lane] : '');
 const brand = (e: EmbedBuilder, footer = SITE) => e.setAuthor({ name: '롤부기 내전' }).setFooter({ text: footer });
 
 const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
@@ -115,7 +115,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   async postTeams(t: TeamPost): Promise<boolean> {
     const ch = await this.channel();
     if (!ch) return false;
-    const line = (p: { name: string; lane?: string }) => (laneLabel(p.lane) ? `${laneLabel(p.lane)}　**${p.name}**` : `▸ **${p.name}**`);
+    const line = (p: { name: string; lane?: string }) => (laneLabel(p.lane) ? `${laneLabel(p.lane)}　${p.name}` : p.name);
     const sort = (l: TeamPost['blue']) => [...l].sort((a, b) => LANE_ORDER.indexOf(a.lane ?? '') - LANE_ORDER.indexOf(b.lane ?? ''));
     const embed = brand(new EmbedBuilder(), 'GL HF! · ' + SITE)
       .setTitle(`⚔️ ${t.title}`)
@@ -173,7 +173,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       const mvp = m.players.find((p) => p.mvp);
       const team = (win: boolean) => m.players.filter((p) => p.win === win)
         .sort((a, b) => LANE_ORDER.indexOf(a.position ?? '') - LANE_ORDER.indexOf(b.position ?? ''))
-        .map((p) => `${LANE_ICON[p.position ?? ''] ?? '▸'} ${nameOf(p.puuid)}`).join('\n');
+        .map((p) => `${LANE_ICON[p.position ?? ''] ?? ''}　${nameOf(p.puuid)}`).join('\n');
       const e = new EmbedBuilder()
         .setColor(m.blueWin ? BLUE : RED)
         .setTitle(`${n}판　${m.blueWin ? '🔵 블루 승리' : '🔴 레드 승리'}`)
@@ -248,7 +248,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     const lanes = Object.entries(p.positions as Record<string, { games: number; wins: number; winRate: number }>)
       .filter(([, v]) => v.games > 0)
       .sort((a, b) => b[1].games - a[1].games)
-      .map(([pos, v]) => `${LANE_ICON[pos] ?? '▸'} ${LANE_KR[pos] ?? pos}　\`${String(v.games).padStart(2)}판\`　${v.winRate}%`).join('\n');
+      .map(([pos, v]) => `${LANE_ICON[pos] ?? pos}　${v.games}판 · ${v.winRate}%`).join('\n');
     const most = (p.champions as { championId: number; games: number; wins: number }[]).slice(0, 3);
     const champLines = most.map((c, i) => `${['①', '②', '③'][i]} ${champs[c.championId]?.name ?? c.championId}　${c.games}판 ${c.wins}승`).join('\n');
     const form = p.recentForm.split('').map((x: string) => (x === 'W' ? '🟦' : '🟥')).join('');
@@ -257,12 +257,12 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       .setColor(p.winRate >= 50 ? BLUE : RED)
       .setDescription(`**${PERIOD[period]}**　${p.games}전 ${p.wins}승 ${p.games - p.wins}패\n${bar(p.winRate)}　**${p.winRate}%**`)
       .addFields(
-        { name: '⚔️ KDA', value: `**${p.kda}**\n${(p.kills / g).toFixed(1)} / ${(p.deaths / g).toFixed(1)} / ${(p.assists / g).toFixed(1)}`, inline: true },
-        { name: '⭐ MVP', value: `**${p.mvp}회**`, inline: true },
-        { name: '🎖️ 솔랭', value: p.soloTier ? `**${p.soloTier}**` : '-', inline: true },
+        { name: 'KDA', value: `**${p.kda}**\n${(p.kills / g).toFixed(1)} / ${(p.deaths / g).toFixed(1)} / ${(p.assists / g).toFixed(1)}`, inline: true },
+        { name: 'MVP', value: `**${p.mvp}회**`, inline: true },
+        { name: '솔랭', value: p.soloTier ? `**${p.soloTier}**` : '-', inline: true },
         { name: '최근 10판', value: form || '-' },
-        { name: '🗺️ 라인', value: lanes || '-', inline: true },
-        { name: '🧙 많이 한 챔피언', value: champLines || '-', inline: true },
+        { name: '라인', value: lanes || '-', inline: true },
+        { name: '많이 한 챔피언', value: champLines || '-', inline: true },
       );
     const icon = most[0] && champs[most[0].championId]?.icon;
     if (icon) e.setThumbnail(icon);
@@ -303,7 +303,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     const embeds = rows.map((m, i) => {
       const side = (s: string) => m.players.filter((p) => p.side === s)
         .sort((a, b) => LANE_ORDER.indexOf(a.position ?? '') - LANE_ORDER.indexOf(b.position ?? ''))
-        .map((p) => `${LANE_ICON[p.position ?? ''] ?? '▸'} ${p.mvp ? '⭐**' + p.name + '**' : p.name}\n　${champs[p.championId]?.name ?? ''} ${kda(p.kills, p.deaths, p.assists)}`).join('\n');
+        .map((p) => `${LANE_ICON[p.position ?? ''] ?? ''}　${p.mvp ? '⭐' : ''}${p.name} · ${champs[p.championId]?.name ?? ''} ${kda(p.kills, p.deaths, p.assists)}`).join('\n');
       const blueWin = m.blueWin;
       const mvp = m.players.find((p) => p.mvp);
       const e = new EmbedBuilder()
