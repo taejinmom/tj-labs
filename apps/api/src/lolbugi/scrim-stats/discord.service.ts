@@ -14,11 +14,21 @@ import { ScrimStatsService } from './scrim-stats.service';
 // DISCORD_BOT_TOKEN 이 없으면 켜지지 않는다 (로컬 개발 기본값)
 
 const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
+const LANE_ICON: Record<string, string> = { TOP: '🛡️', JUNGLE: '🌲', MID: '✨', BOT: '🏹', SUPPORT: '💖' };
+const LANE_ORDER = ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'];
 const PERIOD: Record<string, string> = { month: '이번 달', prev: '지난달', '30d': '최근 30일', all: '전체' };
-const BLUE = 0x3b82f6, RED = 0xef4444, GRAY = 0x6b7280;
-const MIN_RANK_GAMES = 5;
+// 카드 색 — 사이트와 같은 결 (블루·레드는 진영, 보라는 롤부기)
+const BLUE = 0x3b82f6, RED = 0xef4444, BRAND = 0x8b5cf6, GOLD = 0xf59e0b;
+const MIN_RANK_GAMES = 5; // 승률·KDA 순위는 이만큼은 뛴 사람만 (2판 100% 가 1등이 되지 않게)
 const LINK_BUTTON = 'lolbugi-link', LINK_MODAL = 'lolbugi-link-modal';
-const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase(); // 승률·KDA 순위는 이만큼은 뛴 사람만 (2판 100% 가 1등이 되지 않게)
+const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase();
+const SITE = 'tj-labs.dev';
+
+/** 승률 막대 ▰▰▰▱▱ (10칸) */
+const bar = (pct: number) => { const n = Math.round(Math.min(Math.max(pct, 0), 100) / 10); return '▰'.repeat(n) + '▱'.repeat(10 - n); };
+const kda = (k: number, d: number, a: number) => `\`${k}/${d}/${a}\``;
+const laneLabel = (lane?: string) => (lane && LANE_KR[lane] ? `${LANE_ICON[lane]} ${LANE_KR[lane]}` : '');
+const brand = (e: EmbedBuilder, footer = SITE) => e.setAuthor({ name: '롤부기 내전' }).setFooter({ text: footer });
 
 const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   {
@@ -105,13 +115,16 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   async postTeams(t: TeamPost): Promise<boolean> {
     const ch = await this.channel();
     if (!ch) return false;
-    const line = (p: { name: string; lane?: string }) => (p.lane && LANE_KR[p.lane] ? `\`${LANE_KR[p.lane]}\` ${p.name}` : p.name);
-    const embed = new EmbedBuilder()
+    const line = (p: { name: string; lane?: string }) => (laneLabel(p.lane) ? `${laneLabel(p.lane)}　**${p.name}**` : `▸ **${p.name}**`);
+    const sort = (l: TeamPost['blue']) => [...l].sort((a, b) => LANE_ORDER.indexOf(a.lane ?? '') - LANE_ORDER.indexOf(b.lane ?? ''));
+    const embed = brand(new EmbedBuilder(), 'GL HF! · ' + SITE)
       .setTitle(`⚔️ ${t.title}`)
-      .setColor(GRAY)
+      .setColor(BRAND)
+      .setDescription('🔵 **블루**　vs　**레드** 🔴')
       .addFields(
-        { name: '🔵 블루', value: t.blue.map(line).join('\n') || '-', inline: true },
-        { name: '🔴 레드', value: t.red.map(line).join('\n') || '-', inline: true },
+        { name: '🔵 블루 팀', value: sort(t.blue).map(line).join('\n') || '-', inline: true },
+        { name: '\u200b', value: '\u200b', inline: true },
+        { name: '🔴 레드 팀', value: sort(t.red).map(line).join('\n') || '-', inline: true },
       )
       .setTimestamp(new Date());
     try {
@@ -135,17 +148,8 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     const list = matches.filter((m) => ourIds.has(m.id));
     if (!list.length) return;
     const nameOf = (puuid: string) => players.get(keyOf(puuid))?.name ?? '?';
-    const champs = await this.champNames();
+    const champs = await this.champInfo();
 
-    // 판마다 한 줄: 이긴 팀 · MVP
-    const rows = list.slice(-10).map((m, i) => {
-      const win = m.players.filter((p) => p.win);
-      const mvp = m.players.find((p) => p.mvp);
-      const min = Math.round(m.durationSec / 60);
-      return `**${i + 1}판** ${m.blueWin ? '🔵 블루 승' : '🔴 레드 승'} · ${min}분\n` +
-        `　이긴 팀: ${win.map((p) => nameOf(p.puuid)).join(', ')}` +
-        (mvp ? `\n　MVP: ${nameOf(mvp.puuid)}${champs[mvp.championId] ? ` (${champs[mvp.championId]})` : ''} ${mvp.kills}/${mvp.deaths}/${mvp.assists}` : '');
-    });
     // 이번 묶음에서 가장 많이 이긴 사람
     const wins = new Map<string, { w: number; g: number }>();
     for (const m of list) for (const p of m.players) {
@@ -155,13 +159,37 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       wins.set(k, v);
     }
     const top = [...wins.entries()].filter(([, v]) => v.w > 0).sort((a, b) => b[1].w - a[1].w || a[1].g - b[1].g).slice(0, 3);
-    const embed = new EmbedBuilder()
-      .setTitle(`📊 내전 결과 ${list.length}판`)
-      .setColor(GRAY)
-      .setDescription(rows.join('\n\n') + (list.length > 10 ? `\n\n…앞의 ${list.length - 10}판 생략` : ''))
+    const medal = ['🥇', '🥈', '🥉'];
+    const head = brand(new EmbedBuilder())
+      .setTitle(`🌙 내전 결과 · ${list.length}판`)
+      .setColor(BRAND)
+      .setDescription(top.length ? top.map(([n, v], i) => `${medal[i]} **${n}**　${v.w}승 ${v.g - v.w}패`).join('\n') : null)
       .setTimestamp(new Date());
-    if (top.length) embed.addFields({ name: '🏆 많이 이긴 사람', value: top.map(([n, v]) => `${n} ${v.w}승 ${v.g - v.w}패`).join(' · ') });
-    await ch.send({ embeds: [embed], ...(await this.linkPrompt(list.flatMap((m) => m.players.map((p) => p.puuid)), embed)) });
+
+    // 판마다 카드 한 장 — 이긴 진영 색, MVP 챔피언 그림 (한 메시지에 카드 10장까지라 최근 9판)
+    const shown = list.slice(-9);
+    const cards = shown.map((m, i) => {
+      const n = list.length - shown.length + i + 1;
+      const mvp = m.players.find((p) => p.mvp);
+      const team = (win: boolean) => m.players.filter((p) => p.win === win)
+        .sort((a, b) => LANE_ORDER.indexOf(a.position ?? '') - LANE_ORDER.indexOf(b.position ?? ''))
+        .map((p) => `${LANE_ICON[p.position ?? ''] ?? '▸'} ${nameOf(p.puuid)}`).join('\n');
+      const e = new EmbedBuilder()
+        .setColor(m.blueWin ? BLUE : RED)
+        .setTitle(`${n}판　${m.blueWin ? '🔵 블루 승리' : '🔴 레드 승리'}`)
+        .addFields(
+          { name: '🏆 이긴 팀', value: team(true) || '-', inline: true },
+          { name: '💧 진 팀', value: team(false) || '-', inline: true },
+        )
+        .setFooter({ text: `⏱ ${Math.round(m.durationSec / 60)}분` });
+      if (mvp) {
+        const c = champs[mvp.championId];
+        e.addFields({ name: '⭐ MVP', value: `**${nameOf(mvp.puuid)}**${c ? ` · ${c.name}` : ''}　${kda(mvp.kills, mvp.deaths, mvp.assists)}` });
+        if (c) e.setThumbnail(c.icon);
+      }
+      return e;
+    });
+    await ch.send({ embeds: [head, ...cards], ...(await this.linkPrompt(list.flatMap((m) => m.players.map((p) => p.puuid)), head)) });
   }
 
   // ───────── 명령어 ─────────
@@ -172,8 +200,8 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       if (i.commandName === '전적') await i.editReply({ embeds: [await this.record(i.options.getString('이름', true), i.options.getString('기간') ?? 'all')] });
       else if (i.commandName === '랭킹') await i.editReply({ embeds: [await this.ranking(i.options.getString('기준') ?? '승률', i.options.getString('기간') ?? 'month')] });
       else if (i.commandName === '최근') {
-        const { embed, puuids } = await this.recent(i.options.getInteger('판수') ?? 3);
-        await i.editReply({ embeds: [embed], ...(await this.linkPrompt(puuids, embed)) });
+        const { embeds, puuids } = await this.recent(i.options.getInteger('판수') ?? 3);
+        await i.editReply({ embeds, ...(await this.linkPrompt(puuids, embeds[embeds.length - 1])) });
       }
     } catch (e) {
       this.logger.warn(`명령어 실패 /${i.commandName}: ${(e as Error).message}`);
@@ -211,26 +239,34 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
 
   private async record(name: string, period: string) {
     const p = (await this.people(period)).find((x) => x.name === name.trim());
-    if (!p) return new EmbedBuilder().setColor(GRAY).setDescription(`**${name}** — ${PERIOD[period] ?? ''} 내전 기록이 없어요.\n내 롤 계정이 회원에 연결 안 됐다면 \`/계정연결\` 로 연결해 주세요.`);
-    const champs = await this.champNames();
+    if (!p) {
+      return brand(new EmbedBuilder()).setColor(BRAND).setTitle(`🔎 ${name}`)
+        .setDescription(`${PERIOD[period] ?? ''} 내전 기록이 없어요.\n롤 계정이 회원과 연결 안 됐다면 \`/계정연결\` 로 연결해 주세요.`);
+    }
+    const champs = await this.champInfo();
+    const g = Math.max(p.games, 1);
     const lanes = Object.entries(p.positions as Record<string, { games: number; wins: number; winRate: number }>)
+      .filter(([, v]) => v.games > 0)
       .sort((a, b) => b[1].games - a[1].games)
-      .map(([pos, v]) => `${LANE_KR[pos] ?? pos} ${v.games}판 ${v.winRate}%`).join(' · ');
-    const top = (p.champions as { championId: number; games: number; wins: number }[]).slice(0, 3)
-      .map((c) => `${champs[c.championId] ?? c.championId} ${c.games}판 ${c.wins}승`).join(' · ');
+      .map(([pos, v]) => `${LANE_ICON[pos] ?? '▸'} ${LANE_KR[pos] ?? pos}　\`${String(v.games).padStart(2)}판\`　${v.winRate}%`).join('\n');
+    const most = (p.champions as { championId: number; games: number; wins: number }[]).slice(0, 3);
+    const champLines = most.map((c, i) => `${['①', '②', '③'][i]} ${champs[c.championId]?.name ?? c.championId}　${c.games}판 ${c.wins}승`).join('\n');
     const form = p.recentForm.split('').map((x: string) => (x === 'W' ? '🟦' : '🟥')).join('');
-    return new EmbedBuilder()
-      .setTitle(`${p.name} · ${PERIOD[period]}`)
+    const e = brand(new EmbedBuilder(), `🟦 승 · 🟥 패 · 왼쪽이 최근 · ${SITE}`)
+      .setTitle(`📋 ${p.name}`)
       .setColor(p.winRate >= 50 ? BLUE : RED)
+      .setDescription(`**${PERIOD[period]}**　${p.games}전 ${p.wins}승 ${p.games - p.wins}패\n${bar(p.winRate)}　**${p.winRate}%**`)
       .addFields(
-        { name: '전적', value: `${p.games}판 ${p.wins}승 ${p.games - p.wins}패 (${p.winRate}%)`, inline: true },
-        { name: 'KDA', value: `${p.kda} (${(p.kills / p.games).toFixed(1)}/${(p.deaths / p.games).toFixed(1)}/${(p.assists / p.games).toFixed(1)})`, inline: true },
-        { name: 'MVP', value: `${p.mvp}회`, inline: true },
-        ...(p.soloTier ? [{ name: '솔랭', value: p.soloTier, inline: true }] : []),
+        { name: '⚔️ KDA', value: `**${p.kda}**\n${(p.kills / g).toFixed(1)} / ${(p.deaths / g).toFixed(1)} / ${(p.assists / g).toFixed(1)}`, inline: true },
+        { name: '⭐ MVP', value: `**${p.mvp}회**`, inline: true },
+        { name: '🎖️ 솔랭', value: p.soloTier ? `**${p.soloTier}**` : '-', inline: true },
         { name: '최근 10판', value: form || '-' },
-        { name: '라인', value: lanes || '-' },
-        ...(top ? [{ name: '많이 한 챔피언', value: top }] : []),
+        { name: '🗺️ 라인', value: lanes || '-', inline: true },
+        { name: '🧙 많이 한 챔피언', value: champLines || '-', inline: true },
       );
+    const icon = most[0] && champs[most[0].championId]?.icon;
+    if (icon) e.setThumbnail(icon);
+    return e;
   }
 
   private async ranking(by: string, period: string) {
@@ -242,33 +278,50 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     const medal = ['🥇', '🥈', '🥉'];
     const val = (p: (typeof list)[number]) =>
       by === '판수' ? `${p.games}판` : by === 'KDA' ? `KDA ${p.kda}` : by === 'MVP' ? `MVP ${p.mvp}회` : `${p.winRate}%`;
-    return new EmbedBuilder()
+    const rows = top.map((p, n) => {
+      const sub = `\`${p.games}전 ${p.wins}승\``;
+      return n < 3 ? `${medal[n]} **${p.name}**　**${val(p)}**　${sub}` : `\`${String(n + 1).padStart(2)}\`　${p.name}　${val(p)}　${sub}`;
+    });
+    // 1~3위와 나머지 사이를 한 줄 띄워 단상처럼
+    if (rows.length > 3) rows.splice(3, 0, '');
+    return brand(new EmbedBuilder(), (by === '승률' || by === 'KDA' ? `${MIN_RANK_GAMES}판 이상 뛴 회원만 · ` : '') + SITE)
       .setTitle(`🏆 ${PERIOD[period]} ${by} 순위`)
-      .setColor(GRAY)
-      .setDescription(top.length
-        ? top.map((p, n) => `${medal[n] ?? `\`${n + 1}\``} **${p.name}** ${val(p)} · ${p.games}판 ${p.wins}승`).join('\n')
-        : '아직 기록이 없어요.')
-      .setFooter(by === '승률' || by === 'KDA' ? { text: `${MIN_RANK_GAMES}판 이상 뛴 회원만` } : null);
+      .setColor(GOLD)
+      .setDescription(rows.length ? rows.join('\n') : '아직 기록이 없어요.');
   }
 
   private async recent(n: number) {
     const { rows } = await this.stats.matchList({ page: 1, size: n });
     const ids = rows.map((m) => m.id);
     const puuids = (await this.prisma.scrimPlayer.findMany({ where: { matchId: { in: ids } }, select: { puuid: true } })).map((p) => p.puuid);
-    const champs = await this.champNames();
-    const kst = (d: Date) => new Date(new Date(d).getTime() + 9 * 3600_000).toISOString().slice(5, 16).replace('T', ' ');
-    const embed = new EmbedBuilder().setTitle(`🕹️ 최근 내전 ${rows.length}판`).setColor(GRAY);
-    for (const m of rows) {
+    const champs = await this.champInfo();
+    const kst = (d: Date) => {
+      const t = new Date(new Date(d).getTime() + 9 * 3600_000);
+      return `${t.getUTCMonth() + 1}월 ${t.getUTCDate()}일 ${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`;
+    };
+    // 판마다 카드 한 장 (진영 색) — 첫 카드에만 머리말
+    const embeds = rows.map((m, i) => {
       const side = (s: string) => m.players.filter((p) => p.side === s)
-        .map((p) => `${p.mvp ? '⭐' : ''}${p.name}${champs[p.championId] ? ` ${champs[p.championId]}` : ''} ${p.kills}/${p.deaths}/${p.assists}`).join('\n');
-      embed.addFields(
-        { name: `${kst(m.playedAt)} · ${Math.round(m.durationSec / 60)}분`, value: m.blueWin ? '🔵 블루 승' : '🔴 레드 승' },
-        { name: '🔵 블루', value: side('BLUE') || '-', inline: true },
-        { name: '🔴 레드', value: side('RED') || '-', inline: true },
-      );
-    }
-    if (!rows.length) embed.setDescription('아직 기록이 없어요.');
-    return { embed, puuids };
+        .sort((a, b) => LANE_ORDER.indexOf(a.position ?? '') - LANE_ORDER.indexOf(b.position ?? ''))
+        .map((p) => `${LANE_ICON[p.position ?? ''] ?? '▸'} ${p.mvp ? '⭐**' + p.name + '**' : p.name}\n　${champs[p.championId]?.name ?? ''} ${kda(p.kills, p.deaths, p.assists)}`).join('\n');
+      const blueWin = m.blueWin;
+      const mvp = m.players.find((p) => p.mvp);
+      const e = new EmbedBuilder()
+        .setColor(blueWin ? BLUE : RED)
+        .setTitle(`${blueWin ? '🔵 블루 승리' : '🔴 레드 승리'}`)
+        .setDescription(`🗓 ${kst(m.playedAt)}　⏱ ${Math.round(m.durationSec / 60)}분`)
+        .addFields(
+          { name: `🔵 블루${blueWin ? ' 🏆' : ''}`, value: side('BLUE') || '-', inline: true },
+          { name: `🔴 레드${blueWin ? '' : ' 🏆'}`, value: side('RED') || '-', inline: true },
+        );
+      const icon = mvp && champs[mvp.championId]?.icon;
+      if (icon) e.setThumbnail(icon);
+      if (i === 0) e.setAuthor({ name: `롤부기 내전 · 최근 ${rows.length}판` });
+      if (i === rows.length - 1) e.setFooter({ text: `⭐ MVP · ${SITE}` });
+      return e;
+    });
+    if (!embeds.length) embeds.push(brand(new EmbedBuilder()).setColor(BRAND).setDescription('아직 기록이 없어요.'));
+    return { embeds, puuids };
   }
 
   // ───────── 계정 연결 (본인이 직접) ─────────
@@ -336,12 +389,13 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async champNames(): Promise<Record<number, string>> {
+  private async champInfo(): Promise<Record<number, { name: string; icon: string }>> {
     try {
-      const { champions } = (await this.stats.champions()) as { champions: Record<string, { name: string }> };
-      return Object.fromEntries(Object.entries(champions).map(([k, v]) => [Number(k), v.name]));
+      const { champions } = (await this.stats.champions()) as { champions: Record<string, { name: string; icon: string }> };
+      return Object.fromEntries(Object.entries(champions).map(([k, v]) => [Number(k), v]));
     } catch {
-      return {}; // 챔피언 이름을 못 받아도 나머지는 보여 준다
+      return {}; // 챔피언 이름·그림을 못 받아도 나머지는 보여 준다
     }
   }
+
 }
