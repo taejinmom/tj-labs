@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { useAsk } from '@/components/ui/ask-dialog';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed, LayoutGrid, PanelLeft, Search,
+  Eye, EyeOff, EyeClosed, LayoutGrid, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
 } from 'lucide-react';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
@@ -14,20 +14,33 @@ type MenuVisibility = Record<string, MenuStatus>;
 
 type MenuItem = {
   key: string;
+  group: 'admin' | 'area' | 'scrim';
   label: string;
   description: string;
   Icon: typeof Users;
   accent: string;
 };
 
+const A = 'text-muted-foreground';
 const MENUS: MenuItem[] = [
-  { key: 'members', label: '회원',         description: '명단 · 티어',     Icon: Users,     accent: 'text-muted-foreground' },
-  { key: 'fees',    label: '회비',         description: '분기별 회비 납부',         Icon: Wallet,    accent: 'text-muted-foreground' },
-  { key: 'events',  label: '행사',         description: '대회 · 참가비',   Icon: Trophy,    accent: 'text-muted-foreground' },
-  { key: 'scrim',   label: '내전 팀 짜기', description: '티어 기반 밸런싱',         Icon: Swords,    accent: 'text-muted-foreground' },
-  { key: 'stats',   label: '내전 통계',    description: '딥롤 수집 · 체감 티어',    Icon: BarChart3, accent: 'text-muted-foreground' },
-  { key: 'ledger',  label: '장부',         description: '수입 · 지출 · 잔액',       Icon: BookOpen,  accent: 'text-muted-foreground' },
+  { group: 'admin', key: 'members', label: '회원', description: '명단 · 티어', Icon: Users, accent: A },
+  { group: 'admin', key: 'fees', label: '회비', description: '분기별 회비 납부', Icon: Wallet, accent: A },
+  { group: 'admin', key: 'events', label: '행사', description: '대회 · 참가비', Icon: Trophy, accent: A },
+  { group: 'admin', key: 'ledger', label: '장부', description: '수입 · 지출 · 잔액', Icon: BookOpen, accent: A },
+  { group: 'area', key: 'area_scrim', label: '내전 탭', description: '팀 짜기 · 통계 · 추첨', Icon: SwordsIcon, accent: A },
+  { group: 'area', key: 'area_league', label: '리그 탭', description: '경매 · 드래프트 · 대진표', Icon: Medal, accent: A },
+  { group: 'scrim', key: 'scrim', label: '팀 짜기', description: '티어 기반 밸런싱', Icon: Swords, accent: A },
+  { group: 'scrim', key: 'stats', label: '통계', description: '딥롤 수집 · 체감 티어', Icon: BarChart3, accent: A },
+  { group: 'scrim', key: 'captain', label: '팀장 뽑기', description: '팀장이 번갈아 데려가기', Icon: Crown, accent: A },
+  { group: 'scrim', key: 'pinball', label: '핀볼', description: '구슬 추첨', Icon: CircleDot, accent: A },
+  { group: 'scrim', key: 'ladder', label: '사다리', description: '사다리 타기', Icon: GitBranch, accent: A },
 ];
+const GROUPS: { id: MenuItem['group']; title: string; note: string }[] = [
+  { id: 'area', title: '상단 탭', note: '화면 맨 위 가운데 탭 · 운영 탭은 늘 보입니다' },
+  { id: 'scrim', title: '내전 메뉴', note: '내전 탭 안의 메뉴' },
+  { id: 'admin', title: '운영 메뉴', note: '운영 탭 안의 메뉴' },
+];
+export type AdminLite = { id: number; username: string; name: string | null; role: string };
 
 const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeof Eye; color: string; activeCls: string }> = {
   PUBLIC: {
@@ -39,7 +52,7 @@ const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeo
   },
   PREVIEW: {
     label: '미리보기',
-    desc: 'SUPER만 봄',
+    desc: '고른 계정만 봄',
     Icon: EyeOff,
     color: 'text-foreground',
     activeCls: 'bg-accent text-foreground',
@@ -65,12 +78,24 @@ const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: t
 export default function SettingsClient({
   initial,
   initialLayout,
+  initialPreviewers,
+  admins,
 }: {
   initial: MenuVisibility;
   initialLayout: string;
+  initialPreviewers: Record<string, number[]>;
+  admins: AdminLite[];
 }) {
   const router = useRouter();
   const [vis, setVis] = useState<MenuVisibility>(initial);
+  const [prev, setPrev] = useState<Record<string, number[]>>(initialPreviewers);
+  const togglePreviewer = (key: string, id: number) => {
+    setPrev((p) => {
+      const cur = p[key] ?? [];
+      return { ...p, [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
+    });
+    setDirty(true);
+  };
   const [layout, setLayout] = useState<HomeLayoutKey>(
     (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey,
   );
@@ -121,6 +146,17 @@ export default function SettingsClient({
         const data = await r.json().catch(() => ({}));
         throw new Error(data.message || r.statusText);
       }
+      const r2 = await fetch('/api/settings/menu-previewers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(prev),
+      });
+      if (!r2.ok) {
+        const data = await r2.json().catch(() => ({}));
+        throw new Error(data.message || r2.statusText);
+      }
+      try { sessionStorage.removeItem('lolbugi.menus'); } catch { /* 상단 탭이 다시 확인하게 */ }
       toast.success('메뉴 상태를 저장했습니다');
       setDirty(false);
       router.refresh();
@@ -133,6 +169,7 @@ export default function SettingsClient({
 
   const handleReset = () => {
     setVis(initial);
+    setPrev(initialPreviewers);
     setDirty(false);
   };
 
@@ -217,12 +254,15 @@ export default function SettingsClient({
         <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span><b className="text-foreground">활성화</b>: 모든 관리자</span>
-          <span><b className="text-foreground">미리보기</b>: SUPER만</span>
-          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄</span>
+          <span><b className="text-foreground">미리보기</b>: 아래에서 고른 계정만</span>
+          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄 (SUPER 포함)</span>
         </div>
 
+        {GROUPS.map((g) => (
+        <div key={g.id} className="mt-4 first:mt-2">
+        <h3 className="text-xs font-semibold text-foreground">{g.title} <span className="font-normal text-muted-foreground">· {g.note}</span></h3>
         <ul className="divide-y divide-border">
-          {MENUS.map((m) => {
+          {MENUS.filter((m) => m.group === g.id).map((m) => {
             const cur: MenuStatus = (vis[m.key] as MenuStatus) ?? 'PUBLIC';
             return (
               <li key={m.key} className="flex flex-wrap items-center gap-3 py-3">
@@ -254,10 +294,32 @@ export default function SettingsClient({
                     );
                   })}
                 </div>
+                {cur === 'PREVIEW' && (
+                  <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
+                    <span className="mr-1 text-xs text-muted-foreground">미리보기할 계정</span>
+                    {admins.map((a) => {
+                      const on = (prev[m.key] ?? []).includes(a.id);
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => togglePreviewer(m.key, a.id)}
+                          aria-pressed={on}
+                          className={`min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`}
+                        >
+                          {a.name || a.username}{a.role === 'SUPER' ? ' · SUPER' : ''}
+                        </button>
+                      );
+                    })}
+                    {(prev[m.key] ?? []).length === 0 && <span className="text-xs text-amber-600">아무도 고르지 않으면 아무에게도 안 보입니다</span>}
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
+        </div>
+        ))}
       </section>
 
       <div className="mt-4 flex items-center gap-2">

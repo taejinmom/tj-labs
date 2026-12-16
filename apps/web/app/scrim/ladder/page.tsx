@@ -1,3 +1,4 @@
+import { requireScrimMenu } from '@/lib/menus-server';
 import { serverFetch } from '@/lib/api';
 import LadderClient from './ladder-client';
 import type { RosterMember } from '../roster';
@@ -5,6 +6,7 @@ import type { RosterMember } from '../roster';
 export const dynamic = 'force-dynamic';
 
 export default async function LadderPage({ searchParams }: { searchParams: { names?: string | string[] } }) {
+  await requireScrimMenu('ladder');
   // 이름 알아보기·「회원 무작위 넣기」용 — 못 불러와도 사다리는 쓸 수 있다
   let members: RosterMember[] = [];
   try {

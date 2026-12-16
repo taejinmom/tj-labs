@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { useLeague } from './store';
+import type { MyMenus } from '@/lib/menus';
 
 // 내전 머리말과 같은 모양 — 메뉴 · 탭 · 로그아웃 한 줄, 아래에 고른 리그와 저장 상태
 const TABS = [
@@ -15,7 +16,7 @@ const TABS = [
 ];
 const SAVE_TEXT = { saved: '저장됨', dirty: '저장 대기', saving: '저장 중…', error: '저장 실패 — 다음 조작 때 다시 저장' } as const;
 
-export default function LeagueNav() {
+export default function LeagueNav({ menus }: { menus: MyMenus }) {
   const pathname = usePathname();
   const router = useRouter();
   const { list, id, select, save } = useLeague();
@@ -48,7 +49,7 @@ export default function LeagueNav() {
             );
           })}
         </div>
-        <AreaTabs area="league" showLeague />
+        <AreaTabs area="league" menus={menus} />
         <div className="flex justify-end">
           <button type="button" onClick={handleLogout} className="scrim-ghost !px-2.5 !py-1.5" title="로그아웃" aria-label="로그아웃">
             <LogOut className="h-3.5 w-3.5" />

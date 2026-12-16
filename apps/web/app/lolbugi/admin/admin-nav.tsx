@@ -45,12 +45,12 @@ export default function AdminNav() {
     };
   }, [isSuper, pathname]);
 
-  // 설정에서 숨긴 메뉴는 여기서도 숨긴다 (미리보기는 SUPER 만)
+  // 설정에서 비활성화했거나 미리보기 대상이 아닌 메뉴는 여기서도 숨긴다
   const [vis, setVis] = useState<Record<string, string>>({});
   useEffect(() => {
-    fetch('/api/settings/menu-visibility').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setVis(d); }).catch(() => {});
+    fetch('/api/settings/my-menus').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setVis(d); }).catch(() => {});
   }, []);
-  const menus = MENUS.filter((m) => vis[m.key] !== 'HIDDEN' && (vis[m.key] !== 'PREVIEW' || isSuper));
+  const menus = MENUS.filter((m) => vis[m.key] !== 'HIDDEN');
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });

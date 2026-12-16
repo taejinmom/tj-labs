@@ -3,37 +3,37 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
+import { visible, type MyMenus } from '@/lib/menus';
 
 // 화면 맨 위 가운데의 「내전 | 운영」 탭. 두 화면이 같은 자리에 같은 모양으로 쓴다.
 // 두 화면을 한꺼번에 띄우지는 않는다(방송 노출·서버 부담) — 대신 손을 대면 미리 불러오고, 마지막에 보던 곳으로 돌아간다.
 type Area = 'scrim' | 'admin' | 'league';
-// 리그는 시험 중이라 SUPER 에게만 보인다 (화면·API 도 SUPER 만 연다)
-const AREAS: { id: Area; label: string; home: string; superOnly?: boolean }[] = [
-  { id: 'scrim', label: '내전', home: '/scrim' },
+// 탭마다 설정 → 메뉴의 공개 상태를 따른다 (운영 탭은 메뉴 설정 화면이 있어 늘 보인다)
+const AREAS: { id: Area; label: string; home: string; menu?: string }[] = [
+  { id: 'scrim', label: '내전', home: '/scrim', menu: 'area_scrim' },
   { id: 'admin', label: '운영', home: '/lolbugi/admin' },
-  { id: 'league', label: '리그', home: '/league', superOnly: true },
+  { id: 'league', label: '리그', home: '/league', menu: 'area_league' },
 ];
-const ROLE_KEY = 'lolbugi.role';
+const MENU_CACHE = 'lolbugi.menus';
 
-/** 지금 사용자가 SUPER 인지 — 화면마다 묻지 않게 같은 창 안에서는 기억해 둔다 */
-function useIsSuper(given: boolean | undefined): boolean {
-  // 서버 화면과 어긋나지 않게 처음엔 숨기고, 기억해 둔 값 → 서버 확인 순으로 맞춘다
-  const [isSuper, setSuper] = useState(false);
+/** 이 계정에게 보이는 메뉴 — 화면에서 받은 값이 있으면 그걸, 없으면 같은 창 안에서 기억해 둔 값 → 서버 확인 순 */
+function useMyMenus(given: MyMenus | undefined): MyMenus | null {
+  const [menus, setMenus] = useState<MyMenus | null>(null);
   useEffect(() => {
-    if (given !== undefined) return;
-    try { setSuper(sessionStorage.getItem(ROLE_KEY) === 'SUPER'); } catch { /* 저장소를 못 쓰는 브라우저 */ }
+    if (given) { try { sessionStorage.setItem(MENU_CACHE, JSON.stringify(given)); } catch { /* 저장소를 못 쓰는 브라우저 */ } return; }
+    try { const v = sessionStorage.getItem(MENU_CACHE); if (v) setMenus(JSON.parse(v) as MyMenus); } catch { /* 무시 */ }
     let alive = true;
-    fetch('/api/auth/me')
+    fetch('/api/settings/my-menus')
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const role: string = d?.user?.role ?? '';
-        try { sessionStorage.setItem(ROLE_KEY, role); } catch { /* 저장소를 못 쓰는 브라우저 */ }
-        if (alive) setSuper(role === 'SUPER');
+      .then((d: MyMenus | null) => {
+        if (!d || !alive) return;
+        try { sessionStorage.setItem(MENU_CACHE, JSON.stringify(d)); } catch { /* 무시 */ }
+        setMenus(d);
       })
       .catch(() => {});
     return () => { alive = false; };
   }, [given]);
-  return given ?? isSuper;
+  return given ?? menus;
 }
 const keyOf = (a: Area) => `lolbugi.tab.${a}`;
 
@@ -49,20 +49,21 @@ function lastOf(a: Area, home: string): string {
 
 /** 로그아웃할 때 — 다음 사람에게 앞사람이 보던 화면이 열리지 않게 */
 export function forgetTabs() {
-  try { AREAS.forEach((a) => sessionStorage.removeItem(keyOf(a.id))); sessionStorage.removeItem(ROLE_KEY); } catch { /* 저장소를 못 쓰는 브라우저 */ }
+  try { AREAS.forEach((a) => sessionStorage.removeItem(keyOf(a.id))); sessionStorage.removeItem(MENU_CACHE); } catch { /* 저장소를 못 쓰는 브라우저 */ }
   document.cookie = 'lolbugi_area=; path=/; max-age=0';
 }
 
-/** showLeague 를 안 주면 스스로 권한을 확인한다 */
-export function AreaTabs({ area, showLeague }: { area: Area; showLeague?: boolean }) {
+/** menus 를 안 주면 스스로 확인한다 */
+export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [target, setTarget] = useState<Area | null>(null);
   // 다음에 접속하면 마지막에 쓰던 탭부터
   useEffect(() => { document.cookie = `lolbugi_area=${area}; path=/; max-age=31536000; samesite=lax`; }, [area]);
   const shown = pending && target ? target : area; // 누르는 즉시 옮겨 보인다
-  const isSuper = useIsSuper(showLeague);
-  const areas = AREAS.filter((a) => !a.superOnly || isSuper || a.id === area);
+  const menus = useMyMenus(given);
+  // 확인 전에는 숨겨 둔다 (안 보일 탭이 잠깐 나왔다 사라지지 않게)
+  const areas = AREAS.filter((a) => a.id === area || !a.menu || (menus != null && visible(menus, a.menu)));
 
   return (
     <nav aria-label="화면 전환" className="flex rounded-xl bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10">

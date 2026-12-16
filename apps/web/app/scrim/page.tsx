@@ -1,3 +1,4 @@
+import { requireScrimMenu } from '@/lib/menus-server';
 import { serverFetch } from '@/lib/api';
 import ScrimClient, { type ScrimMember } from './scrim-client';
 
@@ -9,6 +10,7 @@ async function getMembers(): Promise<ScrimMember[]> {
 }
 
 export default async function ScrimPage() {
+  await requireScrimMenu('scrim');
   let members: ScrimMember[] = [];
   let error: string | null = null;
   try {

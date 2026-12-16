@@ -14,6 +14,11 @@ class MenuVisibilityDto {
   @IsOptional() @IsIn(STATUSES as unknown as string[]) scrim?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
   @IsOptional() @IsIn(STATUSES as unknown as string[]) stats?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
   @IsOptional() @IsIn(STATUSES as unknown as string[]) ledger?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) area_scrim?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) area_league?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) captain?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) pinball?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
+  @IsOptional() @IsIn(STATUSES as unknown as string[]) ladder?: 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 }
 
 class StatsTabsDto {
@@ -49,6 +54,25 @@ export class SettingsController {
   @Roles('SUPER')
   setMenuVisibility(@Body() dto: MenuVisibilityDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return this.svc.setMenuVisibility(dto, admin.username);
+  }
+
+  /** 로그인한 계정에게 실제로 보이는 메뉴 — 화면 메뉴·진입 확인이 이걸 쓴다 */
+  @Get('my-menus')
+  getMyMenus(@CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.getMyMenus(admin.sub);
+  }
+
+  @Get('menu-previewers')
+  @Roles('SUPER')
+  getMenuPreviewers() {
+    return this.svc.getMenuPreviewers();
+  }
+
+  // 값은 메뉴별 관리자 id 배열 — 없는 계정·이상한 값은 서비스가 걸러 낸다
+  @Patch('menu-previewers')
+  @Roles('SUPER')
+  setMenuPreviewers(@Body() body: Record<string, unknown>, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.setMenuPreviewers(body ?? {}, admin.username);
   }
 
   @Get('stats-tabs')

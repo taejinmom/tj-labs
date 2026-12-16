@@ -28,12 +28,12 @@ export type HomeSummary = {
   visibility: Record<string, 'PUBLIC' | 'PREVIEW' | 'HIDDEN'>;
 };
 
-// 설정 [메뉴 공개]: PUBLIC 은 모두, PREVIEW 는 SUPER 만, HIDDEN 은 숨김
+// 설정 [메뉴 공개]: 계정마다 보이는 상태(my-menus) — 미리보기 대상이 아니면 이미 HIDDEN 으로 온다
 function menusFor(d: HomeSummary) {
   return ALL_MENU.filter((m) => {
     if (m.superOnly) return d.isSuper;
     const st = m.key ? d.visibility[m.key] ?? 'PUBLIC' : 'PUBLIC';
-    return st === 'PUBLIC' || (st === 'PREVIEW' && d.isSuper);
+    return st !== 'HIDDEN';
   });
 }
 

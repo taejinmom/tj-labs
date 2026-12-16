@@ -1,3 +1,4 @@
+import { requireScrimMenu } from '@/lib/menus-server';
 import { serverFetch } from '@/lib/api';
 import StatsClient, { type Summary, type Champions, type Account, type MemberLite } from './stats-client';
 
@@ -13,6 +14,7 @@ async function getJson<T>(path: string, fallback: T): Promise<T> {
 }
 
 export default async function StatsPage() {
+  await requireScrimMenu('stats');
   const [summary, champions, accounts, members] = await Promise.all([
     getJson<Summary | null>('/api/lolbugi/scrim-stats', null),
     getJson<Champions>('/api/lolbugi/scrim-stats/champions', { version: '', champions: {} }),

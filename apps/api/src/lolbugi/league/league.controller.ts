@@ -1,13 +1,21 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
-import { RolesGuard } from '../../auth/roles.guard';
-import { Roles } from '../../auth/roles.decorator';
+import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { SettingsService } from '../../settings/settings.service';
 import { LeagueService } from './league.service';
 import { CreateLeagueDto, UpdateLeagueDto } from './dto/league.dto';
 
-// 리그전 — 시험 중이라 SUPER 만
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('SUPER')
+/** 리그 탭이 이 계정에게 보일 때만 (설정 → 메뉴: 활성화 또는 미리보기 대상) */
+@Injectable()
+class LeagueMenuGuard implements CanActivate {
+  constructor(private readonly settings: SettingsService) {}
+  async canActivate(ctx: ExecutionContext) {
+    const admin = ctx.switchToHttp().getRequest().admin as { sub: number } | undefined;
+    if (admin && (await this.settings.canSee('area_league', admin.sub))) return true;
+    throw new ForbiddenException('리그 메뉴 권한이 없습니다');
+  }
+}
+
+// 리그전 — 로그인은 전역 가드가 확인하고, 메뉴 권한은 여기서
+@UseGuards(LeagueMenuGuard)
 @Controller('lolbugi/leagues')
 export class LeagueController {
   constructor(private readonly svc: LeagueService) {}

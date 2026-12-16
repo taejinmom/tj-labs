@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 
+// 운영 메뉴 + 상단 탭(area_*) + 내전 메뉴(scrim=팀 짜기, stats=통계, captain·pinball·ladder)
 export const MENU_KEYS = [
   'members', 'fees', 'events', 'scrim', 'stats', 'ledger',
+  'area_scrim', 'area_league', 'captain', 'pinball', 'ladder',
 ] as const;
 export type MenuKey = typeof MENU_KEYS[number];
 
-// 공개 = 모든 Admin, 숨김 = SUPER만 미리보기, 비공개 = 아무도 안 보임
+// 활성화(PUBLIC) = 모두, 미리보기(PREVIEW) = 지정한 계정만, 비활성화(HIDDEN) = 아무도(SUPER 포함) 안 보임
 export type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 export type MenuVisibility = Record<MenuKey, MenuStatus>;
 
@@ -15,9 +17,17 @@ const DEFAULT_VISIBILITY: MenuVisibility = {
   fees: 'PUBLIC',
   events: 'PUBLIC',
   scrim: 'PUBLIC',
-  stats: 'PREVIEW', // 신규 기능: SUPER만 미리보기
+  stats: 'PUBLIC',
   ledger: 'PUBLIC',
+  area_scrim: 'PUBLIC',
+  area_league: 'PREVIEW', // 시험 중
+  captain: 'HIDDEN',
+  pinball: 'PUBLIC',
+  ladder: 'PUBLIC',
 };
+// 미리보기 계정 — 메뉴별 관리자 id. 아직 정한 적 없는 메뉴는 SUPER 계정이 미리보기한다 (예전 동작)
+const MENU_PREVIEW_KEY = 'menu.previewers';
+export type MenuPreviewers = Record<MenuKey, number[]>;
 
 const MENU_VIS_KEY = 'menu.visibility';
 
@@ -83,6 +93,47 @@ export class SettingsService {
       update: { value: JSON.stringify(next), updatedBy },
     });
     return next;
+  }
+
+  async getMenuPreviewers(): Promise<MenuPreviewers> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: MENU_PREVIEW_KEY } });
+    let saved: Record<string, unknown> = {};
+    try { saved = row ? (JSON.parse(row.value) as Record<string, unknown>) : {}; } catch { /* 깨진 값은 무시 */ }
+    let supers: number[] | null = null;
+    const out = {} as MenuPreviewers;
+    for (const k of MENU_KEYS) {
+      const v = saved[k];
+      if (Array.isArray(v)) out[k] = v.filter((x): x is number => Number.isInteger(x));
+      else out[k] = supers ??= (await this.prisma.admin.findMany({ where: { role: 'SUPER' }, select: { id: true } })).map((a) => a.id);
+    }
+    return out;
+  }
+
+  async setMenuPreviewers(patch: Record<string, unknown>, updatedBy: string): Promise<MenuPreviewers> {
+    const next = await this.getMenuPreviewers();
+    const ids = new Set((await this.prisma.admin.findMany({ select: { id: true } })).map((a) => a.id));
+    for (const k of MENU_KEYS) {
+      const v = patch[k];
+      if (Array.isArray(v)) next[k] = [...new Set(v.filter((x): x is number => Number.isInteger(x) && ids.has(x)))];
+    }
+    await this.prisma.appSetting.upsert({
+      where: { key: MENU_PREVIEW_KEY },
+      create: { key: MENU_PREVIEW_KEY, value: JSON.stringify(next), updatedBy },
+      update: { value: JSON.stringify(next), updatedBy },
+    });
+    return next;
+  }
+
+  /** 이 계정에게 보이는 상태 — 미리보기 대상이 아니면 HIDDEN 으로 내려 준다 */
+  async getMyMenus(adminId: number): Promise<MenuVisibility> {
+    const [vis, prev] = await Promise.all([this.getMenuVisibility(), this.getMenuPreviewers()]);
+    const out = { ...vis };
+    for (const k of MENU_KEYS) if (vis[k] === 'PREVIEW' && !prev[k].includes(adminId)) out[k] = 'HIDDEN';
+    return out;
+  }
+
+  async canSee(key: MenuKey, adminId: number): Promise<boolean> {
+    return (await this.getMyMenus(adminId))[key] !== 'HIDDEN';
   }
 
   async getStatsTabVisibility(): Promise<StatsTabVisibility> {

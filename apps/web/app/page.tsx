@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { serverFetch } from '@/lib/api';
+import { getMyMenus, visible } from '@/lib/menus-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,11 +8,8 @@ export const dynamic = 'force-dynamic';
 export default async function RootPage() {
   const area = cookies().get('lolbugi_area')?.value;
   if (area === 'admin') redirect('/lolbugi/admin');
-  if (area === 'league') {
-    // 리그는 SUPER 만 — 권한이 없어졌으면 내전으로
-    const res = await serverFetch('/api/auth/me');
-    const me = res.ok ? (await res.json())?.user : null;
-    redirect(me?.role === 'SUPER' ? '/league' : '/scrim');
-  }
-  redirect('/scrim');
+  // 마지막 탭이 이제 안 보이면(설정 → 메뉴) 보이는 탭으로
+  const menus = await getMyMenus();
+  if (area === 'league' && visible(menus, 'area_league')) redirect('/league');
+  redirect(visible(menus, 'area_scrim') ? '/scrim' : '/lolbugi/admin');
 }

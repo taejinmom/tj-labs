@@ -36,7 +36,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     get<{ memberId: number | null; groupGames: number | null; departed?: boolean }[]>('/api/lolbugi/scrim-stats/accounts', []),
     get<{ memberId: number; lanes: Record<string, { games: number; fit: 'main' | 'sub' | 'off' }> }[]>('/api/lolbugi/scrim-stats/team-ratings', []),
     get<{ user?: { name: string | null; username: string; role: string } } | null>('/api/auth/me', null),
-    get<HomeSummary['visibility']>('/api/settings/menu-visibility', {}),
+    get<HomeSummary['visibility']>('/api/settings/my-menus', {}),
   ]);
 
   const active = members.filter((m) => m.status !== 'LEFT');

@@ -1,3 +1,4 @@
+import { requireScrimMenu } from '@/lib/menus-server';
 import { serverFetch } from '@/lib/api';
 import CaptainClient from './captain-client';
 import type { ScrimMember } from '../lineup';
@@ -5,6 +6,7 @@ import type { ScrimMember } from '../lineup';
 export const dynamic = 'force-dynamic';
 
 export default async function CaptainPage() {
+  await requireScrimMenu('captain');
   let members: ScrimMember[] = [];
   let error: string | null = null;
   try {
