@@ -114,7 +114,12 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
         { name: '🔴 레드', value: t.red.map(line).join('\n') || '-', inline: true },
       )
       .setTimestamp(new Date());
-    await ch.send({ embeds: [embed] });
+    try {
+      await ch.send({ embeds: [embed] });
+    } catch (e) {
+      this.logger.warn(`팀 편성 알림 실패 — 알림 채널이 채팅 채널인지, 봇이 그 채널을 볼 수 있는지 확인: ${(e as Error).message}`);
+      return false;
+    }
     return true;
   }
 
@@ -163,7 +168,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
 
   private async command(i: ChatInputCommandInteraction) {
     try {
-      await i.deferReply(); // 통계 계산이 3초를 넘을 수 있다
+      await i.deferReply(); // 통계 계산이 3초를 넘을 수 있다 — 먼저 「생각 중」으로 받아 둔다
       if (i.commandName === '전적') await i.editReply({ embeds: [await this.record(i.options.getString('이름', true), i.options.getString('기간') ?? 'all')] });
       else if (i.commandName === '랭킹') await i.editReply({ embeds: [await this.ranking(i.options.getString('기준') ?? '승률', i.options.getString('기간') ?? 'month')] });
       else if (i.commandName === '최근') {
@@ -176,17 +181,32 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // 통계 계산은 무겁다 — 명령마다 새로 계산하면 봇이 멈춰 디스코드 응답 제한(3초)을 넘긴다. 기간별로 잠깐 담아 둔다
+  private cache = new Map<string, { at: number; data: Promise<Awaited<ReturnType<ScrimStatsService['summary']>>> }>();
+  private summary(period: string) {
+    const hit = this.cache.get(period);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.data;
+    const data = this.stats.summary(period === 'all' ? undefined : period);
+    data.catch(() => this.cache.delete(period));
+    this.cache.set(period, { at: Date.now(), data });
+    return data;
+  }
+
   /** 디스코드에 보일 회원 — 회원 연결된 사람 중 나가지 않은 사람 */
   private async people(period: string) {
-    const s = await this.stats.summary(period === 'all' ? undefined : period);
+    const s = await this.summary(period);
     const left = new Set((await this.prisma.member.findMany({ where: { status: 'LEFT' }, select: { id: true } })).map((m) => m.id));
     return s.players.filter((p) => p.memberId != null && !left.has(p.memberId) && p.games > 0);
   }
 
   private async autocomplete(i: AutocompleteInteraction) {
+    // 자동완성은 글자마다 불린다 — 통계 대신 회원 명단(가벼운 조회)으로
     const q = i.options.getFocused().trim();
-    const list = await this.people('all');
-    await i.respond(list.filter((p) => !q || p.name.includes(q)).sort((a, b) => b.games - a.games).slice(0, 25).map((p) => ({ name: p.name, value: p.name })));
+    const list = await this.prisma.member.findMany({
+      where: { status: { not: 'LEFT' }, lolAccounts: { some: {} }, ...(q ? { name: { contains: q } } : {}) },
+      select: { name: true }, orderBy: { name: 'asc' }, take: 25,
+    });
+    await i.respond(list.map((m) => ({ name: m.name, value: m.name })));
   }
 
   private async record(name: string, period: string) {
