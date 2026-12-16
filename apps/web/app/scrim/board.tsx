@@ -453,7 +453,7 @@ function MatchupRow({ n }: { n: MatchupNote }) {
     </div>
   );
   return (
-    <div className="rounded-lg bg-white/[0.03] px-3 py-2 ring-1 ring-inset ring-white/[0.05] sm:px-4">
+    <div className="group relative rounded-lg bg-white/[0.03] px-3 py-2 ring-1 ring-inset ring-white/[0.05] sm:px-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
         {name('A')}
         <div className="text-center">
@@ -481,6 +481,22 @@ function MatchupRow({ n }: { n: MatchupNote }) {
           </div>
         </>
       )}
+      {/* 호버 시 상세 근거 카드 — 어떻게 집계된 숫자인지 */}
+      <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-1.5 hidden w-72 -translate-x-1/2 rounded-xl bg-[#0b0d14] p-3 text-xs ring-1 ring-inset ring-white/15 shadow-xl group-hover:block">
+        <div className="mb-2 text-center font-semibold text-white/90">{n.laneKr} · {n.blue} vs {n.red}</div>
+        <ul className="space-y-1 text-white/70">
+          <li className="flex justify-between"><span>같은 라인 만난 판수</span><b className="text-white/90 tabular-nums">{n.games}판</b></li>
+          <li className="flex justify-between"><span>라인전 15분 점수 집계</span><b className="text-white/90 tabular-nums">{n.laneGames}판</b></li>
+          <li className="flex justify-between"><span>경기 승 ({n.blue} / {n.red})</span><b className="text-white/90 tabular-nums">{n.winBlue} : {n.winRed}</b></li>
+          {n.laneGames > 0 && (
+            <li className="flex justify-between"><span>라인전 승 ({n.blue} / {n.red})</span><b className="text-white/90 tabular-nums">{fmt(n.laneBlue)} : {fmt(n.laneRed)}</b></li>
+          )}
+        </ul>
+        <div className="mt-2 border-t border-white/[0.08] pt-2 text-[11px] leading-relaxed text-white/55">
+          15분 라인 점수차 <b className="text-white/70">2점 미만</b>은 무승부(0.5씩).
+          경기 승률과 라인전 승률이 다를 수 있어요 (라인은 이겼지만 한타에서 질 수 있음).
+        </div>
+      </div>
     </div>
   );
 }
