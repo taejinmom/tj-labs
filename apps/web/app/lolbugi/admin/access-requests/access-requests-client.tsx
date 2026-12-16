@@ -15,7 +15,9 @@ import { useAsk } from '@/components/ui/ask-dialog';
 
 export type AccessRequest = {
   id: number;
-  email: string;
+  email: string | null;    // Google OAuth 가입 경로 (일반 가입은 null)
+  username: string | null; // 일반 가입 (아이디), Google 은 null
+  memberId: number | null; // 가입 시 선택한 운영 회원
   name: string | null;
   avatarUrl: string | null;
   status: string;
@@ -40,8 +42,9 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
   const t = useTable<AccessRequest>(filter === 'ALL' ? requests : requests.filter((r) => r.status === filter), {
     initialSort: { key: 'requestedAt', dir: 'desc' },
     urlKey: 'r',
-    searchText: (r) => `${r.name ?? ''} ${r.email}`,
+    searchText: (r) => `${r.name ?? ''} ${r.email ?? ''} ${r.username ?? ''}`,
   });
+  const idOf = (r: AccessRequest) => r.name ?? r.username ?? r.email ?? `#${r.id}`;
 
   const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -55,16 +58,21 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
       setBusy(false);
     }
   };
-  const approve = async (r: AccessRequest) => {
-    const ok = await ask({ title: `${r.name ?? r.email} 승인할까요?`, body: `${r.email}\nGoogle 로그인으로 관리 화면에 들어올 수 있게 됩니다.`, ok: '승인' });
-    if (ok !== null) await run(() => api(`/api/access-requests/${r.id}/approve`, 'POST', { role: 'USER' }), `${r.email} 승인됨`);
+  const approve = async (r: AccessRequest, role: 'USER' | 'ADMIN') => {
+    const roleLabel = role === 'ADMIN' ? '관리자(ADMIN)' : '일반 사용자(USER)';
+    const ok = await ask({
+      title: `${idOf(r)} 를 ${roleLabel} 로 승인할까요?`,
+      body: `${r.email ?? r.username}\n${role === 'ADMIN' ? '수정 권한 포함. 나중에 관리자 화면에서 바꿀 수 있습니다.' : '보기 전용. 나중에 관리자 화면에서 올릴 수 있습니다.'}`,
+      ok: `${roleLabel} 승인`,
+    });
+    if (ok !== null) await run(() => api(`/api/access-requests/${r.id}/approve`, 'POST', { role }), `${idOf(r)} 승인됨`);
   };
   const reject = async (r: AccessRequest) => {
-    const note = await ask({ title: `${r.name ?? r.email} 거절할까요?`, body: r.email, ok: '거절', danger: true, input: { label: '사유 (선택)' } });
-    if (note !== null) await run(() => api(`/api/access-requests/${r.id}/reject`, 'POST', { note: note.trim() || undefined }), `${r.email} 거절됨`);
+    const note = await ask({ title: `${idOf(r)} 거절할까요?`, body: r.email ?? r.username ?? '', ok: '거절', danger: true, input: { label: '사유 (선택)' } });
+    if (note !== null) await run(() => api(`/api/access-requests/${r.id}/reject`, 'POST', { note: note.trim() || undefined }), `${idOf(r)} 거절됨`);
   };
   const remove = async (r: AccessRequest) => {
-    const ok = await ask({ title: '이 요청 기록을 삭제할까요?', body: r.email, ok: '삭제', danger: true });
+    const ok = await ask({ title: '이 요청 기록을 삭제할까요?', body: r.email ?? r.username ?? '', ok: '삭제', danger: true });
     if (ok !== null) await run(() => api(`/api/access-requests/${r.id}`, 'DELETE'), '삭제됨');
   };
 
@@ -72,11 +80,12 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
     <div className="flex justify-end gap-1.5">
       {r.status === 'PENDING' ? (
         <>
-          <button type="button" disabled={busy} onClick={() => approve(r)} className={`${smBtn} border-foreground/60 font-semibold`}>승인</button>
+          <button type="button" disabled={busy} onClick={() => approve(r, 'USER')} className={`${smBtn} font-semibold`}>USER 승인</button>
+          <button type="button" disabled={busy} onClick={() => approve(r, 'ADMIN')} className={`${smBtn} border-foreground/60 font-semibold`}>ADMIN 승인</button>
           <button type="button" disabled={busy} onClick={() => reject(r)} className={smBtn}>거절</button>
         </>
       ) : (
-        <MoreMenu label={r.email} disabled={busy} items={[{ label: '기록 삭제', onClick: () => void remove(r), danger: true }]} />
+        <MoreMenu label={idOf(r)} disabled={busy} items={[{ label: '기록 삭제', onClick: () => void remove(r), danger: true }]} />
       )}
     </div>
   );
@@ -122,11 +131,11 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
                 {t.data.map((r) => (
                   <tr key={r.id}>
                     <td className="min-w-14">{avatar(r)}</td>
-                    <td className="font-medium">{r.name ?? '-'}</td>
-                    <td className="text-muted-foreground">{r.email}</td>
+                    <td className="font-medium">{r.name ?? '-'}{r.username && <span className="ml-1 text-[11px] text-muted-foreground">(@{r.username})</span>}</td>
+                    <td className="text-muted-foreground">{r.email ?? <span className="text-[11px]">일반 가입</span>}</td>
                     <td><Tag>{label(r.status)}</Tag></td>
                     <td className="tabular-nums text-muted-foreground">{fmtDateTime(r.requestedAt)}</td>
-                    <td className="w-36">{actions(r)}</td>
+                    <td className="w-56">{actions(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -137,8 +146,8 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
               <li key={r.id} className="flex items-center gap-2.5 px-3 py-2.5">
                 {avatar(r)}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5"><span className="truncate font-medium">{r.name ?? '-'}</span><Tag>{label(r.status)}</Tag></div>
-                  <div className="truncate text-xs text-muted-foreground">{r.email}</div>
+                  <div className="flex items-center gap-1.5"><span className="truncate font-medium">{r.name ?? '-'}</span>{r.username && <span className="text-[11px] text-muted-foreground">@{r.username}</span>}<Tag>{label(r.status)}</Tag></div>
+                  <div className="truncate text-xs text-muted-foreground">{r.email ?? '일반 가입'}</div>
                   <div className="text-xs tabular-nums text-muted-foreground">{fmtDateTime(r.requestedAt)}</div>
                 </div>
                 {actions(r)}

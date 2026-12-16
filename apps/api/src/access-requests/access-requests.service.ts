@@ -33,25 +33,44 @@ export class AccessRequestsService {
       );
     }
 
-    // 이메일로 이미 Admin이 있으면 그대로 사용, 없으면 신규 생성
-    let admin = await this.prisma.admin.findUnique({
-      where: { email: req.email },
-    });
+    // 이메일 or username 으로 이미 Admin 이 있으면 그대로 사용, 없으면 신규 생성
+    let admin = req.email
+      ? await this.prisma.admin.findUnique({ where: { email: req.email } })
+      : null;
+    if (!admin && req.username) {
+      admin = await this.prisma.admin.findUnique({ where: { username: req.username } });
+    }
 
     if (!admin) {
-      // username 자동 생성: 이메일 로컬 파트 (중복 시 뒤에 suffix)
-      const base = req.email.split('@')[0].replace(/[^a-z0-9_.-]/gi, '').toLowerCase() || 'user';
-      let username = base;
-      let suffix = 0;
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        const dup = await this.prisma.admin.findUnique({ where: { username } });
-        if (!dup) break;
-        suffix += 1;
-        username = `${base}${suffix}`;
+      // username 결정: 일반 가입은 요청의 username 그대로, Google 은 이메일 로컬파트
+      let username: string;
+      if (req.username) {
+        username = req.username;
+      } else if (req.email) {
+        const base = req.email.split('@')[0].replace(/[^a-z0-9_.-]/gi, '').toLowerCase() || 'user';
+        username = base;
+        let suffix = 0;
+        // eslint-disable-next-line no-constant-condition
+        while (true) {
+          const dup = await this.prisma.admin.findUnique({ where: { username } });
+          if (!dup) break;
+          suffix += 1;
+          username = `${base}${suffix}`;
+        }
+      } else {
+        throw new ConflictException('요청에 email 과 username 중 하나는 있어야 합니다');
       }
-      const randomPassword = crypto.randomBytes(24).toString('base64url');
-      const passwordHash = await bcrypt.hash(randomPassword, 10);
+
+      // passwordHash: 일반 가입은 요청자 입력 그대로, Google 은 임시 난수
+      const passwordHash = req.passwordHash
+        ?? await bcrypt.hash(crypto.randomBytes(24).toString('base64url'), 10);
+
+      // memberId 검증 — 아직 다른 Admin 이 선점 안 했을 때만 연결
+      let memberIdForAdmin: number | null = null;
+      if (req.memberId) {
+        const taken = await this.prisma.admin.findUnique({ where: { memberId: req.memberId }, select: { id: true } });
+        if (!taken) memberIdForAdmin = req.memberId;
+      }
 
       admin = await this.prisma.admin.create({
         data: {
@@ -61,6 +80,7 @@ export class AccessRequestsService {
           name: req.name,
           avatarUrl: req.avatarUrl,
           role,
+          memberId: memberIdForAdmin,
         },
       });
     }
@@ -111,5 +131,53 @@ export class AccessRequestsService {
     const req = await this.prisma.accessRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException(`Request ${id} not found`);
     await this.prisma.accessRequest.delete({ where: { id } });
+  }
+
+  /** 일반 가입 요청 — SUPER 가 승인해야 Admin 생성. 중복 username·이미 가입된 username 은 거절 */
+  async signup(dto: { username: string; name: string; password: string; memberId?: number | null }) {
+    const username = dto.username.trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{3,30}$/.test(username)) {
+      throw new ConflictException('아이디는 영문/숫자/_.- 3~30자');
+    }
+    if (dto.password.length < 8) {
+      throw new ConflictException('비밀번호는 최소 8자');
+    }
+    // username 중복 — Admin, AccessRequest 양쪽
+    const takenAdmin = await this.prisma.admin.findUnique({ where: { username }, select: { id: true } });
+    if (takenAdmin) throw new ConflictException('이미 가입된 아이디입니다');
+    const takenReq = await this.prisma.accessRequest.findUnique({ where: { username }, select: { id: true, status: true } });
+    if (takenReq) {
+      if (takenReq.status === 'PENDING') throw new ConflictException('이미 신청된 아이디입니다 (승인 대기 중)');
+      // REJECTED/APPROVED 였다가 다시 신청 — 기존 레코드 재사용 (PENDING 으로 되돌림)
+      const passwordHash = await bcrypt.hash(dto.password, 10);
+      return this.prisma.accessRequest.update({
+        where: { id: takenReq.id },
+        data: {
+          username, passwordHash, name: dto.name, memberId: dto.memberId ?? null,
+          status: 'PENDING', requestedAt: new Date(), respondedAt: null, respondedBy: null,
+        },
+        select: { id: true },
+      });
+    }
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    return this.prisma.accessRequest.create({
+      data: {
+        username,
+        passwordHash,
+        name: dto.name.trim(),
+        memberId: dto.memberId ?? null,
+      },
+      select: { id: true },
+    });
+  }
+
+  /** 가입 폼에서 "내 회원 선택" 드롭다운에 쓸 명단 — 이미 다른 Admin 에 매핑된 회원은 제외 */
+  async memberNames() {
+    const members = await this.prisma.member.findMany({
+      where: { status: 'ACTIVE', admin: null },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    return members;
   }
 }

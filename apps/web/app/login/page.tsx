@@ -166,7 +166,8 @@ function LoginFormInner() {
               </Button>
             </form>
           </CardContent>
-          <CardFooter className="justify-center">
+          <CardFooter className="flex-col gap-2 justify-center">
+            <a href="/signup" className="text-sm text-foreground underline underline-offset-2 hover:text-foreground/80">계정이 없나요? 회원가입</a>
             <p className="text-xs text-muted-foreground">© tj-labs</p>
           </CardFooter>
         </Card>

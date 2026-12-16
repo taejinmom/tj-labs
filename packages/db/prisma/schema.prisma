@@ -64,9 +64,14 @@ model AuditLog {
 }
 
 // Google 로그인 시도 중 미등록 사용자의 접근 요청
+// Google OAuth 가입 or 일반 가입 (username/password) 요청. 둘 다 SUPER 승인 필요.
+// email·username 중 적어도 하나는 있어야 하고 각각 unique.
 model AccessRequest {
   id           Int       @id @default(autoincrement())
-  email        String    @unique             // 중복 요청 방지
+  email        String?   @unique                   // Google OAuth 경로
+  username     String?   @unique                   // 일반 가입 경로 (로그인 ID)
+  passwordHash String?   @map("password_hash")     // 일반 가입 경로
+  memberId     Int?      @map("member_id")         // 가입자가 선택한 운영 회원 (있으면 승인 시 Admin.memberId 로 반영)
   name         String?
   avatarUrl    String?   @map("avatar_url")
   status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
