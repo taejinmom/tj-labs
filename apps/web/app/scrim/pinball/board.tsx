@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { H, W, Sim, makeBoard, radiusFor, spawn, type Board } from './engine';
+import { H, W, Sim, makeBoard, radiusFor, spawn, type Board, type MapId } from './engine';
 
 const SLOW_FROM_Y = 840, SLOW_RATE = 0.3;
 
-export type Kept = { runId: number; racers: Racer[]; sim: Sim; decided: boolean };
+export type Kept = { runId: number; racers: Racer[]; map: MapId; sim: Sim; decided: boolean; slow: boolean };
 
 export type Racer = { name: string; color: string; count: number };
 export type Rule = { kind: 'first' | 'last' | 'nth'; n: number };
@@ -19,12 +19,13 @@ export const pickAt = (rule: Rule, total: number) =>
  * 굴리기를 누를 때마다 runId 가 바뀌어 새로 굴린다. 도착·당첨은 부모에 알려 목록을 그리게 한다.
  */
 export default function PinballBoard({
-  racers, runId, speed, paused, target, onArrive, onDecide, overlay, big = false, keep,
+  racers, runId, speed, paused, target, onArrive, onDecide, overlay, big = false, keep, map = 'windmill',
 }: {
   racers: Racer[]; runId: number; speed: number; paused: boolean; target: number;
   onArrive: (arrivals: number[]) => void; onDecide: (owner: number) => void;
   overlay?: React.ReactNode;
   big?: boolean; // 크게 보기 — 화면 높이를 다 쓴다
+  map?: MapId;
   keep?: React.MutableRefObject<Kept | null>; // 크게 보기 전환으로 판이 새로 그려져도 굴리던 판을 이어 가게
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -60,11 +61,11 @@ export default function PinballBoard({
     const running = runId > 0;
     const old = keep?.current;
     let state: Kept;
-    if (running && old && old.runId === runId && old.racers === racers) state = old;
+    if (running && old && old.runId === runId && old.racers === racers && old.map === map) state = old;
     else {
       const owners = racers.flatMap((r, i) => Array.from({ length: r.count }, () => i));
       const r = radiusFor(owners.length);
-      state = { runId, racers, sim: new Sim(makeBoard(), spawn(owners, r), r), decided: false };
+      state = { runId, racers, map, sim: new Sim(makeBoard(map), spawn(owners, r), r), decided: false, slow: false };
       if (keep) keep.current = running ? state : null;
     }
     const { sim } = state;
@@ -78,8 +79,9 @@ export default function PinballBoard({
       const L = live.current;
       if (running && !L.paused && sim.left > 0) {
         // 대기 중엔 판만 돌린다 (구슬은 줄 선 채로)
-        // 당첨이 걸린 구슬이 깔때기에 들어서면 느리게 — 누가 들어가는지 보이게
-        const slow = !state.decided && sim.arrivals.length === L.target - 1 && sim.marbles.some((m) => !m.done && m.y > SLOW_FROM_Y);
+        // 당첨이 걸린 구슬이 깔때기에 들어서면 느리게 — 한번 느려지면 당첨이 나올 때까지 그대로 (튕겨 나가도 다시 빨라지지 않게)
+        if (!state.decided && sim.arrivals.length === L.target - 1 && sim.marbles.some((m) => !m.done && m.y > SLOW_FROM_Y)) state.slow = true;
+        const slow = state.slow && !state.decided;
         if (sim.advance(dt * L.speed * (slow ? SLOW_RATE : 1))) {
           L.onArrive([...sim.arrivals]);
           if (!state.decided && sim.arrivals.length >= L.target) {
@@ -97,7 +99,7 @@ export default function PinballBoard({
     document.addEventListener('visibilitychange', onVis);
     raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVis); };
-  }, [racers, runId]);
+  }, [racers, runId, map]);
 
   return (
     <div ref={wrapRef} className="relative flex w-full justify-center">

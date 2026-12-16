@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { PageHero, Panel } from '../ui';
 import { readNames, type RosterMember } from '../roster';
 import PinballBoard, { pickAt, type Kept, type Racer, type Rule } from './board';
-import { colorOf } from './engine';
+import { MAPS, colorOf, type MapId } from './engine';
 
 // 핀볼 룰렛 — 내전에 많이 나올수록(이길수록) 구슬이 많아지는 참여 보상 추첨.
 // 구슬 수는 기간 안 내전 기록으로 자동 계산하고, 굴리기 전에 사람별로 고칠 수 있다.
@@ -115,6 +115,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   const [showWin, setShowWin] = useState(false);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [map, setMap] = useState<MapId>('windmill');
   const runCount = useRef(0);
 
   // 기간을 바꾸면 그 기간 내전 기록을 다시 받는다 (통계 화면과 같은 계산)
@@ -164,7 +165,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   }, [listKey]);
 
   // 굴린 뒤 명단·기준을 바꾸면 대기로 돌아간다 (다른 명단의 결과가 남아 있지 않게)
-  const runKey = `${listKey}#${rule.kind}${rule.n}`;
+  const runKey = `${listKey}#${rule.kind}${rule.n}#${map}`;
   const lastKey = useRef(runKey);
   useEffect(() => {
     if (lastKey.current !== runKey) { lastKey.current = runKey; reset(); }
@@ -201,6 +202,10 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   const racers = run?.racers ?? preview;
   const runTotal = run ? run.racers.reduce((s, r) => s + r.count, 0) : 0;
   const finished = run != null && arrivals.length >= runTotal;
+  // 사람별 등수 — 그 사람 구슬 중 처음 들어온 순서
+  const ranking = useMemo(() => [...new Set(arrivals)], [arrivals]);
+  // 다 들어오면 결과 창
+  useEffect(() => { if (finished && winner != null) setShowWin(true); }, [finished, winner]);
   const status = !run ? '대기 중' : finished ? '끝' : paused ? '멈춤' : '굴리는 중';
   const ruleText = (r: Rule) => (r.kind === 'first' ? '첫 번째 도착' : r.kind === 'last' ? '마지막 도착' : `${r.n}번째 도착`);
 
@@ -224,7 +229,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
           <li>구슬 수는 고른 기간의 내전 기록으로 정해요 — 이긴 판 {winW}개, 진 판 {loseW}개. 사람별로 고칠 수 있어요.</li>
           <li>구슬이 많을수록 당첨 확률이 높아요 (첫 번째 도착 기준 = 내 구슬 / 전체 구슬).</li>
           <li>한 판에 {MAX_MARBLES}개까지 굴려요. 넘으면 전체 구슬 중에서 무작위로 {MAX_MARBLES}개만 뽑아요.</li>
-          <li>당첨 기준은 첫 번째 · 마지막 · N번째 도착 중에서 골라요. 당첨이 나오면 잠깐 멈추고, 「계속 보기」로 나머지를 볼 수 있어요.</li>
+          <li>당첨 기준은 첫 번째 · 마지막 · N번째 도착 중에서 골라요. 당첨이 나와도 멈추지 않고 끝까지 굴려 전체 순위를 보여 줘요.</li>
+          <li>맵은 풍차 · 지그재그 · 핀 숲 중에서 골라요. 굴리는 중에 바꾸면 처음부터 다시 굴려요.</li>
         </ul>
       </details>
 
@@ -322,20 +328,37 @@ export default function PinballClient({ members }: { members: PinballMember[] })
               paused={paused}
               target={run?.target ?? 1}
               onArrive={setArrivals}
-              onDecide={(o) => { setWinner(o); setShowWin(true); setPaused(true); }}
-              overlay={showWin && winner != null && run ? (
-                <div className="absolute inset-0 flex items-center justify-center p-4">
-                  <div className="scrim-pop w-full max-w-xs rounded-2xl bg-[#0b0d14]/95 p-6 text-center ring-1 ring-white/20 backdrop-blur">
-                    <Trophy className="mx-auto h-8 w-8 text-amber-300" />
-                    <p className="mt-2 text-xs text-white/65">{ruleText(rule)}</p>
-                    <p className="mt-1 break-all text-3xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
-                    <p className="mt-1 text-sm text-white/65">구슬 {run.racers[winner].count}개</p>
-                    <div className="mt-4 flex justify-center gap-2">
-                      <button type="button" disabled={finished} onClick={() => { setShowWin(false); setPaused(false); }} className="scrim-ghost !py-1.5 text-xs">계속 보기</button>
-                      <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost !py-1.5 text-xs">닫기</button>
+              map={map}
+              onDecide={(o) => setWinner(o)}
+              overlay={winner != null && run ? (
+                finished ? (showWin && (
+                  // 다 들어오면 — 당첨과 전체 순위 (사람마다 처음 들어온 구슬 기준)
+                  <div className="absolute inset-0 flex items-center justify-center p-4">
+                    <div className="scrim-pop flex max-h-[85%] w-full max-w-xs flex-col rounded-2xl bg-[#0b0d14]/95 p-5 text-center ring-1 ring-white/20 backdrop-blur">
+                      <Trophy className="mx-auto h-8 w-8 shrink-0 text-amber-300" />
+                      <p className="mt-2 text-xs text-white/65">{ruleText(rule)}</p>
+                      <p className="mt-1 break-all text-3xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
+                      <ol className="mt-3 min-h-0 flex-1 space-y-0.5 overflow-y-auto border-t border-white/10 pt-2 text-left text-sm">
+                        {ranking.map((o, i) => (
+                          <li key={o} className={`flex items-center gap-2 rounded px-1.5 py-0.5 ${o === winner ? 'bg-amber-300/15 font-bold text-white' : 'text-white/75'}`}>
+                            <span className="w-8 shrink-0 text-right text-xs tabular-nums text-white/50">{i + 1}등</span>
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: run.racers[o].color }} />
+                            <span className="truncate">{run.racers[o].name}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost mt-3 shrink-0 !py-1.5 text-xs">닫기</button>
                     </div>
                   </div>
-                </div>
+                )) : (
+                  // 당첨이 나와도 멈추지 않는다 — 위에 작게 알리고 나머지 순위를 마저 굴린다
+                  <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-3">
+                    <div className="scrim-pop rounded-full bg-[#0b0d14]/90 px-4 py-1.5 text-sm ring-1 ring-amber-300/40 backdrop-blur">
+                      <Trophy className="mr-1 inline h-4 w-4 text-amber-300" />
+                      <b style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</b> 당첨 · 나머지 순위 보는 중…
+                    </div>
+                  </div>
+                )
               ) : null}
             />
           </BigFrame>
@@ -428,6 +451,15 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                 % 는 첫 번째 도착 기준 당첨 확률이에요.
                 {total > MAX_MARBLES && ` ${MAX_MARBLES}개를 넘어 무작위로 ${MAX_MARBLES}개만 굴려요.`}
               </p>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <h3 className="mb-2 text-xs font-semibold text-white/70">맵</h3>
+              <div className="grid grid-cols-3 gap-1">
+                {MAPS.map((m) => (
+                  <button key={m.id} type="button" className={seg(map === m.id)} onClick={() => setMap(m.id)}>{m.label}</button>
+                ))}
+              </div>
             </div>
 
             <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">

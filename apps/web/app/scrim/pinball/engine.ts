@@ -20,18 +20,34 @@ export type Marble = { x: number; y: number; vx: number; vy: number; owner: numb
 
 export type Board = { segs: Seg[]; pegs: Circle[]; bumpers: Circle[]; disks: Circle[]; spinners: Spinner[]; boosts: Boost[]; exitY: number };
 
-export function makeBoard(): Board {
-  const segs: Seg[] = [
+// 맵 — 벽·출발 턱·깔때기(출구)는 같고 가운데 장애물만 다르다
+export const MAPS = [
+  { id: 'windmill', label: '풍차' },
+  { id: 'zigzag', label: '지그재그' },
+  { id: 'forest', label: '핀 숲' },
+] as const;
+export type MapId = (typeof MAPS)[number]['id'];
+
+function frame(): Seg[] {
+  return [
     { ax: 0, ay: -400, bx: 0, by: 820 },          // 왼쪽 벽 (위로 넉넉히 — 튀어 올라도 안 빠지게)
     { ax: W, ay: -400, bx: W, by: 820 },          // 오른쪽 벽
     { ax: 0, ay: 175, bx: 55, by: 205 },          // 벽에 붙어 내려가지 않게 안쪽으로 밀어 주는 턱
     { ax: W, ay: 175, bx: W - 55, by: 205 },
-    { ax: 0, ay: 505, bx: 160, by: 545 },         // 비스듬한 레일 — 한쪽으로 몰았다가 반대로 넘긴다
-    { ax: W, ay: 565, bx: 240, by: 605 },
     { ax: 0, ay: 820, bx: 182, by: 925 },         // 깔때기 — 출구 하나로 모아 한 줄로 나오게
     { ax: W, ay: 820, bx: 218, by: 925 },
     { ax: 182, ay: 925, bx: 182, by: 970 },
     { ax: 218, ay: 925, bx: 218, by: 970 },
+  ];
+}
+
+export function makeBoard(map: MapId = 'windmill'): Board {
+  if (map === 'zigzag') return zigzag();
+  if (map === 'forest') return forest();
+  const segs: Seg[] = [
+    ...frame(),
+    { ax: 0, ay: 505, bx: 160, by: 545 },         // 비스듬한 레일 — 한쪽으로 몰았다가 반대로 넘긴다
+    { ax: W, ay: 565, bx: 240, by: 605 },
   ];
   const pegs: Circle[] = [];
   for (let row = 0; row < 4; row++) {
@@ -59,6 +75,44 @@ export function makeBoard(): Board {
     { x0: W - 60, y0: 700, x1: W - 8, y1: 760, ax: -1400, ay: -300 },
   ];
   return { segs, pegs, bumpers, disks, spinners, boosts, exitY: EXIT_Y };
+}
+
+/** 지그재그 — 좌우 비탈을 번갈아 타고 내려온다. 비탈 끝 핀에 튀어 순위가 자주 뒤집힌다 (범퍼를 두면 아래 비탈과 사이에 갇혀 계속 튄다) */
+function zigzag(): Board {
+  const segs = frame();
+  const bumpers: Circle[] = [];
+  const pegs: Circle[] = [];
+  for (let k = 0; k < 5; k++) {
+    const y = 250 + k * 110;
+    if (k % 2 === 0) { segs.push({ ax: 0, ay: y, bx: 265, by: y + 70 }); pegs.push({ x: 300, y: y + 88, r: 6 }); }
+    else { segs.push({ ax: W, ay: y, bx: W - 265, by: y + 70 }); pegs.push({ x: W - 300, y: y + 88, r: 6 }); }
+  }
+  for (let x = 40; x <= W - 40; x += 40) pegs.push({ x, y: 225, r: 4 });
+  bumpers.push({ x: 200, y: 770, r: 10 });
+  const spinners: Spinner[] = [
+    { cx: 120, cy: 795, len: 70, speed: 2.4, angle: 0, thick: 4 },
+    { cx: W - 120, cy: 795, len: 70, speed: -2.4, angle: Math.PI / 2, thick: 4 },
+  ];
+  const boosts: Boost[] = [{ x0: 160, y0: 790, x1: 240, y1: 815, ax: 0, ay: 1400 }];
+  return { segs, pegs, bumpers, disks: [], spinners, boosts, exitY: EXIT_Y };
+}
+
+/** 핀 숲 — 촘촘한 핀 사이를 튕기며 내려간다 (운이 크게 작용) */
+function forest(): Board {
+  const segs = frame();
+  const pegs: Circle[] = [];
+  for (let row = 0; row < 11; row++) {
+    const y = 240 + row * 46;
+    const off = row % 2 ? 22 : 0;
+    for (let x = 26 + off; x <= W - 22; x += 44) pegs.push({ x, y, r: 4.5 });
+  }
+  const bumpers: Circle[] = [
+    { x: 110, y: 400, r: 11 }, { x: W - 110, y: 400, r: 11 },
+    { x: 200, y: 560, r: 12 },
+    { x: 90, y: 700, r: 11 }, { x: W - 90, y: 700, r: 11 },
+  ];
+  const spinners: Spinner[] = [{ cx: 200, cy: 790, len: 100, speed: 1.8, angle: 0, thick: 4 }];
+  return { segs, pegs, bumpers, disks: [], spinners, boosts: [], exitY: EXIT_Y };
 }
 
 /** 구슬 수에 맞춘 반지름 — 적으면 크게(이름 글자가 보이게), 많으면 작게 */
