@@ -46,6 +46,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     ],
   },
   { name: '계정연결', description: '내 롤 계정을 롤부기 회원 정보에 연결' },
+  { name: '사용법', description: '롤부기 내전봇 명령어 안내' },
   {
     name: '최근', description: '최근 내전 결과',
     options: [{ type: ApplicationCommandOptionType.Integer, name: '판수', description: '기본 3판 (최대 5판)', min_value: 1, max_value: 5 }],
@@ -88,6 +89,8 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     client.on(Events.InteractionCreate, (i) => {
       if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
       else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch(() => undefined);
+      // 사용법은 물어본 사람에게만 보인다 (채널을 어지럽히지 않게)
+      else if (i.isChatInputCommand() && i.commandName === '사용법') void i.reply({ embeds: [this.help()], flags: MessageFlags.Ephemeral }).catch(() => undefined);
       else if (i.isChatInputCommand()) void this.command(i);
       else if (i.isButton() && i.customId === LINK_BUTTON) void i.showModal(this.linkModal()).catch(() => undefined);
       else if (i.isModalSubmit() && i.customId === LINK_MODAL) void this.linkSubmit(i);
@@ -193,6 +196,20 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ───────── 명령어 ─────────
+
+  private help() {
+    return brand(new EmbedBuilder(), `이 안내는 나에게만 보여요 · ${SITE}`)
+      .setTitle('📖 롤부기 내전봇 사용법')
+      .setColor(BRAND)
+      .setDescription('채팅창에 `/` 를 치면 명령어가 나와요. 내전 기록은 매일 새벽 2시에 모아요.')
+      .addFields(
+        { name: '/전적 `이름` `기간`', value: '내 내전 전적 — 승률 · KDA · MVP · 라인별 성적 · 많이 한 챔피언\n예) `/전적 이름:홍길동 기간:이번 달` (이름은 치면 자동완성)' },
+        { name: '/랭킹 `기준` `기간`', value: '승률 · 판수 · KDA · MVP 순위 10위까지\n승률 · KDA 는 5판 이상 뛴 회원만 · 기본은 이번 달 승률' },
+        { name: '/최근 `판수`', value: '최근 내전 결과 (기본 3판, 최대 5판) — 양 팀 챔피언 · KDA · MVP' },
+        { name: '/계정연결', value: '내 롤 계정을 회원 이름에 연결해요. 롤 아이디(이름#태그)와 회원 이름을 넣으면 끝\n연결해야 전적 · 랭킹에 내 기록이 잡혀요' },
+        { name: '자동 알림', value: '• 팀 짜기에서 「디스코드」 버튼을 누르면 팀 편성이 올라와요\n• 새벽 수집에서 새 판이 있으면 결과가 올라와요' },
+      );
+  }
 
   private async command(i: ChatInputCommandInteraction) {
     try {

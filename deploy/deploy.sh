@@ -12,13 +12,22 @@ main() {
   TAG="${1:-$(git rev-parse HEAD)}"
   export IMAGE_TAG="$TAG"
 
+  # 되돌릴 때 쓰게 지금 돌던 버전은 남긴다
+  PREV="$(docker inspect tj-labs-api --format '{{.Config.Image}}' 2>/dev/null | sed 's/.*://' || true)"
+
   echo "▶ 이미지 받기: $IMAGE_TAG"
   docker compose -f docker-compose.prod.yml pull api web
   echo "▶ 재시작"
   docker compose -f docker-compose.prod.yml up -d --no-build
   # nginx 는 bind mount 로 설정을 읽으므로 파일만 바뀌어도 reload 필요 (다운타임 X)
   docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload 2>/dev/null || true
+  # 이미지가 쌓이면 디스크와 도커 메모리를 먹는다 — 이번 버전과 직전 버전만 남기고 지운다
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep '/tj-labs-' | while read -r img; do
+    t="${img##*:}"
+    [ "$t" = "$IMAGE_TAG" ] || [ "$t" = "$PREV" ] || docker rmi "$img" >/dev/null 2>&1 || true
+  done
   docker image prune -f >/dev/null
+  docker builder prune -f >/dev/null 2>&1 || true
   docker compose -f docker-compose.prod.yml ps
 }
 
