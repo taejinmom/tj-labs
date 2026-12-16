@@ -3,11 +3,9 @@ import {
   Get,
   Post,
   Patch,
-  Delete,
   Body,
   Param,
   ParseIntPipe,
-  HttpCode,
 } from '@nestjs/common';
 import { MembersService } from './members.service';
 import { CreateMemberDto } from './dto/create-member.dto';
@@ -40,9 +38,5 @@ export class MembersController {
     return this.membersService.update(id, dto);
   }
 
-  @Delete(':id')
-  @HttpCode(204)
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.membersService.remove(id);
-  }
+  // 회원 삭제 API 제거됨 — 데이터 보존 정책. 탈퇴는 PATCH 로 status='LEFT' 전환만.
 }

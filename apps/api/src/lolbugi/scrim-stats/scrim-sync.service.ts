@@ -136,12 +136,23 @@ export class ScrimSyncService implements OnApplicationBootstrap, OnModuleDestroy
     this.progress = '서버 그룹 멤버 조회';
     const group = await client.groupMembers(code);
     // 증분 기준: 딥롤 그룹 통계의 개인별 내전 판수가 지난번보다 늘어난 계정만 훑는다
+    // 탈퇴한 회원(member.status='LEFT')에 매핑된 계정은 아예 수집하지 않음 (데이터는 보존, 더 이상 수집 X)
     const before = new Map(
-      (await this.prisma.lolAccount.findMany({ where: { inGroup: true }, select: { puuid: true, groupGames: true, scanDone: true, soloTierAt: true } }))
-        .map((a) => [a.puuid, a]),
+      (await this.prisma.lolAccount.findMany({
+        where: { inGroup: true, OR: [{ memberId: null }, { member: { status: { not: 'LEFT' } } }] },
+        select: { puuid: true, groupGames: true, scanDone: true, soloTierAt: true },
+      })).map((a) => [a.puuid, a]),
+    );
+    // 탈퇴 회원 puuid 는 target 제외용
+    const leftPuuids = new Set(
+      (await this.prisma.lolAccount.findMany({
+        where: { member: { status: 'LEFT' } },
+        select: { puuid: true },
+      })).map((a) => a.puuid),
     );
     const targets = new Set<string>();
     for (const g of group) {
+      if (leftPuuids.has(g.puu_id)) continue; // 탈퇴 회원 계정은 수집 대상 아님
       const prev = before.get(g.puu_id);
       if (!prev || !prev.scanDone || prev.groupGames !== g.cnt) targets.add(g.puu_id);
     }

@@ -9,7 +9,7 @@ import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
 import { SearchBox } from '@/components/search-box';
 import {
-  Empty, MoreMenu, PageHeader, Tabs, Tag, api, listCls, smBtn, tableBox, tableCls, useUrlState,
+  Empty, PageHeader, Tabs, Tag, listCls, smBtn, tableBox, tableCls, useUrlState,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
 import { tierRank, laneRank, laneLabel, normalizeTier } from '@/lib/lol';
@@ -73,21 +73,7 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
   const editHref = (m: Row) => `/lolbugi/admin/members/${m.id}?return=${back}`;
   const newHref = `/lolbugi/admin/members/new?return=${back}`;
 
-  const remove = async (m: Row) => {
-    const ok = await ask({
-      title: `${m.name}님을 삭제할까요?`,
-      body: '회비·참가비 기록이 있으면 삭제되지 않습니다. 그만둔 회원은 수정에서 탈퇴로 바꿔 주세요.',
-      ok: '삭제', danger: true,
-    });
-    if (ok === null) return;
-    try {
-      await api(`/api/lolbugi/members/${m.id}`, 'DELETE');
-      toast.success(`${m.name}님을 삭제했습니다`);
-      router.refresh();
-    } catch (e) {
-      toast.error('삭제하지 못했습니다', { description: (e as Error).message });
-    }
-  };
+  // 회원 데이터는 보존 정책 — 삭제 UI·API 제거됨. 그만둔 회원은 '탈퇴'로 상태 전환.
 
   const status = (m: Row) => (m.status === 'LEFT'
     ? <Tag>탈퇴{m.leftAt ? ` ${fmtDate(m.leftAt)}` : ''}</Tag>
@@ -101,7 +87,6 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
   const actions = (m: Row) => (
     <div className="flex justify-end gap-1.5">
       <a href={editHref(m)} className={smBtn}>수정</a>
-      <MoreMenu label={m.name} items={[{ label: '삭제', onClick: () => void remove(m), danger: true }]} />
     </div>
   );
 
