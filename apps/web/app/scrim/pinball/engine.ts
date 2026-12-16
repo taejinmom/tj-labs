@@ -1,7 +1,7 @@
 // 핀볼 물리 — 화면 크기와 무관한 고정 좌표(W×H)에서 계산하고, 그릴 때만 늘리고 줄인다.
 // 당첨은 구슬이 실제로 출구를 지난 순서로 정한다 (미리 뽑아 두고 연출만 하지 않는다).
 export const W = 400;
-export const H = 1000;
+export const H = 1300; // 중간 장애물 이후 깔때기까지 아래 공간을 300 더 — 구슬이 더 오래 굴러감
 const GRAVITY = 800;
 const STEP = 1 / 300;     // 고정 간격 — 프레임이 들쭉날쭉해도 결과가 튀지 않게
 const MAX_SPEED = 1000;   // 한 간격에 반지름보다 멀리 못 가게 (벽을 뚫고 나가지 않게)
@@ -10,7 +10,7 @@ const BALL_BOUNCE = 0.55;
 const BUMPER_KICK = 380;
 const STUCK_SPEED = 14;
 const STUCK_TIME = 2.2;   // 이만큼 거의 안 움직이면 살짝 튕겨 준다 (끼어서 영영 안 나오는 일 방지)
-const EXIT_Y = 955;
+const EXIT_Y = 1255; // H 증가(1000→1300)에 맞춰 +300
 
 export type Seg = { ax: number; ay: number; bx: number; by: number };
 export type Circle = { x: number; y: number; r: number; spin?: number };
@@ -29,15 +29,16 @@ export const MAPS = [
 export type MapId = (typeof MAPS)[number]['id'];
 
 function frame(): Seg[] {
+  // 깔때기와 출구는 H 증가(1000→1300)에 맞춰 +300 shift — 중간 장애물 이후 긴 낙하 구간이 생긴다
   return [
-    { ax: 0, ay: -400, bx: 0, by: 820 },          // 왼쪽 벽 (위로 넉넉히 — 튀어 올라도 안 빠지게)
-    { ax: W, ay: -400, bx: W, by: 820 },          // 오른쪽 벽
+    { ax: 0, ay: -400, bx: 0, by: 1120 },         // 왼쪽 벽 (위로 넉넉히 — 튀어 올라도 안 빠지게)
+    { ax: W, ay: -400, bx: W, by: 1120 },         // 오른쪽 벽
     { ax: 0, ay: 175, bx: 55, by: 205 },          // 벽에 붙어 내려가지 않게 안쪽으로 밀어 주는 턱
     { ax: W, ay: 175, bx: W - 55, by: 205 },
-    { ax: 0, ay: 820, bx: 182, by: 925 },         // 깔때기 — 출구 하나로 모아 한 줄로 나오게
-    { ax: W, ay: 820, bx: 218, by: 925 },
-    { ax: 182, ay: 925, bx: 182, by: 970 },
-    { ax: 218, ay: 925, bx: 218, by: 970 },
+    { ax: 0, ay: 1120, bx: 182, by: 1225 },       // 깔때기 — 출구 하나로 모아 한 줄로 나오게
+    { ax: W, ay: 1120, bx: 218, by: 1225 },
+    { ax: 182, ay: 1225, bx: 182, by: 1270 },
+    { ax: 218, ay: 1225, bx: 218, by: 1270 },
   ];
 }
 

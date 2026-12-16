@@ -15,13 +15,12 @@ import { MAPS, colorOf, type MapId } from './engine';
 const MAX_MARBLES = 300; // 이보다 많으면 판이 막히고 느려진다 — 무작위로 300개만 뽑아 굴린다
 
 export type PinballMember = RosterMember & { status?: string };
-type Period = 'month' | 'prev' | '30d' | 'all';
+// 최근 한 달 · 10판 이상만 — 핀볼은 참여 보상 추첨이라 활발한 사람만 대상
+type Period = '30d';
 const PERIODS: { id: Period; label: string }[] = [
-  { id: 'month', label: '이번 달' },
-  { id: 'prev', label: '지난달' },
   { id: '30d', label: '최근 30일' },
-  { id: 'all', label: '전체' },
 ];
+const MIN_GAMES = 10;
 type StatPlayer = { key: string; name: string; memberId: number | null; games: number; wins: number };
 type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number };
 
@@ -94,7 +93,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); document.body.style.overflow = ''; };
   }, [big]);
   const [mode, setMode] = useState<'record' | 'names'>('names');
-  const [period, setPeriod] = useState<Period>('month');
+  const [period, setPeriod] = useState<Period>('30d');
   const [winW, setWinW] = useState(2);
   const [loseW, setLoseW] = useState(1);
   const [stats, setStats] = useState<StatPlayer[] | null>(null);
@@ -123,7 +122,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     if (mode !== 'record') return;
     const ac = new AbortController();
     setLoading(true);
-    fetch(`/api/lolbugi/scrim-stats${period === 'all' ? '' : `?period=${period}`}`, { signal: ac.signal })
+    fetch(`/api/lolbugi/scrim-stats?period=${period}`, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((s: { players: StatPlayer[] }) => { setStats(s.players ?? []); setEdits({}); })
       .catch((e) => { if ((e as Error).name !== 'AbortError') { setStats([]); toast.error('내전 기록을 못 불러왔어요'); } })
@@ -138,7 +137,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1 }));
     }
     const fromStats = (stats ?? [])
-      .filter((p) => p.memberId != null && p.games > 0)
+      .filter((p) => p.memberId != null && p.games >= MIN_GAMES)
       .map((p) => ({
         key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false,
         left: statusOf.get(p.memberId!) === 'LEFT',
@@ -377,11 +376,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
 
               {mode === 'record' ? (
                 <>
-                  <div className="mb-2 grid grid-cols-4 gap-1">
-                    {PERIODS.map((p) => (
-                      <button key={p.id} type="button" className={`${seg(period === p.id)} !px-1 !py-1.5 text-xs`} onClick={() => setPeriod(p.id)}>{p.label}</button>
-                    ))}
-                  </div>
+                  <div className="mb-2 text-xs text-white/60">최근 30일 · {MIN_GAMES}판 이상만</div>
                   <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/70">
                     <label className="flex items-center gap-1">이긴 판
                       <input type="number" min={0} max={10} value={winW} onChange={(e) => { setWinW(Math.max(0, +e.target.value || 0)); setEdits({}); }}

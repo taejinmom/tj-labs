@@ -46,8 +46,9 @@ export default function PinballBoard({
         setSize({ w, h: (w * H) / W, view: window.innerHeight - 64 });
         return;
       }
-      const maxH = Math.max(460, window.innerHeight - 130);
-      const w = Math.min(box.clientWidth, (maxH * W) / H, 460);
+      // 기본은 작게 보여 준다 — 전체를 보려면 「크게 보기」 토글
+      const maxH = 520;
+      const w = Math.min(box.clientWidth, (maxH * W) / H, 300);
       setSize({ w, h: (w * H) / W, view: 0 });
     };
     fit();

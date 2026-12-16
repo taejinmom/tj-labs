@@ -6,6 +6,7 @@ import { ScrimStatsService } from './scrim-stats.service';
 import { ScrimScorecardService } from './scrim-scorecard.service';
 import { ScrimSyncService } from './scrim-sync.service';
 import { AdminJwtPayload, CurrentAdmin } from '../../auth/current-admin.decorator';
+import { Roles } from '../../auth/roles.decorator';
 
 class TeamSlotDto {
   @IsInt() memberId!: number;
@@ -101,6 +102,7 @@ export class ScrimStatsController {
 
   @Post('sync')
   @HttpCode(202)
+  @Roles('SUPER', 'ADMIN')
   startSync() {
     if (!this.sync.start()) throw new ConflictException('이미 수집 중입니다');
     return { started: true };

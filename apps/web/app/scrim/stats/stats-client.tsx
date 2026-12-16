@@ -238,6 +238,7 @@ export default function StatsClient({
   const router = useRouter();
   const url = useUrl();
   const [isSuper, setIsSuper] = useState(false);
+  const [canWrite, setCanWrite] = useState(false); // USER 는 쓰기 작업(새 기록 가져오기 등) 못 하게
   const [tabVis, setTabVis] = useState<Record<TabId, boolean>>(() =>
     TABS.reduce((acc, t) => ({ ...acc, [t.id]: true }), {} as Record<TabId, boolean>),
   );
@@ -285,7 +286,9 @@ export default function StatsClient({
       fetch('/api/settings/stats-tabs').then((r) => (r.ok ? r.json() : null)),
     ]).then(([me, tabs]) => {
       if (cancelled) return;
-      if (me?.user?.role === 'SUPER') setIsSuper(true);
+      const role = me?.user?.role;
+      if (role === 'SUPER') setIsSuper(true);
+      if (role === 'SUPER' || role === 'ADMIN') setCanWrite(true);
       if (tabs) setTabVis((prev) => ({ ...prev, ...tabs }));
     });
     return () => { cancelled = true; };
@@ -333,10 +336,12 @@ export default function StatsClient({
         }
         right={
         <div className="flex items-center gap-2">
-          <button type="button" onClick={startSync} disabled={syncing} className="scrim-ghost disabled:opacity-50">
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? `수집 중 · ${progress || '준비'}` : '새 기록 가져오기'}
-          </button>
+          {canWrite && (
+            <button type="button" onClick={startSync} disabled={syncing} className="scrim-ghost disabled:opacity-50">
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? `수집 중 · ${progress || '준비'}` : '새 기록 가져오기'}
+            </button>
+          )}
           {isSuper && (
             <button
               type="button"
