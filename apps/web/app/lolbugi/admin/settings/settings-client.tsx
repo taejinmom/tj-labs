@@ -80,18 +80,29 @@ const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: t
   { key: 'launcher', label: '검색형',       desc: '가운데 검색으로 회원·메뉴 바로 찾기',       Icon: Search },
 ];
 
+export type DiscordConfig = {
+  enabled: boolean;
+  channelId: string;
+  envChannelId: string;
+  resolvedChannelId: string;
+  hasToken: boolean;
+  botReady: boolean;
+};
+
 export default function SettingsClient({
   initial,
   initialLayout,
   initialPreviewers,
   initialRoles,
   admins,
+  initialDiscord,
 }: {
   initial: MenuVisibility;
   initialLayout: string;
   initialPreviewers: Record<string, number[]>;
   initialRoles: Record<string, string[]>;
   admins: AdminLite[];
+  initialDiscord: DiscordConfig | null;
 }) {
   const router = useRouter();
   const [vis, setVis] = useState<MenuVisibility>(initial);
@@ -119,6 +130,33 @@ export default function SettingsClient({
   const [layoutSaving, setLayoutSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // 디스코드 봇 설정 — 토큰은 .env, ON/OFF와 채널 ID 는 DB
+  const [discord, setDiscord] = useState<DiscordConfig | null>(initialDiscord);
+  const [discordChannel, setDiscordChannel] = useState(initialDiscord?.channelId ?? '');
+  const [discordDirty, setDiscordDirty] = useState(false);
+  const [discordSaving, setDiscordSaving] = useState(false);
+  const saveDiscord = async (next: Partial<{ enabled: boolean; channelId: string }>) => {
+    setDiscordSaving(true);
+    try {
+      const r = await fetch('/api/lolbugi/discord/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(next),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const updated = (await r.json()) as DiscordConfig;
+      setDiscord(updated);
+      setDiscordChannel(updated.channelId);
+      setDiscordDirty(false);
+      toast.success('디스코드 설정 저장됨');
+    } catch (err) {
+      toast.error('저장하지 못했습니다', { description: (err as Error).message });
+    } finally {
+      setDiscordSaving(false);
+    }
+  };
 
   const { ask, askUi } = useAsk();
 
@@ -225,6 +263,73 @@ export default function SettingsClient({
 
   return (
     <>
+      {/* 디스코드 봇 */}
+      {discord && (
+        <section className="mb-4 rounded-md border border-border bg-card p-4">
+          <h2 className="mb-1 text-sm font-semibold">디스코드 봇</h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            봇 토큰은 서버 환경변수에서 읽습니다 (보안). 여기서는 ON/OFF와 채널을 바꿉니다.
+          </p>
+          {/* 상태 요약 */}
+          <div className="mb-3 flex flex-wrap gap-1.5 text-xs">
+            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.hasToken ? 'ring-emerald-500/40 text-emerald-600' : 'ring-destructive/40 text-destructive'}`}>
+              토큰 {discord.hasToken ? '있음' : '없음'}
+            </span>
+            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.botReady ? 'ring-emerald-500/40 text-emerald-600' : 'ring-muted-foreground/30 text-muted-foreground'}`}>
+              봇 {discord.botReady ? '켜짐' : '꺼짐'}
+            </span>
+            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.resolvedChannelId ? 'ring-emerald-500/40 text-emerald-600' : 'ring-muted-foreground/30 text-muted-foreground'}`}>
+              채널 {discord.resolvedChannelId ? '설정됨' : '없음'}
+            </span>
+          </div>
+
+          {/* 토글 */}
+          <div className="mb-3 flex items-center justify-between rounded border border-border p-3">
+            <div>
+              <div className="text-sm font-medium">알림 보내기</div>
+              <div className="text-xs text-muted-foreground">OFF 시 팀 짜기·내전 결과를 디스코드에 보내지 않음 (봇은 계속 켜짐)</div>
+            </div>
+            <button
+              type="button"
+              disabled={discordSaving || !discord.hasToken}
+              onClick={() => void saveDiscord({ enabled: !discord.enabled })}
+              className={`inline-flex h-7 w-14 items-center rounded-full transition-colors ${discord.enabled ? 'bg-emerald-500' : 'bg-muted'} disabled:opacity-40`}
+            >
+              <span className={`h-5 w-5 rounded-full bg-background shadow transition-transform ${discord.enabled ? 'translate-x-8' : 'translate-x-1'}`} />
+            </button>
+          </div>
+
+          {/* 채널 ID */}
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              채널 ID
+              {discord.envChannelId && !discord.channelId && (
+                <span className="ml-1 text-muted-foreground/60">· 비우면 env 값({discord.envChannelId}) 사용</span>
+              )}
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="숫자 ID"
+                value={discordChannel}
+                onChange={(e) => { setDiscordChannel(e.target.value); setDiscordDirty(e.target.value !== discord.channelId); }}
+                className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm font-mono"
+              />
+              <button
+                type="button"
+                disabled={discordSaving || !discordDirty}
+                onClick={() => void saveDiscord({ channelId: discordChannel })}
+                className="btn-primary min-h-9 disabled:opacity-40"
+              >
+                <Save className="h-3.5 w-3.5" />
+                저장
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 홈 화면 모양 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold">홈 화면 모양</h2>

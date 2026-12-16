@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpException, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, HttpStatus, Patch, Post } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { Roles } from '../../auth/roles.decorator';
 import { DiscordService } from './discord.service';
 
 class TeamMemberDto {
@@ -13,6 +14,11 @@ class TeamPostDto {
   @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => TeamMemberDto) red!: TeamMemberDto[];
 }
 
+class UpdateDiscordConfigDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsString() @MaxLength(32) channelId?: string;
+}
+
 @Controller('lolbugi/discord')
 export class DiscordController {
   constructor(private readonly discord: DiscordService) {}
@@ -21,6 +27,19 @@ export class DiscordController {
   @Get('status')
   status() {
     return { enabled: this.discord.enabled };
+  }
+
+  /** SUPER 전용 — 봇 ON/OFF · 채널 ID 조회·변경 */
+  @Get('config')
+  @Roles('SUPER')
+  getConfig() {
+    return this.discord.getConfig();
+  }
+
+  @Patch('config')
+  @Roles('SUPER')
+  updateConfig(@Body() dto: UpdateDiscordConfigDto) {
+    return this.discord.updateConfig(dto);
   }
 
   @Post('teams')

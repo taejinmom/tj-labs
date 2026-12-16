@@ -6,13 +6,23 @@ import { requireSuper } from '@/lib/require-super';
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
 type MenuVisibility = Record<string, MenuStatus>;
 
+export type DiscordConfig = {
+  enabled: boolean;
+  channelId: string;
+  envChannelId: string;
+  resolvedChannelId: string;
+  hasToken: boolean;
+  botReady: boolean;
+};
+
 async function getData() {
-  const [visRes, layoutRes, prevRes, adminRes, rolesRes] = await Promise.all([
+  const [visRes, layoutRes, prevRes, adminRes, rolesRes, discordRes] = await Promise.all([
     serverFetch('/api/settings/menu-visibility'),
     serverFetch('/api/settings/home-layout'),
     serverFetch('/api/settings/menu-previewers'),
     serverFetch('/api/admins'),
     serverFetch('/api/settings/menu-roles'),
+    serverFetch('/api/lolbugi/discord/config'),
   ]);
   const roles: Record<string, string[]> = rolesRes.ok ? await rolesRes.json() : {};
   const previewers: Record<string, number[]> = prevRes.ok ? await prevRes.json() : {};
@@ -22,16 +32,17 @@ async function getData() {
     : { members: 'PUBLIC', fees: 'PUBLIC', events: 'PUBLIC', scrim: 'PUBLIC', stats: 'PREVIEW', ledger: 'PUBLIC' };
   const layoutJson = layoutRes.ok ? await layoutRes.json() : null;
   const layout: string = layoutJson?.layout ?? 'sidebar';
-  return { visibility, layout, previewers, admins, roles };
+  const discord: DiscordConfig | null = discordRes.ok ? await discordRes.json() : null;
+  return { visibility, layout, previewers, admins, roles, discord };
 }
 
 export default async function SettingsPage() {
   await requireSuper();
-  const { visibility, layout, previewers, admins, roles } = await getData();
+  const { visibility, layout, previewers, admins, roles, discord } = await getData();
   return (
     <main className="mx-auto max-w-3xl">
       <PageHeader title="설정" />
-      <SettingsClient initial={visibility} initialLayout={layout} initialPreviewers={previewers} initialRoles={roles} admins={admins} />
+      <SettingsClient initial={visibility} initialLayout={layout} initialPreviewers={previewers} initialRoles={roles} admins={admins} initialDiscord={discord} />
     </main>
   );
 }

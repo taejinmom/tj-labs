@@ -59,6 +59,9 @@ export type TeamPost = { title: string; blue: { name: string; lane?: string }[];
 export class DiscordService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DiscordService.name);
   private client: Client | null = null;
+  // DB 오버라이드 — SUPER 가 설정 화면에서 바꾼 값. 없으면 env fallback
+  private enabledOverride: boolean | null = null;
+  private channelIdOverride: string | null = null;
 
   constructor(
     private readonly config: ConfigService,
@@ -68,10 +71,59 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
 
   /** 알림을 보낼 수 있는지 — 화면이 「디스코드로 보내기」 버튼을 보일지 정한다 */
   get enabled() {
-    return !!this.client?.isReady() && !!this.config.get<string>('DISCORD_CHANNEL_ID');
+    const on = this.enabledOverride ?? true;
+    return on && !!this.client?.isReady() && !!this.resolveChannelId();
+  }
+
+  private resolveChannelId(): string | null {
+    return this.channelIdOverride ?? this.config.get<string>('DISCORD_CHANNEL_ID') ?? null;
+  }
+
+  async getConfig() {
+    return {
+      enabled: this.enabledOverride ?? true,
+      channelId: this.channelIdOverride ?? '',
+      envChannelId: this.config.get<string>('DISCORD_CHANNEL_ID') ?? '',
+      resolvedChannelId: this.resolveChannelId() ?? '',
+      hasToken: !!this.config.get<string>('DISCORD_BOT_TOKEN'),
+      botReady: !!this.client?.isReady(),
+    };
+  }
+
+  async updateConfig(opts: { enabled?: boolean; channelId?: string }) {
+    if (opts.enabled !== undefined) {
+      this.enabledOverride = opts.enabled;
+      await this.prisma.appSetting.upsert({
+        where: { key: 'discord.enabled' },
+        create: { key: 'discord.enabled', value: String(opts.enabled) },
+        update: { value: String(opts.enabled) },
+      });
+    }
+    if (opts.channelId !== undefined) {
+      const v = (opts.channelId || '').trim();
+      this.channelIdOverride = v || null;
+      if (v) {
+        await this.prisma.appSetting.upsert({
+          where: { key: 'discord.channelId' },
+          create: { key: 'discord.channelId', value: v },
+          update: { value: v },
+        });
+      } else {
+        await this.prisma.appSetting.deleteMany({ where: { key: 'discord.channelId' } });
+      }
+    }
+    return this.getConfig();
   }
 
   async onModuleInit() {
+    // DB 오버라이드 먼저 로드
+    try {
+      const e = await this.prisma.appSetting.findUnique({ where: { key: 'discord.enabled' } });
+      if (e) this.enabledOverride = e.value === 'true';
+      const c = await this.prisma.appSetting.findUnique({ where: { key: 'discord.channelId' } });
+      if (c?.value) this.channelIdOverride = c.value;
+    } catch { /* DB 미초기화 시 무시 */ }
+
     const token = this.config.get<string>('DISCORD_BOT_TOKEN');
     if (!token) { this.logger.log('디스코드 봇 꺼짐 — DISCORD_BOT_TOKEN 이 없습니다'); return; }
     const client = new Client({ intents: [GatewayIntentBits.Guilds] });
@@ -108,7 +160,9 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   // ───────── 알림 ─────────
 
   private async channel(): Promise<SendableChannels | null> {
-    const id = this.config.get<string>('DISCORD_CHANNEL_ID');
+    // enabledOverride 가 false 로 켜져 있으면 전송 자체를 중단한다 (토글 OFF)
+    if (this.enabledOverride === false) return null;
+    const id = this.resolveChannelId();
     if (!this.client?.isReady() || !id) return null;
     const ch = await this.client.channels.fetch(id).catch(() => null);
     return ch?.isSendable() ? ch : null;
