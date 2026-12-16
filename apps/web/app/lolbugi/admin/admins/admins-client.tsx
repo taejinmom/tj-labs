@@ -119,6 +119,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
               <select value={form.role} onChange={(e) => set({ role: e.target.value })} className="form-input">
                 <option value="ADMIN">ADMIN</option>
                 <option value="SUPER">SUPER</option>
+                <option value="USER">USER (보기 전용)</option>
               </select>
             </Field>
           </div>

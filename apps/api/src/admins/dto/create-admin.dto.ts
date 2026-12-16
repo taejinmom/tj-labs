@@ -7,7 +7,8 @@ import {
   Matches,
 } from 'class-validator';
 
-export const ADMIN_ROLES = ['ADMIN', 'SUPER'] as const;
+// SUPER 최고 관리자 · ADMIN 운영자 · USER 보기 전용(설정 → 메뉴에서 허용한 메뉴만, 입력은 서버가 막는다)
+export const ADMIN_ROLES = ['ADMIN', 'SUPER', 'USER'] as const;
 
 export class CreateAdminDto {
   @IsString()

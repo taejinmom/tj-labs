@@ -57,7 +57,7 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
   };
   const approve = async (r: AccessRequest) => {
     const ok = await ask({ title: `${r.name ?? r.email} 승인할까요?`, body: `${r.email}\nGoogle 로그인으로 관리 화면에 들어올 수 있게 됩니다.`, ok: '승인' });
-    if (ok !== null) await run(() => api(`/api/access-requests/${r.id}/approve`, 'POST', { role: 'ADMIN' }), `${r.email} 승인됨`);
+    if (ok !== null) await run(() => api(`/api/access-requests/${r.id}/approve`, 'POST', { role: 'USER' }), `${r.email} 승인됨`);
   };
   const reject = async (r: AccessRequest) => {
     const note = await ask({ title: `${r.name ?? r.email} 거절할까요?`, body: r.email, ok: '거절', danger: true, input: { label: '사유 (선택)' } });

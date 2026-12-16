@@ -84,11 +84,13 @@ export default function SettingsClient({
   initial,
   initialLayout,
   initialPreviewers,
+  initialRoles,
   admins,
 }: {
   initial: MenuVisibility;
   initialLayout: string;
   initialPreviewers: Record<string, number[]>;
+  initialRoles: Record<string, string[]>;
   admins: AdminLite[];
 }) {
   const router = useRouter();
@@ -98,6 +100,15 @@ export default function SettingsClient({
     setPrev((p) => {
       const cur = p[key] ?? [];
       return { ...p, [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
+    });
+    setDirty(true);
+  };
+  // 활성화 메뉴를 볼 수 있는 권한 — SUPER 는 늘 본다
+  const [roles, setRoles] = useState<Record<string, string[]>>(initialRoles);
+  const toggleRole = (key: string, role: string) => {
+    setRoles((r) => {
+      const cur = r[key] ?? ['ADMIN'];
+      return { ...r, [key]: cur.includes(role) ? cur.filter((x) => x !== role) : [...cur, role] };
     });
     setDirty(true);
   };
@@ -161,6 +172,16 @@ export default function SettingsClient({
         const data = await r2.json().catch(() => ({}));
         throw new Error(data.message || r2.statusText);
       }
+      const r3 = await fetch('/api/settings/menu-roles', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(roles),
+      });
+      if (!r3.ok) {
+        const data = await r3.json().catch(() => ({}));
+        throw new Error(data.message || r3.statusText);
+      }
       try { sessionStorage.removeItem('lolbugi.menus'); } catch { /* 상단 탭이 다시 확인하게 */ }
       toast.success('메뉴 상태를 저장했습니다');
       setDirty(false);
@@ -175,6 +196,7 @@ export default function SettingsClient({
   const handleReset = () => {
     setVis(initial);
     setPrev(initialPreviewers);
+    setRoles(initialRoles);
     setDirty(false);
   };
 
@@ -258,7 +280,7 @@ export default function SettingsClient({
       <section className="rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span><b className="text-foreground">활성화</b>: 모든 관리자</span>
+          <span><b className="text-foreground">활성화</b>: 고른 권한 (SUPER 는 늘)</span>
           <span><b className="text-foreground">미리보기</b>: 아래에서 고른 계정만</span>
           <span><b className="text-foreground">비활성화</b>: 아무도 못 봄 (SUPER 포함)</span>
         </div>
@@ -303,6 +325,26 @@ export default function SettingsClient({
                     );
                   })}
                 </div>
+                {cur === 'PUBLIC' && (
+                  <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
+                    <span className="mr-1 text-xs text-muted-foreground">볼 수 있는 권한</span>
+                    <span className="min-h-8 rounded-full bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">SUPER</span>
+                    {(['ADMIN', 'USER'] as const).map((role) => {
+                      const on = (roles[m.key] ?? ['ADMIN']).includes(role);
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => toggleRole(m.key, role)}
+                          aria-pressed={on}
+                          className={`min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`}
+                        >
+                          {role === 'ADMIN' ? 'ADMIN 운영자' : 'USER 보기 전용'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {cur === 'PREVIEW' && (
                   <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
                     <span className="mr-1 text-xs text-muted-foreground">미리보기할 계정</span>
@@ -316,7 +358,8 @@ export default function SettingsClient({
                           aria-pressed={on}
                           className={`min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`}
                         >
-                          {a.name || a.username}{a.role === 'SUPER' ? ' · SUPER' : ''}
+                          {a.name || a.username}
+                          <span className={`ml-1 text-[10px] ${on ? 'opacity-70' : 'opacity-60'}`}>{a.role}</span>
                         </button>
                       );
                     })}

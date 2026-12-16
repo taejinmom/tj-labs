@@ -79,6 +79,19 @@ export class SettingsController {
     return this.svc.setMenuPreviewers(body ?? {}, admin.username);
   }
 
+  /** 활성화 메뉴를 볼 수 있는 권한 — 값은 메뉴별 ['ADMIN','USER'] 중 고른 것 (SUPER 는 늘 봄) */
+  @Get('menu-roles')
+  @Roles('SUPER')
+  getMenuRoles() {
+    return this.svc.getMenuRoles();
+  }
+
+  @Patch('menu-roles')
+  @Roles('SUPER')
+  setMenuRoles(@Body() body: Record<string, unknown>, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.setMenuRoles(body ?? {}, admin.username);
+  }
+
   @Get('stats-tabs')
   @Public()
   getStatsTabs() {

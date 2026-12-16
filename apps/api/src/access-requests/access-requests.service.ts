@@ -24,7 +24,7 @@ export class AccessRequestsService {
     return this.prisma.accessRequest.count({ where: { status: 'PENDING' } });
   }
 
-  async approve(id: number, approverId: number, role: string = 'ADMIN') {
+  async approve(id: number, approverId: number, role: string = 'USER') {
     const req = await this.prisma.accessRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException(`Request ${id} not found`);
     if (req.status !== 'PENDING') {

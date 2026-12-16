@@ -24,12 +24,22 @@ export const ADMIN_MENUS: readonly MenuDef[] = [
   { key: 'ledger', href: '/lolbugi/admin/ledger', label: '장부' },
 ];
 
-// 운영 탭은 설정 화면이 있는 곳이라 끌 수 없다 (area 키 없음)
+// 운영 탭은 설정 화면이 있는 곳이라 설정에서 끌 수 없다 — area_admin 은 서버가 USER 에게만 닫는다
 export const SECTIONS = [
   { id: 'scrim', area: 'area_scrim', label: '내전', home: '/scrim', menus: SCRIM_MENUS },
   { id: 'league', area: 'area_league', label: '리그', home: '/league', menus: LEAGUE_MENUS },
-  { id: 'admin', area: null, label: '운영', home: '/lolbugi/admin', menus: ADMIN_MENUS },
+  { id: 'admin', area: 'area_admin', label: '운영', home: '/lolbugi/admin', menus: ADMIN_MENUS }, // area_admin 은 서버가 정함(USER 만 닫힘)
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
 export const visible = (m: MyMenus, key: string) => (m[key] ?? 'PUBLIC') !== 'HIDDEN';
+
+/** 이 계정의 첫 화면 — 내전 → 리그 → 운영 순, 아무것도 없으면 안내 화면 */
+export function homeOf(m: MyMenus): string {
+  for (const sec of SECTIONS) {
+    if (!visible(m, sec.area)) continue;
+    const to = sec.id === 'admin' ? sec.home : sec.menus.find((x) => visible(m, x.key))?.href;
+    if (to) return to;
+  }
+  return '/no-menu';
+}

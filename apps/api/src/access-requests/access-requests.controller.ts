@@ -40,7 +40,7 @@ export class AccessRequestsController {
     @Body() body: { role?: string },
     @CurrentAdmin() current: AdminJwtPayload,
   ) {
-    const role = body?.role ?? 'ADMIN';
+    const role = body?.role ?? 'USER'; // 새 가입자는 보기 전용으로 — 필요하면 관리자 관리에서 ADMIN 으로 올린다
     if (!(ADMIN_ROLES as readonly string[]).includes(role)) {
       throw new BadRequestException(`role 은 ${ADMIN_ROLES.join(', ')} 중 하나여야 합니다.`);
     }

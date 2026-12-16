@@ -65,9 +65,10 @@ export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }
   // 확인 전에는 숨겨 둔다 (안 보일 탭이 잠깐 나왔다 사라지지 않게)
   // 탭이 막혔거나 그 안에 보이는 메뉴가 하나도 없으면 탭도 뺀다
   const open = (id: Area, menu?: string) => {
-    if (!menu) return true;
-    if (menus == null || !visible(menus, menu)) return false;
-    return SECTIONS.find((x) => x.id === id)!.menus.some((x) => visible(menus, x.key));
+    if (menus == null) return !menu; // 메뉴를 받기 전엔 운영 탭만
+    const sec = SECTIONS.find((x) => x.id === id)!;
+    if (!visible(menus, sec.area)) return false;
+    return sec.id === 'admin' || sec.menus.some((x) => visible(menus, x.key));
   };
   const areas = AREAS.filter((a) => a.id === area || open(a.id, a.menu));
 

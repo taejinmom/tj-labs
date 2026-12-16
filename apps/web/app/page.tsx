@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { firstOf, getMyMenus } from '@/lib/menus-server';
+import { firstOf, getMyMenus, homeOf } from '@/lib/menus-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,5 +11,5 @@ export default async function RootPage() {
   // 마지막 탭이 이제 안 보이면(설정 → 메뉴) 보이는 탭으로
   const menus = await getMyMenus();
   if (area === 'league') { const to = firstOf(menus, 'league'); if (to) redirect(to); }
-  redirect(firstOf(menus, 'scrim') ?? '/lolbugi/admin');
+  redirect(homeOf(menus));
 }

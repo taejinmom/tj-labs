@@ -32,6 +32,12 @@ const DEFAULT_VISIBILITY: MenuVisibility = {
 };
 // 미리보기 계정 — 메뉴별 관리자 id. 아직 정한 적 없는 메뉴는 SUPER 계정이 미리보기한다 (예전 동작)
 const MENU_PREVIEW_KEY = 'menu.previewers';
+// 활성화 메뉴를 볼 수 있는 권한 — SUPER 는 늘 본다. 저장 안 된 메뉴는 ADMIN 만, 내전은 USER 도 (2026-12-16 박태진: USER 는 내전만 기본)
+const MENU_ROLES_KEY = 'menu.roles';
+export const GRANT_ROLES = ['ADMIN', 'USER'] as const;
+export type GrantRole = typeof GRANT_ROLES[number];
+export type MenuRoles = Record<MenuKey, GrantRole[]>;
+const USER_DEFAULT: readonly string[] = ['area_scrim', 'scrim', 'stats', 'captain', 'pinball', 'ladder'];
 export type MenuPreviewers = Record<MenuKey, number[]>;
 
 const MENU_VIS_KEY = 'menu.visibility';
@@ -129,12 +135,49 @@ export class SettingsService {
     return next;
   }
 
-  /** 이 계정에게 보이는 상태 — 미리보기 대상이 아니면 HIDDEN 으로 내려 준다 */
-  async getMyMenus(adminId: number): Promise<MenuVisibility> {
-    const [vis, prev] = await Promise.all([this.getMenuVisibility(), this.getMenuPreviewers()]);
-    const out = { ...vis };
-    for (const k of MENU_KEYS) if (vis[k] === 'PREVIEW' && !prev[k].includes(adminId)) out[k] = 'HIDDEN';
+  async getMenuRoles(): Promise<MenuRoles> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: MENU_ROLES_KEY } });
+    let saved: Record<string, unknown> = {};
+    try { saved = row ? (JSON.parse(row.value) as Record<string, unknown>) : {}; } catch { /* 깨진 값은 무시 */ }
+    const out = {} as MenuRoles;
+    for (const k of MENU_KEYS) {
+      const v = saved[k];
+      out[k] = Array.isArray(v)
+        ? GRANT_ROLES.filter((r) => v.includes(r))
+        : USER_DEFAULT.includes(k) ? ['ADMIN', 'USER'] : ['ADMIN'];
+    }
     return out;
+  }
+
+  async setMenuRoles(patch: Record<string, unknown>, updatedBy: string): Promise<MenuRoles> {
+    const next = await this.getMenuRoles();
+    for (const k of MENU_KEYS) {
+      const v = patch[k];
+      if (Array.isArray(v)) next[k] = GRANT_ROLES.filter((r) => v.includes(r));
+    }
+    await this.prisma.appSetting.upsert({
+      where: { key: MENU_ROLES_KEY },
+      create: { key: MENU_ROLES_KEY, value: JSON.stringify(next), updatedBy },
+      update: { value: JSON.stringify(next), updatedBy },
+    });
+    return next;
+  }
+
+  /** 이 계정에게 보이는 상태 — 활성화는 권한이 허용된 경우만, 미리보기는 고른 계정만, 나머지는 HIDDEN */
+  async getMyMenus(adminId: number): Promise<MenuVisibility> {
+    const [vis, prev, roles, me] = await Promise.all([
+      this.getMenuVisibility(), this.getMenuPreviewers(), this.getMenuRoles(),
+      this.prisma.admin.findUnique({ where: { id: adminId }, select: { role: true } }),
+    ]);
+    const role = me?.role ?? 'USER';
+    const out = { ...vis };
+    for (const k of MENU_KEYS) {
+      if (vis[k] === 'PREVIEW' && !prev[k].includes(adminId)) out[k] = 'HIDDEN';
+      if (vis[k] === 'PUBLIC' && role !== 'SUPER' && !roles[k].includes(role as GrantRole)) out[k] = 'HIDDEN';
+    }
+    // 운영 탭은 끌 수 없는 탭이라 키가 없다 — USER 는 운영 메뉴를 하나라도 받았을 때만 운영 탭을 본다
+    const adminOpen = role !== 'USER' || (['members', 'fees', 'events', 'ledger'] as const).some((k) => out[k] !== 'HIDDEN');
+    return { ...out, area_admin: adminOpen ? 'PUBLIC' : 'HIDDEN' } as MenuVisibility;
   }
 
   async canSee(key: MenuKey, adminId: number): Promise<boolean> {
