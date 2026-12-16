@@ -104,6 +104,35 @@ export function PageHeader({
   );
 }
 
+/** 화면 맨 위 큰 제목 카드 — 팀장 뽑기·핀볼·리그 화면이 같은 틀을 쓴다 (아이콘 · 큰 제목 · 한 줄 설명 · 오른쪽 버튼) */
+export function PageHero({
+  icon, eyebrow, title, sub, right, tone = 'from-sky-500/15 via-indigo-500/10 to-transparent',
+}: {
+  icon?: React.ReactNode;
+  eyebrow?: React.ReactNode;
+  title: string;
+  sub?: React.ReactNode;
+  right?: React.ReactNode;
+  tone?: string; // 오른쪽 위 은은한 빛 색
+}) {
+  return (
+    <header className="scrim-rise relative mb-4 overflow-hidden rounded-2xl bg-white/[0.03] p-5 ring-1 ring-inset ring-white/10 sm:p-7">
+      <div className={`pointer-events-none absolute inset-0 bg-gradient-to-bl ${tone}`} />
+      <div className="relative flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          {eyebrow && <div className="mb-1.5 text-xs font-bold tracking-wide text-white/55">{eyebrow}</div>}
+          <h1 className="scrim-title flex items-center gap-2.5 text-2xl font-black tracking-tight sm:text-4xl">
+            {icon && <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white ring-1 ring-inset ring-white/15 sm:h-11 sm:w-11">{icon}</span>}
+            {title}
+          </h1>
+          {sub && <div className="mt-2 text-sm text-white/70">{sub}</div>}
+        </div>
+        {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
+      </div>
+    </header>
+  );
+}
+
 export function Chip({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-white/60 ring-1 ring-inset ring-white/10 ${className}`}>

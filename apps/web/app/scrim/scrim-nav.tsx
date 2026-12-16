@@ -9,6 +9,8 @@ import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 const TABS = [
   { href: '/scrim', label: '팀 짜기' },
   { href: '/scrim/stats', label: '통계' },
+  { href: '/scrim/captain', label: '팀장 뽑기' },
+  { href: '/scrim/pinball', label: '핀볼' },
   { href: '/scrim/ladder', label: '사다리' },
 ];
 

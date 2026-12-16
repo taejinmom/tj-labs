@@ -122,6 +122,10 @@ export class AuditInterceptor implements NestInterceptor {
     if (EXCLUDE_PATHS.some((p) => path.startsWith(p))) {
       return next.handle();
     }
+    // 리그 화면의 자동 저장 — 조작할 때마다 오므로 기록하지 않는다 (만들기·지우기는 기록)
+    if (method === 'PUT' && /^\/api\/lolbugi\/leagues\/\d+$/.test(path.replace(/\?.*$/, ''))) {
+      return next.handle();
+    }
     if (method === 'GET' && EXCLUDE_GET_PATHS.some((p) => path.startsWith(p))) {
       return next.handle();
     }

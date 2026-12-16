@@ -1,0 +1,435 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, CircleDot, Copy, Play, Plus, RotateCcw, Trophy } from 'lucide-react';
+import { toast } from 'sonner';
+import { PageHero, Panel } from '../ui';
+import { readNames, type RosterMember } from '../roster';
+import PinballBoard, { pickAt, type Racer, type Rule } from './board';
+import { colorOf } from './engine';
+
+// 핀볼 룰렛 — 내전에 많이 나올수록(이길수록) 구슬이 많아지는 참여 보상 추첨.
+// 구슬 수는 기간 안 내전 기록으로 자동 계산하고, 굴리기 전에 사람별로 고칠 수 있다.
+// 당첨은 구슬이 실제로 출구를 지난 순서로 정한다.
+const MAX_MARBLES = 300; // 이보다 많으면 판이 막히고 느려진다 — 무작위로 300개만 뽑아 굴린다
+
+export type PinballMember = RosterMember & { status?: string };
+type Period = 'month' | 'prev' | '30d' | 'all';
+const PERIODS: { id: Period; label: string }[] = [
+  { id: 'month', label: '이번 달' },
+  { id: 'prev', label: '지난달' },
+  { id: '30d', label: '최근 30일' },
+  { id: 'all', label: '전체' },
+];
+type StatPlayer = { key: string; name: string; memberId: number | null; games: number; wins: number };
+type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number };
+
+/** 글을 클립보드로 — http 로 열었거나 막혀 있으면 예전 방식으로 한 번 더 */
+async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* 아래 방식으로 */ }
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.style.position = 'fixed';
+  el.style.opacity = '0';
+  document.body.appendChild(el);
+  el.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* 못 하면 직접 복사하게 */ }
+  el.remove();
+  return ok;
+}
+
+/** 구슬이 너무 많으면 전체 구슬 중에서 무작위로 cap 개만 (많이 가진 사람이 그만큼 많이 남는다) */
+function sample(counts: number[], cap: number): number[] {
+  const total = counts.reduce((s, c) => s + c, 0);
+  if (total <= cap) return counts;
+  const pool = counts.flatMap((c, i) => Array.from({ length: c }, () => i));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const out = counts.map(() => 0);
+  for (const o of pool.slice(0, cap)) out[o]++;
+  return out;
+}
+
+/** 대기 화면용 — 무작위 없이 비율대로 줄여 보여 준다 */
+function shrink(counts: number[], cap: number): number[] {
+  const total = counts.reduce((s, c) => s + c, 0);
+  if (total <= cap) return counts;
+  return counts.map((c) => Math.floor((c * cap) / total));
+}
+
+const seg = (on: boolean) =>
+  `rounded-lg px-2 py-2 text-sm transition-all ${on
+    ? 'bg-white/[0.12] font-semibold text-white ring-1 ring-inset ring-white/25'
+    : 'bg-white/[0.03] text-white/60 ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.07]'}`;
+
+export default function PinballClient({ members }: { members: PinballMember[] }) {
+  const [mode, setMode] = useState<'record' | 'names'>('record');
+  const [period, setPeriod] = useState<Period>('month');
+  const [winW, setWinW] = useState(2);
+  const [loseW, setLoseW] = useState(1);
+  const [stats, setStats] = useState<StatPlayer[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [withLeft, setWithLeft] = useState(false);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [edits, setEdits] = useState<Record<string, number>>({});
+  const [extra, setExtra] = useState<Row[]>([]);
+  const [addName, setAddName] = useState('');
+  const [addCount, setAddCount] = useState(1);
+  const [text, setText] = useState('');
+  const [rule, setRule] = useState<Rule>({ kind: 'first', n: 3 });
+
+  // 굴리기 상태
+  const [run, setRun] = useState<{ id: number; racers: Racer[]; capped: boolean; target: number } | null>(null);
+  const [arrivals, setArrivals] = useState<number[]>([]);
+  const [winner, setWinner] = useState<number | null>(null);
+  const [showWin, setShowWin] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const runCount = useRef(0);
+
+  // 기간을 바꾸면 그 기간 내전 기록을 다시 받는다 (통계 화면과 같은 계산)
+  useEffect(() => {
+    if (mode !== 'record') return;
+    const ac = new AbortController();
+    setLoading(true);
+    fetch(`/api/lolbugi/scrim-stats${period === 'all' ? '' : `?period=${period}`}`, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((s: { players: StatPlayer[] }) => { setStats(s.players ?? []); setEdits({}); })
+      .catch((e) => { if ((e as Error).name !== 'AbortError') { setStats([]); toast.error('내전 기록을 못 불러왔어요'); } })
+      .finally(() => { if (!ac.signal.aborted) setLoading(false); });
+    return () => ac.abort();
+  }, [mode, period]);
+
+  const statusOf = useMemo(() => new Map(members.map((m) => [m.id, m.status])), [members]);
+
+  const rows: Row[] = useMemo(() => {
+    if (mode === 'names') {
+      return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1 }));
+    }
+    const fromStats = (stats ?? [])
+      .filter((p) => p.memberId != null && p.games > 0)
+      .map((p) => ({
+        key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false,
+        left: statusOf.get(p.memberId!) === 'LEFT',
+        base: p.wins * winW + (p.games - p.wins) * loseW,
+      }))
+      .filter((r) => withLeft || !r.left)
+      .sort((a, b) => b.base - a.base || a.name.localeCompare(b.name, 'ko'));
+    return [...fromStats, ...extra];
+  }, [mode, text, members, stats, statusOf, winW, loseW, withLeft, extra]);
+
+  const countOf = (r: Row) => Math.max(0, Math.round(edits[r.key] ?? r.base));
+  const picked = rows.filter((r) => !off.has(r.key) && countOf(r) > 0);
+  const counts = picked.map(countOf);
+  const total = counts.reduce((s, c) => s + c, 0);
+  const rolled = Math.min(total, MAX_MARBLES);
+  const ruleOk = rule.kind !== 'nth' || (rule.n >= 1 && rule.n <= rolled);
+  const listKey = picked.map((r, i) => `${r.name}:${counts[i]}`).join('|');
+
+  // 대기 화면 — 지금 명단 그대로 위쪽에 구슬을 줄 세운다
+  const preview: Racer[] = useMemo(() => {
+    const c = shrink(counts, MAX_MARBLES);
+    return picked.map((r, i) => ({ name: r.name, color: colorOf(i), count: c[i] }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listKey]);
+
+  // 굴린 뒤 명단·기준을 바꾸면 대기로 돌아간다 (다른 명단의 결과가 남아 있지 않게)
+  const runKey = `${listKey}#${rule.kind}${rule.n}`;
+  const lastKey = useRef(runKey);
+  useEffect(() => {
+    if (lastKey.current !== runKey) { lastKey.current = runKey; reset(); }
+  }, [runKey]);
+
+  function reset() {
+    setRun(null); setArrivals([]); setWinner(null); setShowWin(false); setPaused(false);
+  }
+
+  const roll = () => {
+    if (!total) { toast.error('구슬이 있는 사람이 없어요'); return; }
+    const c = sample(counts, MAX_MARBLES);
+    const racers = picked.map((r, i) => ({ name: r.name, color: colorOf(i), count: c[i] }));
+    const sum = c.reduce((s, x) => s + x, 0);
+    runCount.current += 1;
+    setRun({ id: runCount.current, racers, capped: total > MAX_MARBLES, target: pickAt(rule, sum) });
+    setArrivals([]); setWinner(null); setShowWin(false); setPaused(false);
+  };
+
+  const addPerson = () => {
+    const name = addName.trim();
+    if (!name) return;
+    if (rows.some((r) => r.name === name)) { toast.error('이미 있는 이름이에요'); return; }
+    setExtra((xs) => [...xs, { key: `x:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: Math.max(1, addCount) }]);
+    setAddName('');
+  };
+
+  const copyList = async () => {
+    const lines = picked.map((r, i) => `${r.name} ${counts[i]}개`).join('\n');
+    if (await copy(lines)) toast.success('명단을 복사했어요');
+    else toast.error('복사하지 못했어요');
+  };
+
+  const racers = run?.racers ?? preview;
+  const runTotal = run ? run.racers.reduce((s, r) => s + r.count, 0) : 0;
+  const finished = run != null && arrivals.length >= runTotal;
+  const status = !run ? '대기 중' : finished ? '끝' : paused ? '멈춤' : '굴리는 중';
+  const ruleText = (r: Rule) => (r.kind === 'first' ? '첫 번째 도착' : r.kind === 'last' ? '마지막 도착' : `${r.n}번째 도착`);
+
+  return (
+    <>
+      <PageHero
+        icon={<CircleDot className="h-5 w-5" />}
+        eyebrow="롤부기 내전"
+        title="핀볼"
+        sub={`내전 한 판에 구슬이 쌓여요 · 이기면 ${winW}개, 지면 ${loseW}개`}
+        tone="from-pink-500/15 via-violet-500/10 to-transparent"
+      />
+
+      <details className="scrim-rise group mb-4 rounded-xl bg-white/[0.03] px-4 py-2.5 text-sm ring-1 ring-inset ring-white/10">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-white/80 [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" />
+          <b className="shrink-0 whitespace-nowrap text-white">어떻게 뽑나요</b>
+          <span className="truncate text-white/60">· 정한 순서로 출구를 지난 구슬의 주인이 당첨</span>
+        </summary>
+        <ul className="mt-2 list-disc space-y-1 pl-9 text-white/70">
+          <li>구슬 수는 고른 기간의 내전 기록으로 정해요 — 이긴 판 {winW}개, 진 판 {loseW}개. 사람별로 고칠 수 있어요.</li>
+          <li>구슬이 많을수록 당첨 확률이 높아요 (첫 번째 도착 기준 = 내 구슬 / 전체 구슬).</li>
+          <li>한 판에 {MAX_MARBLES}개까지 굴려요. 넘으면 전체 구슬 중에서 무작위로 {MAX_MARBLES}개만 뽑아요.</li>
+          <li>당첨 기준은 첫 번째 · 마지막 · N번째 도착 중에서 골라요. 당첨이 나오면 잠깐 멈추고, 「계속 보기」로 나머지를 볼 수 있어요.</li>
+        </ul>
+      </details>
+
+      <Panel
+        title="추첨판"
+        Icon={CircleDot}
+        delay={80}
+        className="!p-3 sm:!p-4"
+        right={
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-xs text-white/70">
+              <span className={`h-2 w-2 rounded-full ${status === '굴리는 중' ? 'animate-pulse bg-emerald-400' : status === '대기 중' ? 'bg-white/40' : status === '멈춤' ? 'bg-amber-300' : 'bg-sky-300'}`} />
+              {status}
+            </span>
+            <div className="flex rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/10" role="group" aria-label="속도">
+              {[1, 2, 3].map((v) => (
+                <button key={v} type="button" onClick={() => setSpeed(v)} aria-pressed={speed === v}
+                  className={`h-7 w-9 rounded-md text-xs tabular-nums ${speed === v ? 'bg-white/15 font-semibold text-white' : 'text-white/60 hover:text-white'}`}>
+                  ×{v}
+                </button>
+              ))}
+            </div>
+          </div>
+        }
+      >
+
+        <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+          {/* 왼쪽 — 당첨·도착 순서 (휴대폰에선 맨 아래) */}
+          <div className="order-3 grid content-start gap-3 lg:order-none">
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white/70">
+                <Trophy className="h-3.5 w-3.5 text-amber-300" /> 당첨 <span className="font-normal text-white/50">({ruleText(rule)})</span>
+              </h3>
+              {winner != null && run ? (
+                <p className="mt-2 truncate text-2xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
+              ) : (
+                <p className="mt-2 text-sm text-white/50">{run ? '구슬이 내려가는 중…' : '구슬을 굴리면 여기에 나와요'}</p>
+              )}
+            </div>
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <h3 className="mb-2 flex items-center justify-between text-xs font-semibold text-white/70">
+                도착 순서 <span className="tabular-nums text-white/50">{arrivals.length} / {run ? runTotal : Math.min(total, MAX_MARBLES)}</span>
+              </h3>
+              {arrivals.length === 0 ? (
+                <p className="text-xs text-white/45">아직 없음</p>
+              ) : (
+                <ol className="max-h-72 space-y-1 overflow-y-auto pr-1 text-sm">
+                  {arrivals.map((o, i) => {
+                    const hit = run && i + 1 === run.target;
+                    return (
+                      <li key={i} className={`flex items-center gap-2 ${hit ? 'font-bold text-white' : 'text-white/75'}`}>
+                        <span className="w-7 shrink-0 text-right text-xs tabular-nums text-white/45">{i + 1}</span>
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: run!.racers[o].color }} />
+                        <span className="truncate">{run!.racers[o].name}</span>
+                        {hit && <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+            {racers.length > 0 && (
+              <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+                <h3 className="mb-2 text-xs font-semibold text-white/70">구슬 색</h3>
+                <ul className="grid max-h-60 grid-cols-2 gap-x-3 gap-y-1 overflow-y-auto text-xs text-white/75 lg:grid-cols-1">
+                  {racers.map((r, i) => (
+                    <li key={i} className="flex min-w-0 items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
+                      <span className="truncate">{r.name}</span>
+                      <span className="ml-auto shrink-0 tabular-nums text-white/45">
+                        {run ? `${arrivals.filter((o) => o === i).length}/` : ''}{r.count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {/* 가운데 — 판 (휴대폰에선 맨 위) */}
+          <div className="order-1 lg:order-none">
+            <PinballBoard
+              racers={racers}
+              runId={run?.id ?? 0}
+              speed={speed}
+              paused={paused}
+              target={run?.target ?? 1}
+              onArrive={setArrivals}
+              onDecide={(o) => { setWinner(o); setShowWin(true); setPaused(true); }}
+              overlay={showWin && winner != null && run ? (
+                <div className="absolute inset-0 flex items-center justify-center p-4">
+                  <div className="scrim-pop w-full max-w-xs rounded-2xl bg-[#0b0d14]/95 p-6 text-center ring-1 ring-white/20 backdrop-blur">
+                    <Trophy className="mx-auto h-8 w-8 text-amber-300" />
+                    <p className="mt-2 text-xs text-white/65">{ruleText(rule)}</p>
+                    <p className="mt-1 break-all text-3xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
+                    <p className="mt-1 text-sm text-white/65">구슬 {run.racers[winner].count}개</p>
+                    <div className="mt-4 flex justify-center gap-2">
+                      <button type="button" disabled={finished} onClick={() => { setShowWin(false); setPaused(false); }} className="scrim-ghost !py-1.5 text-xs">계속 보기</button>
+                      <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost !py-1.5 text-xs">닫기</button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            />
+          </div>
+
+          {/* 오른쪽 — 설정 (휴대폰에선 판 바로 아래) */}
+          <div className="order-2 grid content-start gap-3 lg:order-none">
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-white/70">명단</h3>
+                <span className={`text-xs tabular-nums ${total > MAX_MARBLES ? 'font-semibold text-amber-200' : 'text-white/55'}`}>{picked.length}명 · 구슬 {total}개</span>
+              </div>
+              <div className="mb-2 grid grid-cols-2 gap-1.5">
+                <button type="button" className={seg(mode === 'record')} onClick={() => setMode('record')}>내전 기록</button>
+                <button type="button" className={seg(mode === 'names')} onClick={() => setMode('names')}>이름만 (1개씩)</button>
+              </div>
+
+              {mode === 'record' ? (
+                <>
+                  <div className="mb-2 grid grid-cols-4 gap-1">
+                    {PERIODS.map((p) => (
+                      <button key={p.id} type="button" className={`${seg(period === p.id)} !px-1 !py-1.5 text-xs`} onClick={() => setPeriod(p.id)}>{p.label}</button>
+                    ))}
+                  </div>
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/70">
+                    <label className="flex items-center gap-1">이긴 판
+                      <input type="number" min={0} max={10} value={winW} onChange={(e) => { setWinW(Math.max(0, +e.target.value || 0)); setEdits({}); }}
+                        className="scrim-input !w-12 !px-1.5 !py-0.5 text-center" />개</label>
+                    <label className="flex items-center gap-1">진 판
+                      <input type="number" min={0} max={10} value={loseW} onChange={(e) => { setLoseW(Math.max(0, +e.target.value || 0)); setEdits({}); }}
+                        className="scrim-input !w-12 !px-1.5 !py-0.5 text-center" />개</label>
+                    <label className="flex items-center gap-1">
+                      <input type="checkbox" checked={withLeft} onChange={(e) => setWithLeft(e.target.checked)} /> 나간 회원도
+                    </label>
+                  </div>
+                </>
+              ) : (
+                <textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  rows={5}
+                  placeholder={'이름을 줄바꿈 · 쉼표로 구분\n구인글(@이름) 그대로 붙여넣기도 가능'}
+                  className="scrim-input mb-2 text-sm leading-relaxed"
+                />
+              )}
+
+              {loading && mode === 'record' ? (
+                <p className="py-4 text-center text-xs text-white/50">불러오는 중…</p>
+              ) : rows.length === 0 ? (
+                <p className="py-4 text-center text-xs text-white/50">{mode === 'record' ? '이 기간에 내전 기록이 없어요' : '이름을 넣어 주세요'}</p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-white/[0.06] overflow-y-auto pr-1">
+                  {rows.map((r) => {
+                    const on = !off.has(r.key);
+                    const n = countOf(r);
+                    return (
+                      <li key={r.key} className={`flex items-center gap-1.5 py-1 text-sm ${on ? '' : 'opacity-40'}`}>
+                        <input type="checkbox" checked={on} aria-label={`${r.name} 넣기`}
+                          onChange={() => setOff((s) => { const t = new Set(s); if (t.has(r.key)) t.delete(r.key); else t.add(r.key); return t; })} />
+                        <span className="min-w-0 flex-1 truncate text-white" title={r.manual ? r.name : `${r.name} · ${r.games}판 ${r.wins}승`}>
+                          {r.name}
+                          {r.left && <span className="ml-1 text-xs text-white/50">(나감)</span>}
+                          {!r.manual && <span className="ml-1 text-[11px] tabular-nums text-white/45">{r.games}판 {r.wins}승</span>}
+                        </span>
+                        {mode === 'record' ? (
+                          <input type="number" min={0} max={300} value={n} aria-label={`${r.name} 구슬 수`}
+                            onChange={(e) => setEdits((x) => ({ ...x, [r.key]: Math.max(0, Math.min(300, +e.target.value || 0)) }))}
+                            className="scrim-input !w-14 shrink-0 !px-1.5 !py-0.5 text-center" />
+                        ) : (
+                          <span className="w-14 shrink-0 text-center text-xs text-white/60">1개</span>
+                        )}
+                        <span className="w-11 shrink-0 text-right text-[11px] tabular-nums text-white/55">
+                          {on && total ? `${((n / total) * 100).toFixed(1)}%` : '–'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {mode === 'record' && (
+                <div className="mt-2 flex items-center gap-1">
+                  <input value={addName} onChange={(e) => setAddName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addPerson(); }}
+                    placeholder="사람 추가 (이름)" className="scrim-input min-w-0 flex-1 !py-1 text-sm" />
+                  <input type="number" min={1} max={300} value={addCount} onChange={(e) => setAddCount(Math.max(1, +e.target.value || 1))}
+                    aria-label="추가할 사람 구슬 수" className="scrim-input !w-14 !px-1.5 !py-1 text-center text-sm" />
+                  <button type="button" onClick={addPerson} className="scrim-ghost !px-2 !py-1 text-xs" aria-label="사람 추가"><Plus className="h-3.5 w-3.5" /></button>
+                </div>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-white/50">
+                % 는 첫 번째 도착 기준 당첨 확률이에요.
+                {total > MAX_MARBLES && ` ${MAX_MARBLES}개를 넘어 무작위로 ${MAX_MARBLES}개만 굴려요.`}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <h3 className="mb-2 text-xs font-semibold text-white/70">당첨 기준</h3>
+              <div className="grid grid-cols-3 gap-1">
+                <button type="button" className={seg(rule.kind === 'first')} onClick={() => setRule((r) => ({ ...r, kind: 'first' }))}>첫 번째</button>
+                <button type="button" className={seg(rule.kind === 'last')} onClick={() => setRule((r) => ({ ...r, kind: 'last' }))}>마지막</button>
+                <button type="button" className={seg(rule.kind === 'nth')} onClick={() => setRule((r) => ({ ...r, kind: 'nth' }))}>N번째</button>
+              </div>
+              {rule.kind === 'nth' && (
+                <label className="mt-2 flex items-center gap-2 text-sm text-white/70">
+                  <input type="number" min={1} value={rule.n} onChange={(e) => setRule((r) => ({ ...r, n: Math.max(1, +e.target.value || 1) }))}
+                    className="scrim-input !w-20 !px-2 !py-1 text-center" />
+                  번째로 도착한 구슬
+                </label>
+              )}
+              {!ruleOk && <p className="mt-2 text-xs text-amber-200">굴릴 구슬 수({rolled}개)보다 클 수 없어요</p>}
+              {rule.kind === 'last' && <p className="mt-2 text-[11px] text-white/50">구슬이 다 나와야 정해져요.</p>}
+            </div>
+
+            <button type="button" onClick={roll} disabled={!total || !ruleOk} className="scrim-btn w-full !py-3.5 text-base">
+              {run ? <><RotateCcw className="h-4 w-4" /> 다시 굴리기</> : <><Play className="h-4 w-4" /> 구슬 굴리기</>}
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={copyList} disabled={!total} className="scrim-ghost !py-2 text-xs">
+                <Copy className="h-3.5 w-3.5" /> 명단 복사
+              </button>
+              <button type="button" onClick={reset} disabled={!run} className="scrim-ghost !py-2 text-xs">처음으로</button>
+            </div>
+            {paused && !showWin && run && !finished && (
+              <button type="button" onClick={() => setPaused(false)} className="scrim-ghost !py-2 text-xs">
+                <Play className="h-3.5 w-3.5" /> {winner != null ? '계속 보기' : '이어서'}
+              </button>
+            )}
+            {run?.capped && <p className="text-[11px] text-amber-200">구슬이 {total}개라 무작위로 {MAX_MARBLES}개만 굴렸어요.</p>}
+          </div>
+        </div>
+      </Panel>
+    </>
+  );
+}

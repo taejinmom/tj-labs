@@ -325,3 +325,15 @@ model ScrimSyncLog {
 
   @@map("scrim_sync_logs")
 }
+
+// 리그전 (시험 중 — SUPER 만). 선수·팀·경매·드래프트·대진표를 한 덩어리 JSON 으로 저장한다
+// 화면이 자주 바뀌는 시험 단계라 표를 쪼개지 않는다
+model League {
+  id        Int      @id @default(autoincrement())
+  name      String
+  data      String   @default("{}") // JSON stringified
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("leagues")
+}
