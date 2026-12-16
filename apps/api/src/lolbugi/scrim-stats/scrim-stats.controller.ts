@@ -1,5 +1,5 @@
-import { Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsArray, IsBoolean, IsInt, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ScrimStatsService } from './scrim-stats.service';
@@ -24,6 +24,11 @@ class LinkDto {
 }
 class DepartedDto {
   @IsBoolean() departed!: boolean;
+}
+class UpdateInternalTierDto {
+  @IsOptional() @IsString() @MaxLength(20) internalTier?: string | null;
+  @IsOptional() @IsString() @MaxLength(20) currentTier?: string | null;
+  @IsOptional() @IsBoolean() locked?: boolean;
 }
 
 @Controller('lolbugi/scrim-stats')
@@ -88,6 +93,23 @@ export class ScrimStatsController {
   @Get('top-players')
   topPlayers() {
     return this.stats.topPlayersThisMonth(10);
+  }
+
+  /** 내부티어 수정 — SUPER·ADMIN 은 항상, USER 는 이번 달 Top 10 만 */
+  @Patch('internal-tier/:memberId')
+  async setInternalTier(
+    @Param('memberId') memberIdStr: string,
+    @Body() dto: UpdateInternalTierDto,
+    @CurrentAdmin() admin: AdminJwtPayload,
+  ) {
+    const memberId = Number(memberIdStr);
+    if (!Number.isFinite(memberId)) throw new BadRequestException('memberId');
+    const privileged = admin.role === 'SUPER' || admin.role === 'ADMIN';
+    if (!privileged) {
+      const allowed = await this.stats.isTopPlayer(admin.sub);
+      if (!allowed) throw new ForbiddenException('이번 달 Top 10 플레이어만 수정할 수 있습니다');
+    }
+    return this.stats.setInternalTier(memberId, dto);
   }
 
   @Patch('accounts/:puuid')

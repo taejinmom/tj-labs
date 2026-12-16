@@ -7,6 +7,7 @@ export type MenuDef = { key: string; href: string; label: string };
 export const SCRIM_MENUS: readonly MenuDef[] = [
   { key: 'scrim', href: '/scrim', label: '팀 짜기' },
   { key: 'stats', href: '/scrim/stats', label: '통계' },
+  { key: 'tiers', href: '/scrim/tiers', label: '티어 지정' },
   { key: 'captain', href: '/scrim/captain', label: '팀장 뽑기' },
   { key: 'pinball', href: '/scrim/pinball', label: '핀볼' },
   { key: 'ladder', href: '/scrim/ladder', label: '사다리' },

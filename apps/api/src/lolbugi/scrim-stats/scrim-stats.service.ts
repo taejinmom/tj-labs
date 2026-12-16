@@ -852,4 +852,36 @@ export class ScrimStatsService {
     const top = await this.topPlayersThisMonth(10);
     return top.some((t) => t.memberId === admin.memberId);
   }
+
+  /** 라인 지정자가 쓰는 내부티어·현재티어 변경. internalTier='' 는 삭제 */
+  async setInternalTier(
+    memberId: number,
+    dto: { internalTier?: string | null; currentTier?: string | null; locked?: boolean },
+  ) {
+    const member = await this.prisma.member.findUnique({ where: { id: memberId }, select: { id: true } });
+    if (!member) throw new Error(`member ${memberId} not found`);
+    if (dto.currentTier !== undefined) {
+      const v = dto.currentTier?.trim() || null;
+      await this.prisma.member.update({ where: { id: memberId }, data: { currentTier: v } });
+    }
+    if (dto.internalTier !== undefined) {
+      const v = (dto.internalTier ?? '').trim();
+      if (v === '') {
+        await this.prisma.internalTier.deleteMany({ where: { memberId } });
+      } else {
+        const lock = dto.locked === undefined ? {} : { locked: dto.locked };
+        await this.prisma.internalTier.upsert({
+          where: { memberId },
+          create: { memberId, internalTier: v, locked: dto.locked ?? true },
+          update: { internalTier: v, ...lock },
+        });
+      }
+    } else if (dto.locked !== undefined) {
+      await this.prisma.internalTier.updateMany({ where: { memberId }, data: { locked: dto.locked } });
+    }
+    return this.prisma.member.findUnique({
+      where: { id: memberId },
+      include: { internalTier: true },
+    });
+  }
 }
