@@ -6,7 +6,7 @@ import { useTheme } from "next-themes"
 import { toast, Toaster as Sonner, useSonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-// 알림 지우기 — 되돌리기 버튼이 있는 알림은 누를 시간이 필요해 자동·바깥 클릭으로 지우지 않는다(5초 뒤 사라짐)
+// 알림 지우기 — 되돌리기 버튼이 있는 알림은 누를 시간이 필요해 자동으로는 바로 지우지 않는다(5초 뒤 사라짐). 바깥을 누르면 모두 지운다
 const keep = (t: object) => "action" in t && !!t.action
 
 /** sonner 는 마우스가 알림 위에 있으면 시간이 멈춰 계속 남는다 — 그래서 시간을 직접 재고, 화면을 누르면 바로 지운다 */
@@ -33,7 +33,7 @@ function useQuickDismiss() {
         if (!el.closest("button")) toast.dismiss() // 되돌리기 버튼은 제 할 일을 하게 둔다
         return
       }
-      for (const t of toast.getToasts()) if (!keep(t)) toast.dismiss(t.id)
+      toast.dismiss() // 다른 곳을 누르면 되돌리기 알림까지 모두 지운다 (위 탭을 가리고 남지 않게)
     }
     document.addEventListener("pointerdown", onDown, true)
     return () => document.removeEventListener("pointerdown", onDown, true)
@@ -77,8 +77,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       duration={5000}
       position={scrim ? "top-center" : "bottom-center"}
-      offset={scrim ? 12 : 76}
-      mobileOffset={scrim ? 12 : 76}
+      // 내전 화면은 위쪽 메뉴·탭 줄 아래에 띄운다 (넓은 화면 한 줄 ≈ 56px, 휴대폰 두 줄 ≈ 104px)
+      offset={scrim ? 64 : 76}
+      mobileOffset={scrim ? 112 : 76}
       toastOptions={{
         style: { fontSize: 14 },
         classNames: {

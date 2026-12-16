@@ -82,6 +82,9 @@ function inPeriod(period: string | undefined, now = Date.now()): ((at: Date) => 
   return null;
 }
 
+// 내전이 아닌 판 — 딥롤 매치 이름으로 통계·티어·디스코드에서 뺀다 (2026-12-16 박태진: 「롤부기 외전」 제외)
+export const EXCLUDED_MATCH_NAMES = ['롤부기 외전'];
+
 @Injectable()
 export class ScrimStatsService {
   private readonly logger = new Logger(ScrimStatsService.name);
@@ -99,7 +102,8 @@ export class ScrimStatsService {
   async load() {
     const [matches, accounts, members] = await Promise.all([
       this.prisma.scrimMatch.findMany({
-        where: { remake: false },
+        // 이름 없는 판은 남기고(NOT IN 은 이름 없는 판까지 빼 버린다), 통계에서 뺄 판만 거른다
+        where: { remake: false, OR: [{ name: null }, { name: { notIn: EXCLUDED_MATCH_NAMES } }] },
         orderBy: { playedAt: 'asc' },
         include: { players: true },
       }),
