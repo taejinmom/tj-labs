@@ -253,7 +253,9 @@ export class Sim {
       } else m.still = 0;
       if (m.y > this.board.exitY) {
         m.done = true;
-        this.arrivals.push(m.owner);
+        // 같은 주인의 공은 한 번만 순위에 올린다 (같은 사람이 공을 여러 개 가지고 있어도 중복 당첨 X).
+        // 공은 사라지지만 순위(arrivals)에는 안 쌓임.
+        if (!this.arrivals.includes(m.owner)) this.arrivals.push(m.owner);
       }
     }
   }
