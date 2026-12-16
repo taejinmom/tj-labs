@@ -30,6 +30,9 @@ class UpdateInternalTierDto {
   @IsOptional() @IsString() @MaxLength(20) currentTier?: string | null;
   @IsOptional() @IsBoolean() locked?: boolean;
 }
+class SetTop10Dto {
+  @IsArray() @IsInt({ each: true }) memberIds!: number[];
+}
 
 @Controller('lolbugi/scrim-stats')
 export class ScrimStatsController {
@@ -89,10 +92,23 @@ export class ScrimStatsController {
     return this.stats.accounts({ includeOutOfGroup: all === '1' || all === 'true' });
   }
 
-  /** 이번 달 Top 10 플레이어 — 리스트 조회 (로그인한 누구나 볼 수 있음) */
+  /** 이번 달 자동 집계 Top 10 — 지정 참고용 (지정 저장은 별도) */
   @Get('top-players')
   topPlayers() {
     return this.stats.topPlayersThisMonth(10);
+  }
+
+  /** 수동 지정된 Top 10 memberId — 핀볼 공 개수·티어 지정 메뉴 기준 */
+  @Get('top-players/designated')
+  getDesignatedTop10() {
+    return this.stats.getDesignatedTop10().then((ids) => ({ memberIds: ids }));
+  }
+
+  @Patch('top-players/designated')
+  @Roles('SUPER', 'ADMIN')
+  async setDesignatedTop10(@Body() dto: SetTop10Dto, @CurrentAdmin() admin: AdminJwtPayload) {
+    const ids = await this.stats.setDesignatedTop10(dto.memberIds ?? [], admin.name ?? admin.username);
+    return { memberIds: ids };
   }
 
   /** 내부티어 수정 — SUPER·ADMIN 은 항상, USER 는 이번 달 Top 10 만 */

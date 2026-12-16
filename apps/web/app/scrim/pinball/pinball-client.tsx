@@ -97,6 +97,37 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   }, [big]);
   const [mode, setMode] = useState<'record' | 'names'>('names');
   const [period, setPeriod] = useState<Period>('month');
+  // Top 10 수동 지정 (ADMIN+ 만 수정 가능)
+  const [canAdmin, setCanAdmin] = useState(false);
+  const [designated, setDesignated] = useState<number[]>([]);
+  const [autoTop, setAutoTop] = useState<{ memberId: number; name: string; games: number }[]>([]);
+  const [desigSaving, setDesigSaving] = useState(false);
+  useEffect(() => {
+    fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const role = d?.user?.role;
+      if (role === 'SUPER' || role === 'ADMIN') setCanAdmin(true);
+    }).catch(() => {});
+    fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d?.memberIds)) setDesignated(d.memberIds); }).catch(() => {});
+    fetch('/api/lolbugi/scrim-stats/top-players').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d)) setAutoTop(d); }).catch(() => {});
+  }, []);
+  const toggleDesignated = (id: number) => {
+    setDesignated((xs) => xs.includes(id) ? xs.filter((x) => x !== id) : xs.length < 10 ? [...xs, id] : xs);
+  };
+  const saveDesignated = async () => {
+    setDesigSaving(true);
+    try {
+      const r = await fetch('/api/lolbugi/scrim-stats/top-players/designated', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+        body: JSON.stringify({ memberIds: designated }),
+      });
+      if (!r.ok) throw new Error(`${r.status}`);
+      const d = await r.json();
+      setDesignated(d.memberIds ?? []);
+      toast.success(`Top 10 저장됨 · ${d.memberIds?.length ?? 0}명`);
+    } catch (e) {
+      toast.error('저장 실패', { description: (e as Error).message });
+    } finally { setDesigSaving(false); }
+  };
   const [winW, setWinW] = useState(1);
   const [loseW, setLoseW] = useState(1);
   const [stats, setStats] = useState<StatPlayer[] | null>(null);
@@ -221,6 +252,41 @@ export default function PinballClient({ members }: { members: PinballMember[] })
         sub={mode === 'record' ? '이번 달 Top 10 등급 — 1위 5개 · 2~5위 3개 · 6~10위 2개 · 그 외 1개' : '명단 한 줄당 구슬 1개'}
         tone="from-pink-500/15 via-violet-500/10 to-transparent"
       />
+
+      {canAdmin && (
+        <details className="scrim-rise group mb-3 rounded-xl bg-amber-500/[0.05] px-4 py-2.5 text-sm ring-1 ring-inset ring-amber-400/20">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-amber-200 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" />
+            <b className="shrink-0 whitespace-nowrap">Top 10 지정 (운영진)</b>
+            <span className="truncate text-amber-200/70">· 지금 지정 {designated.length}명 · 티어 지정 메뉴 접근 권한</span>
+          </summary>
+          <div className="mt-3 space-y-2 text-xs text-white/80">
+            <div className="text-white/60">이번 달 자동 집계 결과를 참고해서 체크해 주세요 (최대 10명)</div>
+            <div className="max-h-56 overflow-y-auto divide-y divide-white/[0.06]">
+              {autoTop.length === 0 ? (
+                <div className="py-3 text-center text-white/40">이번 달 자동 집계가 비어 있어요 (내전 데이터 쌓이면 보임)</div>
+              ) : autoTop.map((p, i) => {
+                const picked = designated.includes(p.memberId);
+                return (
+                  <label key={p.memberId} className={`flex items-center gap-2 px-2 py-1.5 ${picked ? 'bg-emerald-500/10' : ''}`}>
+                    <input type="checkbox" checked={picked} onChange={() => toggleDesignated(p.memberId)} className="h-4 w-4" />
+                    <span className="w-6 text-white/50 tabular-nums">{i + 1}.</span>
+                    <span className="flex-1 font-semibold">{p.name}</span>
+                    <span className="text-white/50 tabular-nums">{p.games}판</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-white/40">현재 지정: {designated.length}/10</span>
+              <button type="button" onClick={() => void saveDesignated()} disabled={desigSaving}
+                className="rounded-md bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/40 disabled:opacity-40">
+                {desigSaving ? '저장 중...' : 'Top 10 저장'}
+              </button>
+            </div>
+          </div>
+        </details>
+      )}
 
       <details className="scrim-rise group mb-4 rounded-xl bg-white/[0.03] px-4 py-2.5 text-sm ring-1 ring-inset ring-white/10">
         <summary className="flex cursor-pointer list-none items-center gap-2 text-white/80 [&::-webkit-details-marker]:hidden">

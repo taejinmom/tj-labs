@@ -38,7 +38,8 @@ const MENU_ROLES_KEY = 'menu.roles';
 export const GRANT_ROLES = ['ADMIN', 'USER'] as const;
 export type GrantRole = typeof GRANT_ROLES[number];
 export type MenuRoles = Record<MenuKey, GrantRole[]>;
-const USER_DEFAULT: readonly string[] = ['area_scrim', 'scrim', 'stats', 'captain', 'pinball', 'ladder'];
+// USER 기본 노출 메뉴 — 핀볼은 ADMIN+ 전용 (Top10 지정 기능 때문에)
+const USER_DEFAULT: readonly string[] = ['area_scrim', 'scrim', 'stats', 'captain', 'ladder'];
 export type MenuPreviewers = Record<MenuKey, number[]>;
 
 const MENU_VIS_KEY = 'menu.visibility';
@@ -187,24 +188,14 @@ export class SettingsService {
     return { ...out, area_admin: adminOpen ? 'PUBLIC' : 'HIDDEN' } as MenuVisibility;
   }
 
-  /** 이번 달(달력 KST) 가장 많이 한 Top 10 안에 들어 있는지 — 핀볼·티어 지정 메뉴 공통 기준 */
+  /** ADMIN+ 가 '핀볼'에서 수동 지정한 Top 10 리스트 안에 들어 있는지 — AppSetting 'top10.members' */
   private async isTopPlayerThisMonth(memberId: number): Promise<boolean> {
-    const now = new Date();
-    const kst = new Date(now.getTime() + 9 * 3600_000);
-    const monthStartUtc = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), 1) - 9 * 3600_000;
-    const since = new Date(monthStartUtc);
-    const rows = await this.prisma.scrimPlayer.findMany({
-      where: { match: { playedAt: { gte: since } } },
-      select: { account: { select: { memberId: true } } },
-    });
-    const counts = new Map<number, number>();
-    for (const r of rows) {
-      const mid = r.account?.memberId;
-      if (!mid) continue;
-      counts.set(mid, (counts.get(mid) ?? 0) + 1);
-    }
-    const top10Ids = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([mid]) => mid);
-    return top10Ids.includes(memberId);
+    const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
+    if (!row?.value) return false;
+    try {
+      const v = JSON.parse(row.value);
+      return Array.isArray(v) && v.includes(memberId);
+    } catch { return false; }
   }
 
   async canSee(key: MenuKey, adminId: number): Promise<boolean> {

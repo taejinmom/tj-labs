@@ -845,12 +845,36 @@ export class ScrimStatsService {
       .slice(0, limit);
   }
 
-  /** 지정 Admin 이 이번 달 Top 10 안에 들었는지 — 내부티어 수정 권한 체크용 */
+  /** 지정 Admin 이 Top 10 안에 들었는지 — AppSetting 'top10.members' 수동 지정 기준 */
   async isTopPlayer(adminId: number): Promise<boolean> {
     const admin = await this.prisma.admin.findUnique({ where: { id: adminId }, select: { memberId: true } });
     if (!admin?.memberId) return false;
-    const top = await this.topPlayersThisMonth(10);
-    return top.some((t) => t.memberId === admin.memberId);
+    const ids = await this.getDesignatedTop10();
+    return ids.includes(admin.memberId);
+  }
+
+  /** ADMIN+ 가 수동 지정한 Top10 memberId 리스트 — 핀볼 공 개수·티어 지정 권한 모두 이걸 참조 */
+  async getDesignatedTop10(): Promise<number[]> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
+    if (!row?.value) return [];
+    try { const v = JSON.parse(row.value); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)).slice(0, 10) : []; }
+    catch { return []; }
+  }
+
+  async setDesignatedTop10(memberIds: number[], updatedBy: string): Promise<number[]> {
+    // 중복 제거·최대 10명·유효 memberId 만
+    const uniq = [...new Set(memberIds.filter((x) => Number.isInteger(x) && x > 0))].slice(0, 10);
+    const existing = uniq.length > 0
+      ? await this.prisma.member.findMany({ where: { id: { in: uniq }, status: 'ACTIVE' }, select: { id: true } })
+      : [];
+    const valid = existing.map((m) => m.id);
+    const next = uniq.filter((id) => valid.includes(id));
+    await this.prisma.appSetting.upsert({
+      where: { key: 'top10.members' },
+      create: { key: 'top10.members', value: JSON.stringify(next), updatedBy },
+      update: { value: JSON.stringify(next), updatedBy },
+    });
+    return next;
   }
 
   /** 라인 지정자가 쓰는 내부티어·현재티어 변경. internalTier='' 는 삭제 */
