@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Trophy, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHero, TierChip } from '../scrim/ui';
+import SearchSelect from '../scrim/search-select';
 import { tierRank } from '@/lib/lol';
 import { captainIds, makeTeams, setCaptain, teamOf, uid, type LeagueData, type Player } from './model';
 import { useLeague, type Member } from './store';
@@ -163,10 +164,14 @@ function Teams({ d }: { d: LeagueData }) {
             className="scrim-input !w-32"
             aria-label="팀 이름"
           />
-          <select value={t.captain ?? ''} onChange={(e) => update((x) => setCaptain(x, t.id, e.target.value || null))} className="scrim-input" aria-label="팀장">
-            <option value="">팀장 없음</option>
-            {sorted.map((p) => <option key={p.id} value={p.id}>{p.name}{p.tier ? ` · ${p.tier}` : ''}</option>)}
-          </select>
+          <SearchSelect
+            options={sorted.map((p) => ({ value: p.id, label: p.name, sub: p.tier ?? undefined }))}
+            value={t.captain ?? ''}
+            onChange={(v) => update((x) => setCaptain(x, t.id, v || null))}
+            emptyLabel="팀장 없음"
+            placeholder="팀장 검색"
+            width="w-48"
+          />
         </div>
       ))}
     </section>
