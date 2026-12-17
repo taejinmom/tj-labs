@@ -196,56 +196,96 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
   });
   const addGuest = () => {
     // 쉼표·세미콜론·공백·줄바꿈 중 어느 걸로 구분해도 전부 분리해 추가
-    const names = guest.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean).slice(0, 30);
+    // 회원 이름과 일치하면 회원으로, 아니면 비회원으로
+    const names = guest.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean).slice(0, 50);
     if (names.length === 0) return;
+    const memberByName = new Map(members.map((m) => [m.name, m]));
     update((x) => {
-      const existing = new Set(x.players.map((p) => p.name));
-      const fresh = names.filter((n) => !existing.has(n));
+      const pids = new Set(x.players.map((p) => p.id));
+      const pnames = new Set(x.players.map((p) => p.name));
+      const fresh: Player[] = [];
+      for (const n of names) {
+        if (pnames.has(n)) continue;
+        const m = memberByName.get(n);
+        if (m) {
+          const pid = `m${m.id}`;
+          if (pids.has(pid)) continue;
+          fresh.push(toPlayer(m)); pids.add(pid); pnames.add(n);
+        } else {
+          fresh.push({ id: `g${uid()}`, name: n }); pnames.add(n);
+        }
+      }
       if (fresh.length === 0) return x;
-      return { ...x, players: [...x.players, ...fresh.map((n) => ({ id: `g${uid()}`, name: n }))] };
+      return { ...x, players: [...x.players, ...fresh] };
     });
     setGuest('');
   };
 
   return (
-    <section className="scrim-panel p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-sm font-bold text-white">참가 선수</h2>
-        <span className="text-xs text-white/45">{d.players.length}명 · 필요 {d.teams.length * d.teamSize}명</span>
-        {d.players.length > 0 && (
-          <span className="ml-auto">
-            <ConfirmButton label="모두 빼기" confirm="한 번 더 누르면 모두 뺍니다" onConfirm={() => update((x) => ({ ...x, players: [], teams: x.teams.map((t) => ({ ...t, captain: null })), assign: {}, prices: {} }))} />
-          </span>
-        )}
-      </div>
-
-      <div className="mb-3 max-h-96 overflow-y-auto overscroll-contain pr-1">
-        <div className="grid gap-1.5 sm:grid-cols-2">
-        {d.players.map((p) => (
-          <div key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-sm ring-1 ring-inset ring-white/10">
-            {caps.has(p.id) && <span className="rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">팀장</span>}
-            <span className="truncate font-semibold text-white">{p.name}</span>
-            {!p.memberId && <span className="text-[11px] text-white/40">비회원</span>}
-            {p.lane && <span className="text-xs text-white/45">{laneKr(p.lane)}</span>}
-            <span className="ml-auto flex items-center gap-1">
-              {p.tier && <TierChip tier={p.tier} size="xs" />}
-              {teamOf(d, p.id) && <span className="text-[11px] text-white/40">팀 있음</span>}
-              <button type="button" className="rounded p-0.5 text-white/40 hover:text-white" aria-label={`${p.name} 빼기`} onClick={() => update((x) => dropPlayer(x, p.id))}>
-                <X className="h-3.5 w-3.5" />
-              </button>
+    <section className="scrim-panel space-y-4 p-4">
+      {/* 섹션 1: 참가 선수 (고정 높이 스크롤 — 추가해도 아래 섹션은 밀리지 않음) */}
+      <div>
+        <div className="mb-2 flex items-center gap-2">
+          <h2 className="text-sm font-bold text-white">참가 선수</h2>
+          <span className="text-xs text-white/45">{d.players.length}명 · 필요 {d.teams.length * d.teamSize}명</span>
+          {d.players.length > 0 && (
+            <span className="ml-auto">
+              <ConfirmButton label="모두 빼기" confirm="한 번 더 누르면 모두 뺍니다" onConfirm={() => update((x) => ({ ...x, players: [], teams: x.teams.map((t) => ({ ...t, captain: null })), assign: {}, prices: {} }))} />
             </span>
+          )}
+        </div>
+        <div className="max-h-64 overflow-y-auto overscroll-contain rounded-lg bg-white/[0.02] p-2 ring-1 ring-inset ring-white/5">
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {d.players.map((p) => (
+              <div key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-sm ring-1 ring-inset ring-white/10">
+                {caps.has(p.id) && <span className="rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">팀장</span>}
+                <span className="truncate font-semibold text-white">{p.name}</span>
+                {!p.memberId && <span className="text-[11px] text-white/40">비회원</span>}
+                {p.lane && <span className="text-xs text-white/45">{laneKr(p.lane)}</span>}
+                <span className="ml-auto flex items-center gap-1">
+                  {p.tier && <TierChip tier={p.tier} size="xs" />}
+                  {teamOf(d, p.id) && <span className="text-[11px] text-white/40">팀 있음</span>}
+                  <button type="button" className="rounded p-0.5 text-white/40 hover:text-white" aria-label={`${p.name} 빼기`} onClick={() => update((x) => dropPlayer(x, p.id))}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              </div>
+            ))}
+            {!d.players.length && <p className="col-span-full py-4 text-center text-xs text-white/40">아래에서 회원을 고르거나 비회원 이름을 넣으세요</p>}
           </div>
-        ))}
-        {!d.players.length && <p className="text-xs text-white/45">아래에서 회원을 고르거나 비회원 이름을 넣으세요.</p>}
         </div>
       </div>
 
-      <div className="mb-2 flex gap-2">
-        <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addGuest(); }} placeholder="비회원 이름 — 여러 명은 쉼표·공백·줄바꿈으로 구분" maxLength={400} className="scrim-input" />
-        <button type="button" className="scrim-ghost shrink-0" onClick={addGuest} disabled={!guest.trim()}>비회원 넣기</button>
+      {/* 섹션 2: 비회원 추가 — 한 명 or 여러 명 */}
+      <div className="border-t border-white/[0.06] pt-4">
+        <h3 className="mb-2 text-sm font-semibold text-white/85">비회원 추가</h3>
+        <div className="mb-2 flex gap-2">
+          <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addGuest(); } }} placeholder="이름 한 명 (여러 명은 아래 '한꺼번에 넣기' 사용)" maxLength={40} className="scrim-input" />
+          <button type="button" className="scrim-ghost shrink-0" onClick={addGuest} disabled={!guest.trim()}>넣기</button>
+        </div>
+        <details className="rounded-lg bg-white/[0.03] px-3 py-2 text-sm ring-1 ring-inset ring-white/10">
+          <summary className="cursor-pointer text-white/70">여러 명 한꺼번에 넣기</summary>
+          <div className="mt-2 space-y-2">
+            <textarea
+              value={guest}
+              onChange={(e) => setGuest(e.target.value)}
+              placeholder={'한 줄에 한 명씩 or 쉼표·공백으로 구분\n예:\n홍길동\n김철수\n박영희'}
+              rows={6}
+              className="scrim-input text-sm"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-white/40">이름이 회원과 같으면 회원으로, 아니면 비회원으로</span>
+              <button type="button" className="scrim-ghost shrink-0" onClick={addGuest} disabled={!guest.trim()}>일괄 추가</button>
+            </div>
+          </div>
+        </details>
       </div>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="회원 찾기" className="scrim-input mb-2" />
-      <div className="grid max-h-[26rem] gap-1 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
+
+      {/* 섹션 3: 회원 찾기 (고정 높이 스크롤) */}
+      <div className="border-t border-white/[0.06] pt-4">
+        <h3 className="mb-2 text-sm font-semibold text-white/85">회원에서 고르기</h3>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·초성 검색" className="scrim-input mb-2" />
+        <div className="grid max-h-[26rem] gap-1 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
         {found.map((m) => {
           const on = inLeague.has(m.id);
           return (
@@ -263,6 +303,7 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
             </button>
           );
         })}
+        </div>
       </div>
     </section>
   );
