@@ -12,7 +12,8 @@ import { ConfirmButton, laneKr } from './ui';
 
 // 리그 — 만들기 · 고르기 · 설정 · 참가 선수
 
-const tierOf = (m: Member) => m.internalTier?.internalTier ?? m.currentTier ?? null;
+// 리그에서는 내부티어 노출 X — 현재 티어(솔랭)만 사용
+const tierOf = (m: Member) => m.currentTier ?? null;
 const toPlayer = (m: Member): Player => ({ id: `m${m.id}`, memberId: m.id, name: m.name, lane: m.mainLane, tier: tierOf(m) });
 
 export default function LeagueHome() {
