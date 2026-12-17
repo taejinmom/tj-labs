@@ -213,7 +213,8 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
         )}
       </div>
 
-      <div className="mb-3 grid max-h-[26rem] gap-1.5 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
+      <div className="mb-3 max-h-96 overflow-y-auto overscroll-contain pr-1">
+        <div className="grid gap-1.5 sm:grid-cols-2">
         {d.players.map((p) => (
           <div key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-sm ring-1 ring-inset ring-white/10">
             {caps.has(p.id) && <span className="rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">팀장</span>}
@@ -230,6 +231,7 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
           </div>
         ))}
         {!d.players.length && <p className="text-xs text-white/45">아래에서 회원을 고르거나 비회원 이름을 넣으세요.</p>}
+        </div>
       </div>
 
       <div className="mb-2 flex gap-2">
