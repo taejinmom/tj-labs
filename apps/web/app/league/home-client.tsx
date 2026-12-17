@@ -109,12 +109,24 @@ function RenameButton({ name, onSave }: { name: string; onSave: (n: string) => v
 }
 
 function NumberField({ label, value, min, max, onChange, hint }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void; hint?: string }) {
+  // 입력 중엔 자유롭게 (지우기·중간값 허용), 포커스 벗어나거나 Enter 때 commit + clamp
+  const [text, setText] = useState(String(value));
+  useEffect(() => { setText(String(value)); }, [value]);
+  const commit = () => {
+    const n = Number(text);
+    if (!Number.isFinite(n)) { setText(String(value)); return; }
+    const clamped = Math.max(min, Math.min(max, Math.round(n)));
+    setText(String(clamped));
+    if (clamped !== value) onChange(clamped);
+  };
   return (
     <label className="flex items-center gap-3 text-sm text-white/80">
       <span className="w-28 shrink-0">{label}</span>
       <input
-        type="number" min={min} max={max} value={value}
-        onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.max(min, Math.min(max, Math.round(n)))); }}
+        type="number" min={min} max={max} value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); } }}
         className="scrim-input !w-28"
       />
       {hint && <span className="text-xs text-white/45">{hint}</span>}
@@ -177,9 +189,15 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
     return { ...x, players: [...x.players, toPlayer(m)] };
   });
   const addGuest = () => {
-    const n = guest.trim();
-    if (!n) return;
-    update((x) => ({ ...x, players: [...x.players, { id: `g${uid()}`, name: n }] }));
+    // 쉼표·세미콜론·공백·줄바꿈 중 어느 걸로 구분해도 전부 분리해 추가
+    const names = guest.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean).slice(0, 30);
+    if (names.length === 0) return;
+    update((x) => {
+      const existing = new Set(x.players.map((p) => p.name));
+      const fresh = names.filter((n) => !existing.has(n));
+      if (fresh.length === 0) return x;
+      return { ...x, players: [...x.players, ...fresh.map((n) => ({ id: `g${uid()}`, name: n }))] };
+    });
     setGuest('');
   };
 
@@ -195,7 +213,7 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
         )}
       </div>
 
-      <div className="mb-3 grid gap-1.5 sm:grid-cols-2">
+      <div className="mb-3 grid max-h-[26rem] gap-1.5 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
         {d.players.map((p) => (
           <div key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-sm ring-1 ring-inset ring-white/10">
             {caps.has(p.id) && <span className="rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">팀장</span>}
@@ -215,7 +233,7 @@ function Players({ d, members }: { d: LeagueData; members: Member[] }) {
       </div>
 
       <div className="mb-2 flex gap-2">
-        <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addGuest(); }} placeholder="비회원 이름" maxLength={20} className="scrim-input" />
+        <input value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addGuest(); }} placeholder="비회원 이름 — 여러 명은 쉼표·공백·줄바꿈으로 구분" maxLength={400} className="scrim-input" />
         <button type="button" className="scrim-ghost shrink-0" onClick={addGuest} disabled={!guest.trim()}>비회원 넣기</button>
       </div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="회원 찾기" className="scrim-input mb-2" />
