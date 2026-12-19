@@ -132,8 +132,10 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       try {
         const guild = this.config.get<string>('DISCORD_GUILD_ID');
         // 서버를 정하면 명령어가 바로 보인다 (전체 등록은 반영에 시간이 걸림)
-        if (guild) await c.application.commands.set(COMMANDS, guild);
-        else await c.application.commands.set(COMMANDS);
+        const registered = guild
+          ? await c.application.commands.set(COMMANDS, guild)
+          : await c.application.commands.set(COMMANDS);
+        this.logger.log(`디스코드 명령어 ${registered.size}개 등록 — ${guild ? `guild=${guild}` : 'global (반영에 최대 1시간)'} · 목록: ${[...registered.values()].map((x) => '/' + x.name).join(', ')}`);
       } catch (e) {
         this.logger.warn(`명령어 등록 실패: ${(e as Error).message}`);
       }
