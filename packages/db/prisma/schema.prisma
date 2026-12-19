@@ -24,6 +24,11 @@ model Admin {
   // 가입자가 '나는 어떤 운영-회원'인지 고른 매핑. USER 가 통계·팀 짜기 같은 내 데이터 기반 기능을 쓰려면 매핑 필요.
   memberId      Int?     @unique @map("member_id")
   member        Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  // 가입 요청·주요 알림을 받을 Discord userId (SUPER 가 설정). 없으면 DM 알림 보류
+  discordUserId String?  @map("discord_user_id")
+  // 건의사항 역참조
+  feedbacks     Feedback[] @relation("FeedbackAuthor")
+  repliedFeedbacks Feedback[] @relation("FeedbackReplier")
 
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -88,6 +93,28 @@ model AccessRequest {
 // ============================================================================
 // 롤부기 (LoL Bugi) — 소모임 회비/티어 관리
 // ============================================================================
+
+// 건의사항 게시판 — 본인 글만 보고, ADMIN+ 는 전체 보고 답장 가능
+model Feedback {
+  id         Int       @id @default(autoincrement())
+  authorId   Int       @map("author_id")
+  author     Admin     @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  title      String?
+  body       String
+  status     String    @default("OPEN")  // OPEN | ANSWERED | CLOSED
+  reply      String?
+  replierId  Int?      @map("replier_id")
+  replier    Admin?    @relation("FeedbackReplier", fields: [replierId], references: [id], onDelete: SetNull)
+  repliedAt  DateTime? @map("replied_at")
+
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt       @map("updated_at")
+
+  @@index([authorId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("feedback")
+}
 
 model Member {
   id            Int      @id @default(autoincrement())

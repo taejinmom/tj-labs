@@ -40,4 +40,10 @@ export class UpdateAdminDto {
   @ValidateIf((_, v) => v !== null)
   @IsInt()
   memberId?: number | null;
+
+  // Discord user ID — 가입 요청 DM 받을 계정 (SUPER 만 의미)
+  @IsOptional()
+  @IsString()
+  @ValidateIf((_, v) => v !== '')
+  discordUserId?: string | null;
 }

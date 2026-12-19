@@ -19,6 +19,7 @@ const SELECT_SAFE = {
   lastLoginAt: true,
   memberId: true,
   member: { select: { id: true, name: true } },
+  discordUserId: true,
 };
 
 @Injectable()
@@ -89,6 +90,9 @@ export class AdminsService {
     if (dto.role !== undefined) data.role = dto.role;
     if (dto.password !== undefined) {
       data.passwordHash = await bcrypt.hash(dto.password, 10);
+    }
+    if (dto.discordUserId !== undefined) {
+      data.discordUserId = (dto.discordUserId || '').trim() || null;
     }
     if (dto.memberId !== undefined) {
       // null 이면 매핑 해제. 다른 Admin 이 이미 선점한 회원이면 거절

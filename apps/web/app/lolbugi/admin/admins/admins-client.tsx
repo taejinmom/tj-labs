@@ -23,11 +23,12 @@ export type Admin = {
   lastLoginAt: string | null;
   memberId: number | null;
   member: { id: number; name: string } | null;
+  discordUserId: string | null;
 };
 
-type FormState = { username: string; password: string; email: string; name: string; role: string; memberId: string };
+type FormState = { username: string; password: string; email: string; name: string; role: string; memberId: string; discordUserId: string };
 
-const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN', memberId: '' };
+const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN', memberId: '', discordUserId: '' };
 
 export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: number }) {
   const router = useRouter();
@@ -55,6 +56,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
     setForm(target === 'new' ? EMPTY_FORM : {
       username: target.username, password: '', email: target.email ?? '', name: target.name ?? '', role: target.role,
       memberId: target.memberId != null ? String(target.memberId) : '',
+      discordUserId: target.discordUserId ?? '',
     });
     setEditing(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -77,6 +79,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
       if (form.password) payload.password = form.password;
       const nextMid = form.memberId ? Number(form.memberId) : null;
       if (nextMid !== editing.memberId) payload.memberId = nextMid;
+      if ((form.discordUserId || null) !== (editing.discordUserId || null)) payload.discordUserId = form.discordUserId || null;
       if (Object.keys(payload).length === 0) { toast.info('바뀐 것이 없습니다'); return; }
     }
     setBusy(true);
@@ -144,6 +147,9 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                 )}
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
+            </Field>
+            <Field label="Discord User ID (가입 요청 DM 수신)">
+              <input value={form.discordUserId} onChange={(e) => set({ discordUserId: e.target.value })} placeholder="예: 123456789012345678" className="form-input font-mono" />
             </Field>
           </div>
           <div className="mt-4 flex gap-2">

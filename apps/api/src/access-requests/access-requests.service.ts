@@ -6,10 +6,27 @@ import {
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 
 @Injectable()
 export class AccessRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly discord: DiscordService,
+  ) {}
+
+  /** 요청 생성 후 호출 — SUPER 들에게 Discord DM */
+  private async notifyNewRequest(reqId: number) {
+    const row = await this.prisma.accessRequest.findUnique({
+      where: { id: reqId },
+      select: { id: true, email: true, username: true, name: true, memberId: true },
+    });
+    if (!row) return;
+    const memberName = row.memberId
+      ? (await this.prisma.member.findUnique({ where: { id: row.memberId }, select: { name: true } }))?.name ?? null
+      : null;
+    this.discord.notifyAccessRequest({ ...row, memberName }).catch(() => undefined);
+  }
 
   async findAll(filter: { status?: string } = {}) {
     const rows = await this.prisma.accessRequest.findMany({
@@ -157,7 +174,7 @@ export class AccessRequestsService {
       if (takenReq.status === 'PENDING') throw new ConflictException('이미 신청된 아이디입니다 (승인 대기 중)');
       // REJECTED/APPROVED 였다가 다시 신청 — 기존 레코드 재사용 (PENDING 으로 되돌림)
       const passwordHash = await bcrypt.hash(dto.password, 10);
-      return this.prisma.accessRequest.update({
+      const updated = await this.prisma.accessRequest.update({
         where: { id: takenReq.id },
         data: {
           username, passwordHash, name: dto.name, memberId: dto.memberId ?? null,
@@ -165,9 +182,11 @@ export class AccessRequestsService {
         },
         select: { id: true },
       });
+      this.notifyNewRequest(updated.id).catch(() => undefined);
+      return updated;
     }
     const passwordHash = await bcrypt.hash(dto.password, 10);
-    return this.prisma.accessRequest.create({
+    const created = await this.prisma.accessRequest.create({
       data: {
         username,
         passwordHash,
@@ -176,6 +195,8 @@ export class AccessRequestsService {
       },
       select: { id: true },
     });
+    this.notifyNewRequest(created.id).catch(() => undefined);
+    return created;
   }
 
   /** 가입 폼에서 "내 회원 선택" 드롭다운에 쓸 명단 — 이미 다른 Admin 에 매핑된 회원은 제외 */

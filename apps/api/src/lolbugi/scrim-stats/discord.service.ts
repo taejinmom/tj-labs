@@ -147,6 +147,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       else if (i.isChatInputCommand() && i.commandName === '사용법') void i.reply({ embeds: [this.help()], flags: MessageFlags.Ephemeral }).catch(() => undefined);
       else if (i.isChatInputCommand()) void this.command(i);
       else if (i.isButton() && i.customId === LINK_BUTTON) void i.showModal(this.linkModal()).catch(() => undefined);
+      else if (i.isButton() && i.customId.startsWith('req:')) void this.handleAccessReqButton(i).catch(() => undefined);
       else if (i.isModalSubmit() && i.customId === LINK_MODAL) void this.linkSubmit(i);
     });
     client.on(Events.Error, (e) => this.logger.warn(`디스코드 오류: ${e.message}`));
@@ -469,6 +470,114 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     } catch {
       return {}; // 챔피언 이름·그림을 못 받아도 나머지는 보여 준다
     }
+  }
+
+  // ───────── 가입 요청 알림 (SUPER 에게 DM) ─────────
+
+  /** 가입 요청이 생기면 discordUserId 가 등록된 SUPER 들에게 DM. 승인/거절 버튼 포함. */
+  async notifyAccessRequest(req: { id: number; email: string | null; username: string | null; name: string | null; memberName: string | null }) {
+    if (!this.client?.isReady()) return;
+    const supers = await this.prisma.admin.findMany({
+      where: { role: 'SUPER', discordUserId: { not: null } },
+      select: { id: true, discordUserId: true },
+    });
+    if (supers.length === 0) return;
+    const embed = new EmbedBuilder()
+      .setTitle('🆕 가입 요청')
+      .setColor(0xf59e0b)
+      .setDescription([
+        `**${req.name ?? '(이름 미입력)'}**`,
+        req.email ? `이메일: ${req.email}` : null,
+        req.username ? `아이디: \`${req.username}\`` : null,
+        req.memberName ? `회원 매핑 요청: **${req.memberName}**` : '회원 매핑: 없음',
+      ].filter(Boolean).join('\n'))
+      .setFooter({ text: `요청 #${req.id} · ${SITE}` });
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`req:approve:USER:${req.id}`).setLabel('USER 승인').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`req:approve:ADMIN:${req.id}`).setLabel('ADMIN 승인').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`req:reject:${req.id}`).setLabel('거절').setStyle(ButtonStyle.Danger),
+    );
+    for (const s of supers) {
+      try {
+        const user = await this.client.users.fetch(s.discordUserId!);
+        await user.send({ embeds: [embed], components: [row] });
+      } catch (e) {
+        this.logger.warn(`DM 실패 (admin ${s.id}): ${(e as Error).message}`);
+      }
+    }
+  }
+
+  /** 버튼 interaction 처리: req:approve:ROLE:ID / req:reject:ID */
+  private async handleAccessReqButton(i: import('discord.js').ButtonInteraction) {
+    const parts = i.customId.split(':'); // ['req', 'approve'|'reject', ...]
+    const kind = parts[1];
+    try {
+      if (kind === 'approve') {
+        const role = parts[2], reqId = Number(parts[3]);
+        if (!['USER', 'ADMIN'].includes(role) || !Number.isFinite(reqId)) return void i.reply({ content: '잘못된 요청', flags: MessageFlags.Ephemeral });
+        await i.deferUpdate();
+        const r = await this.prisma.accessRequest.findUnique({ where: { id: reqId } });
+        if (!r) return void i.editReply({ content: '요청을 찾을 수 없습니다', embeds: [], components: [] });
+        if (r.status !== 'PENDING') return void i.editReply({ content: `이미 처리됨 (${r.status})`, embeds: [], components: [] });
+        // 승인 로직을 여기서 직접 수행 (service 재사용은 모듈 순환을 피하기 위해 간소 복제)
+        await this.approveFromDiscord(reqId, role as 'USER' | 'ADMIN', i.user.username);
+        await i.editReply({ content: `✅ 요청 #${reqId} → ${role} 승인됨`, embeds: [], components: [] });
+      } else if (kind === 'reject') {
+        const reqId = Number(parts[2]);
+        if (!Number.isFinite(reqId)) return void i.reply({ content: '잘못된 요청', flags: MessageFlags.Ephemeral });
+        await i.deferUpdate();
+        const r = await this.prisma.accessRequest.findUnique({ where: { id: reqId } });
+        if (!r) return void i.editReply({ content: '요청을 찾을 수 없습니다', embeds: [], components: [] });
+        if (r.status !== 'PENDING') return void i.editReply({ content: `이미 처리됨 (${r.status})`, embeds: [], components: [] });
+        await this.prisma.accessRequest.update({
+          where: { id: reqId },
+          data: { status: 'REJECTED', respondedAt: new Date(), note: `디스코드에서 ${i.user.username} 이 거절` },
+        });
+        await i.editReply({ content: `🚫 요청 #${reqId} 거절됨`, embeds: [], components: [] });
+      }
+    } catch (e) {
+      this.logger.warn(`가입 버튼 처리 실패: ${(e as Error).message}`);
+    }
+  }
+
+  /** AccessRequestsService.approve 와 동일 로직 — 모듈 순환을 피하려 간단 복제 */
+  private async approveFromDiscord(reqId: number, role: 'USER' | 'ADMIN', discordActor: string) {
+    const bcrypt = await import('bcryptjs');
+    const crypto = await import('crypto');
+    const req = await this.prisma.accessRequest.findUnique({ where: { id: reqId } });
+    if (!req || req.status !== 'PENDING') return;
+    let admin = req.email
+      ? await this.prisma.admin.findUnique({ where: { email: req.email } })
+      : null;
+    if (!admin && req.username) {
+      admin = await this.prisma.admin.findUnique({ where: { username: req.username } });
+    }
+    if (!admin) {
+      let username = req.username ?? (req.email ? req.email.split('@')[0].replace(/[^a-z0-9_.-]/gi, '').toLowerCase() : 'user');
+      if (!req.username) {
+        let suffix = 0;
+        while (await this.prisma.admin.findUnique({ where: { username } })) {
+          suffix += 1;
+          username = `${username.replace(/\d+$/, '')}${suffix}`;
+        }
+      }
+      const passwordHash = req.passwordHash ?? await bcrypt.hash(crypto.randomBytes(24).toString('base64url'), 10);
+      let memberIdForAdmin: number | null = null;
+      if (req.memberId) {
+        const taken = await this.prisma.admin.findUnique({ where: { memberId: req.memberId }, select: { id: true } });
+        if (!taken) memberIdForAdmin = req.memberId;
+      }
+      admin = await this.prisma.admin.create({
+        data: {
+          username, email: req.email, passwordHash, name: req.name, avatarUrl: req.avatarUrl, role,
+          memberId: memberIdForAdmin,
+        },
+      });
+    }
+    await this.prisma.accessRequest.update({
+      where: { id: reqId },
+      data: { status: 'APPROVED', respondedAt: new Date(), note: `디스코드에서 ${discordActor} 이 ${role} 로 승인` },
+    });
   }
 
 }
