@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal } from 'lucide-react';
+import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal, MessageSquare } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -116,6 +116,15 @@ export default function AdminNav() {
                   </span>
                 )}
               </span>
+              <Link
+                href="/feedback"
+                className={`hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
+                  pathname.startsWith('/feedback') ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
+                title="건의사항"
+                aria-label="건의사항"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+              </Link>
               <Link
                 href="/lolbugi/admin/my"
                 className={`hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
@@ -257,7 +266,7 @@ function OpsMenu({ pathname, pendingCount, more = false, ops = true, onLogout }:
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-lg border border-border bg-popover py-1 text-popover-foreground shadow-xl">
-          {[...(ops ? OPS : []), ...(more ? [{ href: '/lolbugi/admin/my', label: '내 설정', Icon: SlidersHorizontal }] : [])].map((o) => (
+          {[...(ops ? OPS : []), ...(more ? [{ href: '/feedback', label: '건의사항', Icon: MessageSquare }, { href: '/lolbugi/admin/my', label: '내 설정', Icon: SlidersHorizontal }] : [])].map((o) => (
             <Link
               key={o.href}
               href={o.href}

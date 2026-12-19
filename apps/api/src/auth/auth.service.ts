@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { AdminJwtPayload } from './current-admin.decorator';
+import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 
 export type GoogleProfile = {
   email: string;
@@ -25,7 +26,21 @@ export class AuthService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
+    private readonly discord: DiscordService,
   ) {}
+
+  /** 가입 요청 생기면 SUPER 들에게 Discord DM — 실패는 무시. Google 경로는 보통 memberId 없음. */
+  private async notifyNewRequest(reqId: number) {
+    const row = await this.prisma.accessRequest.findUnique({
+      where: { id: reqId },
+      select: { id: true, email: true, username: true, name: true, memberId: true },
+    });
+    if (!row) return;
+    const memberName = row.memberId
+      ? (await this.prisma.member.findUnique({ where: { id: row.memberId }, select: { name: true } }))?.name ?? null
+      : null;
+    await this.discord.notifyAccessRequest({ ...row, memberName }).catch(() => undefined);
+  }
 
   async onApplicationBootstrap() {
     const count = await this.prisma.admin.count();
@@ -103,7 +118,7 @@ export class AuthService implements OnApplicationBootstrap {
     if (existing) {
       if (existing.status === 'REJECTED') {
         // 재요청 허용 — PENDING 으로 되돌림
-        await this.prisma.accessRequest.update({
+        const updated = await this.prisma.accessRequest.update({
           where: { email },
           data: {
             status: 'PENDING',
@@ -114,11 +129,12 @@ export class AuthService implements OnApplicationBootstrap {
             avatarUrl: profile.picture ?? existing.avatarUrl,
           },
         });
+        this.notifyNewRequest(updated.id).catch(() => undefined);
         return { kind: 'REQUESTED', email };
       }
       // APPROVED인데 Admin이 없으면(삭제됐을 때) 새로 요청 처리
       if (existing.status === 'APPROVED') {
-        await this.prisma.accessRequest.update({
+        const updated = await this.prisma.accessRequest.update({
           where: { email },
           data: {
             status: 'PENDING',
@@ -127,18 +143,20 @@ export class AuthService implements OnApplicationBootstrap {
             respondedBy: null,
           },
         });
+        this.notifyNewRequest(updated.id).catch(() => undefined);
       }
       return { kind: 'REQUESTED', email };
     }
 
     // 신규 요청
-    await this.prisma.accessRequest.create({
+    const created = await this.prisma.accessRequest.create({
       data: {
         email,
         name: profile.name ?? null,
         avatarUrl: profile.picture ?? null,
       },
     });
+    this.notifyNewRequest(created.id).catch(() => undefined);
     return { kind: 'REQUESTED', email };
   }
 
