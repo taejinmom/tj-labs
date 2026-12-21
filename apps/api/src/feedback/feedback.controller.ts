@@ -18,7 +18,7 @@ class StatusDto {
 export class FeedbackController {
   constructor(private readonly svc: FeedbackService) {}
 
-  /** 내 글 (기본) · ADMIN+ 는 ?mine=0 으로 전체 */
+  /** 내 글 (기본) · ?mine=0 이면 볼 수 있는 글 전부 (SUPER 전부 · ADMIN 은 USER 글 + 내 글) */
   @Get()
   list(
     @CurrentAdmin() admin: AdminJwtPayload,
@@ -53,12 +53,12 @@ export class FeedbackController {
     @CurrentAdmin() admin: AdminJwtPayload,
     @Body() dto: StatusDto,
   ) {
-    return this.svc.setStatus(id, admin.role, dto.status);
+    return this.svc.setStatus(id, admin.sub, admin.role, dto.status);
   }
 
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentAdmin() admin: AdminJwtPayload) {
-    await this.svc.remove(id, admin.sub, admin.role);
+    await this.svc.remove(id, admin.sub);
   }
 }

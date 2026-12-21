@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { House } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { SECTIONS, visible, type MyMenus } from '@/lib/menus';
@@ -74,6 +75,10 @@ export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }
 
   return (
     <nav aria-label="화면 전환" className="flex rounded-xl bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10">
+      {/* 홈 — 볼 수 있는 구역을 골라 들어가는 첫 화면 */}
+      <Link href="/" prefetch={false} title="홈" aria-label="홈" className="flex h-9 w-9 items-center justify-center rounded-lg text-white/65 hover:text-white">
+        <House className="h-4 w-4" />
+      </Link>
       {areas.map((a) => {
         const on = shown === a.id;
         const warm = () => {

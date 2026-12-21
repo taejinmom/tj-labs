@@ -35,12 +35,12 @@ export type SectionId = (typeof SECTIONS)[number]['id'];
 
 export const visible = (m: MyMenus, key: string) => (m[key] ?? 'PUBLIC') !== 'HIDDEN';
 
-/** 이 계정의 첫 화면 — 내전 → 리그 → 운영 순, 아무것도 없으면 안내 화면 */
+/** 막힌 화면에서 돌려보낼 곳 — 볼 구역이 하나라도 있으면 홈(구역 고르기), 없으면 안내 화면 */
 export function homeOf(m: MyMenus): string {
   for (const sec of SECTIONS) {
     if (!visible(m, sec.area)) continue;
     const to = sec.id === 'admin' ? sec.home : sec.menus.find((x) => visible(m, x.key))?.href;
-    if (to) return to;
+    if (to) return '/';
   }
   return '/no-menu';
 }

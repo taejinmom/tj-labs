@@ -13,7 +13,8 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 import { AdminJwtPayload } from './current-admin.decorator';
 
 export const AUTH_COOKIE = 'tj_auth';
-const USER_WRITABLE = ['/auth/logout', '/me/preferences'];
+// USER(보기 전용)도 할 수 있는 쓰기 — 로그아웃·내 화면 설정·건의사항 쓰기/내 글 지우기
+const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/];
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -50,7 +51,7 @@ export class JwtAuthGuard implements CanActivate {
     if (!admin) throw new UnauthorizedException('Account no longer exists');
 
     // USER 는 보기 전용 — 읽기 말고는 로그아웃·내 화면 설정만 (2026-12-16 박태진)
-    if (admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => req.path.endsWith(p))) {
+    if (admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => p.test(`${req.method} ${req.path}`))) {
       throw new ForbiddenException('보기 전용 계정이라 바꿀 수 없어요');
     }
 
