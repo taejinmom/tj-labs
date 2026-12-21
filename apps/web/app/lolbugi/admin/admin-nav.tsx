@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Home, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal, MessageSquare } from 'lucide-react';
+import { LayoutDashboard, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal, MessageSquare } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -63,15 +63,8 @@ export default function AdminNav() {
     <>
     <nav className="sticky top-0 z-10 border-b border-border/70 bg-background/80 backdrop-blur-md">
       <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-x-3 px-3 py-2 text-sm sm:px-6 2xl:max-w-[1400px]">
-        {/* 왼쪽: 홈 + 메뉴 */}
+        {/* 왼쪽: 메뉴 — 홈은 가운데 탭의 홈 아이콘 하나만 (2026-12-22 박태진) */}
         <div className="flex min-w-0 items-center gap-2">
-        <Link
-          href="/lolbugi/admin"
-          className="hidden h-8 w-8 items-center justify-center rounded-md border border-border transition-colors hover:bg-accent hover:text-accent-foreground md:inline-flex"
-          title="홈" aria-label="홈"
-        >
-          <Home className="h-4 w-4" />
-        </Link>
         {/* 관리 메뉴 — 넓은 화면은 위, 휴대폰은 아래 고정 줄 */}
         <div className="hidden items-center gap-0.5 md:flex">
           {menus.map((m) => (
@@ -156,7 +149,7 @@ export default function AdminNav() {
       className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-background/95 backdrop-blur-md md:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      {[{ key: 'home', href: '/lolbugi/admin', label: '홈', Icon: Home }, ...menus].map((m) => {
+      {[{ key: 'home', href: '/lolbugi/admin', label: '요약', Icon: LayoutDashboard }, ...menus].map((m) => {
         const active = m.key === 'home' ? isHome : pathname.startsWith(m.href);
         return (
           <Link
