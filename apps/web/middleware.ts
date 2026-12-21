@@ -21,7 +21,7 @@ export function middleware(req: NextRequest) {
 }
 
 // 보호할 경로만 middleware 실행
-// 정적 자원, _next, favicon, /login, /api는 제외 (API는 자체 가드)
+// 정적 자원, _next, favicon, /login, /signup, /api는 제외 (API는 자체 가드)
 export const config = {
-  matcher: ['/((?!_next|login|api|favicon.ico|.*\\..*).*)'],
+  matcher: ['/((?!_next|login|signup|api|favicon.ico|.*\\..*).*)'],
 };
