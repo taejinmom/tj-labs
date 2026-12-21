@@ -16,14 +16,16 @@ export type DiscordConfig = {
 };
 
 async function getData() {
-  const [visRes, layoutRes, prevRes, adminRes, rolesRes, discordRes] = await Promise.all([
+  const [visRes, layoutRes, prevRes, adminRes, rolesRes, discordRes, startRes] = await Promise.all([
     serverFetch('/api/settings/menu-visibility'),
     serverFetch('/api/settings/home-layout'),
     serverFetch('/api/settings/menu-previewers'),
     serverFetch('/api/admins'),
     serverFetch('/api/settings/menu-roles'),
     serverFetch('/api/lolbugi/discord/config'),
+    serverFetch('/api/settings/start-style'),
   ]);
+  const startStyle: string = startRes.ok ? ((await startRes.json()) as { style: string }).style : 'poster';
   const roles: Record<string, string[]> = rolesRes.ok ? await rolesRes.json() : {};
   const previewers: Record<string, number[]> = prevRes.ok ? await prevRes.json() : {};
   const admins: AdminLite[] = adminRes.ok ? ((await adminRes.json()) as AdminLite[]).map(({ id, username, name, role }) => ({ id, username, name, role })) : [];
@@ -33,16 +35,16 @@ async function getData() {
   const layoutJson = layoutRes.ok ? await layoutRes.json() : null;
   const layout: string = layoutJson?.layout ?? 'sidebar';
   const discord: DiscordConfig | null = discordRes.ok ? await discordRes.json() : null;
-  return { visibility, layout, previewers, admins, roles, discord };
+  return { visibility, layout, previewers, admins, roles, discord, startStyle };
 }
 
 export default async function SettingsPage() {
   await requireSuper();
-  const { visibility, layout, previewers, admins, roles, discord } = await getData();
+  const { visibility, layout, previewers, admins, roles, discord, startStyle } = await getData();
   return (
     <main className="mx-auto max-w-3xl">
       <PageHeader title="설정" />
-      <SettingsClient initial={visibility} initialLayout={layout} initialPreviewers={previewers} initialRoles={roles} admins={admins} initialDiscord={discord} />
+      <SettingsClient initial={visibility} initialLayout={layout} initialPreviewers={previewers} initialRoles={roles} initialStartStyle={startStyle} admins={admins} initialDiscord={discord} />
     </main>
   );
 }

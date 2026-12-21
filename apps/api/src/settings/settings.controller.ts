@@ -44,6 +44,11 @@ class HomeLayoutDto {
   layout!: 'sidebar' | 'cards' | 'launcher';
 }
 
+class StartStyleDto {
+  @IsIn(['poster', 'icons', 'list'])
+  style!: 'poster' | 'icons' | 'list';
+}
+
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly svc: SettingsService) {}
@@ -114,5 +119,17 @@ export class SettingsController {
   @Roles('SUPER')
   async setHomeLayout(@Body() dto: HomeLayoutDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return { layout: await this.svc.setHomeLayout(dto.layout, admin.username) };
+  }
+
+  /** 로그인 뒤 첫 화면 모양 — 로그인한 누구나 읽고, SUPER 만 바꾼다 */
+  @Get('start-style')
+  async getStartStyle() {
+    return { style: await this.svc.getStartStyle() };
+  }
+
+  @Patch('start-style')
+  @Roles('SUPER')
+  async setStartStyle(@Body() dto: StartStyleDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return { style: await this.svc.setStartStyle(dto.style, admin.username) };
   }
 }

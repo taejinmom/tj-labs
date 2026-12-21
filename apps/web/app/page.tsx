@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Swords, Medal, Settings2, MessageSquare, ChevronRight } from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
+import { IconsView, ListView, PosterView } from './home-views';
 import { serverFetch } from '@/lib/api';
 import { getMyMenus } from '@/lib/menus-server';
 import { SECTIONS, visible } from '@/lib/menus';
@@ -9,8 +10,6 @@ import HomeLogout from './home-logout';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: '롤부기' };
 
-const ICON = { scrim: Swords, league: Medal, admin: Settings2 } as const;
-const DESC = { scrim: '팀 짜기 · 통계 · 추첨', league: '경매 · 드래프트 · 대진표', admin: '회원 · 회비 · 행사 · 장부' } as const;
 
 // 첫 화면 — 바로 들어가지 않고, 볼 수 있는 구역(탭)만 띄워 골라서 들어간다 (2026-12-22 박태진)
 export default async function RootPage() {
@@ -27,56 +26,26 @@ export default async function RootPage() {
   });
   if (sections.length === 0) redirect('/no-menu');
 
+  // 모양은 SUPER 가 설정 → 「첫 화면 모양」에서 고른다
+  const st = await serverFetch('/api/settings/start-style');
+  const style = st.ok ? ((await st.json()) as { style?: string }).style : 'poster';
+  const View = style === 'icons' ? IconsView : style === 'list' ? ListView : PosterView;
   return (
     <div className="scrim-theme min-h-screen">
-      <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-10 sm:px-6">
-        <header className="mb-8 flex items-center justify-between">
+      <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-10 sm:px-6">
+        <header className="mb-10 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-white">롤부기</h1>
-            <p className="mt-1 text-sm text-white/55">{me.name || me.username} 님, 어디로 갈까요?</p>
+            <p className="text-sm text-white/50">{me.name || me.username} 님</p>
+            <h1 className="mt-1 text-2xl font-black tracking-tight text-white">어디로 갈까요?</h1>
           </div>
-          <HomeLogout />
+          <div className="flex items-center gap-1.5">
+            <Link href="/feedback" className="scrim-ghost !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
+              <MessageSquare className="h-3.5 w-3.5" />
+            </Link>
+            <HomeLogout />
+          </div>
         </header>
-
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {sections.map((sec) => {
-            const Icon = ICON[sec.id];
-            return (
-              <li key={sec.id}>
-                <Link
-                  href={sec.href}
-                  className="scrim-panel group flex h-full flex-col gap-3 p-5 transition-colors hover:bg-white/[0.06]"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.08] ring-1 ring-inset ring-white/10">
-                      <Icon className="h-5 w-5 text-white" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-lg font-bold text-white">{sec.label}</div>
-                      <div className="text-xs text-white/50">{DESC[sec.id]}</div>
-                    </div>
-                    <ChevronRight className="h-5 w-5 text-white/40 transition-transform group-hover:translate-x-0.5" />
-                  </div>
-                  {sec.items.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {sec.items.map((m) => (
-                        <span key={m.key} className="rounded-full bg-white/[0.05] px-2.5 py-1 text-xs text-white/65 ring-1 ring-inset ring-white/10">
-                          {m.label}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="mt-6">
-          <Link href="/feedback" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/60 hover:bg-white/[0.06] hover:text-white">
-            <MessageSquare className="h-4 w-4" /> 건의사항
-          </Link>
-        </div>
+        <View sections={sections} />
       </div>
     </div>
   );

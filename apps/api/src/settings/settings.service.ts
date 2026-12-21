@@ -62,6 +62,10 @@ const STATS_TABS_KEY = 'stats.tabs.visibility';
 export const HOME_LAYOUTS = ['sidebar', 'cards', 'launcher'] as const;
 export type HomeLayout = typeof HOME_LAYOUTS[number];
 const HOME_LAYOUT_KEY = 'home.layout';
+// 로그인 뒤 첫 화면(구역 고르기) 모양 — SUPER 가 설정에서 고른다 (2026-12-22 박태진)
+export const START_STYLES = ['poster', 'icons', 'list'] as const;
+export type StartStyle = typeof START_STYLES[number];
+const START_STYLE_KEY = 'start.style';
 const DEFAULT_HOME_LAYOUT: HomeLayout = 'sidebar';
 
 function coerceStatus(v: unknown): MenuStatus | null {
@@ -236,6 +240,21 @@ export class SettingsService {
     if (!row) return DEFAULT_HOME_LAYOUT;
     const v = row.value.replace(/"/g, '');
     return (HOME_LAYOUTS as readonly string[]).includes(v) ? (v as HomeLayout) : DEFAULT_HOME_LAYOUT;
+  }
+
+  async getStartStyle(): Promise<StartStyle> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: START_STYLE_KEY } });
+    const v = row?.value.replace(/"/g, '');
+    return (START_STYLES as readonly string[]).includes(v ?? '') ? (v as StartStyle) : 'poster';
+  }
+
+  async setStartStyle(style: StartStyle, updatedBy: string): Promise<StartStyle> {
+    await this.prisma.appSetting.upsert({
+      where: { key: START_STYLE_KEY },
+      create: { key: START_STYLE_KEY, value: JSON.stringify(style), updatedBy },
+      update: { value: JSON.stringify(style), updatedBy },
+    });
+    return style;
   }
 
   async setHomeLayout(layout: HomeLayout, updatedBy: string): Promise<HomeLayout> {

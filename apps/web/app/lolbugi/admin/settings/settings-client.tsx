@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { useAsk } from '@/components/ui/ask-dialog';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed, LayoutGrid, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
+  Eye, EyeOff, EyeClosed, LayoutGrid, Smartphone, Rows3, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
 } from 'lucide-react';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
@@ -74,6 +74,12 @@ const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeo
 const STATUSES: MenuStatus[] = ['PUBLIC', 'PREVIEW', 'HIDDEN'];
 
 type HomeLayoutKey = 'sidebar' | 'cards' | 'launcher';
+// 로그인 뒤 첫 화면(구역 고르기) 모양 — app/home-views.tsx
+const START_OPTIONS = [
+  { key: 'poster', label: '포스터', desc: '구역마다 색 있는 큰 카드 · 안에 메뉴 목록', Icon: LayoutGrid },
+  { key: 'icons', label: '앱 아이콘', desc: '메뉴마다 아이콘 · 휴대폰 홈 화면처럼', Icon: Smartphone },
+  { key: 'list', label: '큰 글씨 목록', desc: '구역 이름을 크게 한 줄씩', Icon: Rows3 },
+] as const;
 const LAYOUT_OPTIONS: { key: HomeLayoutKey; label: string; desc: string; Icon: typeof LayoutGrid }[] = [
   { key: 'sidebar',  label: '개요형', desc: '숫자와 확인할 것 한눈에 (기본)', Icon: PanelLeft },
   { key: 'cards',    label: '카드형',       desc: '큰 잔액 카드 · 할 일 목록 · 메뉴 아이콘',   Icon: LayoutGrid },
@@ -94,6 +100,7 @@ export default function SettingsClient({
   initialLayout,
   initialPreviewers,
   initialRoles,
+  initialStartStyle,
   admins,
   initialDiscord,
 }: {
@@ -101,6 +108,7 @@ export default function SettingsClient({
   initialLayout: string;
   initialPreviewers: Record<string, number[]>;
   initialRoles: Record<string, string[]>;
+  initialStartStyle: string;
   admins: AdminLite[];
   initialDiscord: DiscordConfig | null;
 }) {
@@ -238,6 +246,25 @@ export default function SettingsClient({
     setDirty(false);
   };
 
+  const [startStyle, setStartStyle] = useState(initialStartStyle);
+  const [startSaving, setStartSaving] = useState(false);
+  const saveStart = async (style: string) => {
+    if (style === startStyle) return;
+    setStartSaving(true);
+    try {
+      const r = await fetch('/api/settings/start-style', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ style }),
+      });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message || r.statusText);
+      setStartStyle(style);
+      toast.success('첫 화면 모양을 바꿨습니다');
+    } catch (err) {
+      toast.error('저장하지 못했습니다', { description: (err as Error).message });
+    } finally {
+      setStartSaving(false);
+    }
+  };
+
   const saveLayout = async () => {
     setLayoutSaving(true);
     try {
@@ -330,9 +357,40 @@ export default function SettingsClient({
         </section>
       )}
 
-      {/* 홈 화면 모양 */}
+      {/* 첫 화면 모양 — 누르면 바로 저장 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">홈 화면 모양</h2>
+        <h2 className="mb-1 text-sm font-semibold">첫 화면 모양</h2>
+        <p className="mb-3 text-xs text-muted-foreground">로그인하면 나오는 구역 고르기 화면 · 모든 계정에 적용 · 누르면 바로 저장됩니다</p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {START_OPTIONS.map((opt) => {
+            const active = startStyle === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                disabled={startSaving}
+                onClick={() => void saveStart(opt.key)}
+                aria-pressed={active}
+                className={
+                  active
+                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
+                    : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40'
+                }
+              >
+                <div className="flex items-center gap-1.5">
+                  <opt.Icon className={`h-4 w-4 ${active ? 'text-foreground' : 'text-muted-foreground'}`} />
+                  <span className="text-sm font-semibold">{opt.label}</span>
+                </div>
+                <div className="text-xs text-muted-foreground">{opt.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 운영 홈 모양 */}
+      <section className="mb-4 rounded-md border border-border bg-card p-4">
+        <h2 className="mb-1 text-sm font-semibold">운영 홈 모양</h2>
         <p className="mb-3 text-xs text-muted-foreground">
           모든 관리자에게 적용됩니다
         </p>
