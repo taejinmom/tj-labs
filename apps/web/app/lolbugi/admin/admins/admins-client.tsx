@@ -104,6 +104,19 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
     }
   };
 
+  const logoutAll = async (a: Admin) => {
+    const self = a.id === meId;
+    const ok = await ask({ title: `${a.username} 의 모든 로그인을 끊을까요?`, body: self ? '지금 이 기기도 로그아웃됩니다.' : '그 계정은 모든 기기에서 다시 로그인해야 합니다.', ok: '로그아웃' });
+    if (!ok) return;
+    try {
+      await api(`/api/admins/${a.id}/logout-all`, 'POST');
+      toast.success(`${a.username} 의 로그인을 모두 끊었습니다`);
+      if (self) window.location.href = '/login';
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+
   const remove = async (a: Admin) => {
     const ok = await ask({ title: `${a.username} 계정을 삭제할까요?`, ok: '삭제', danger: true });
     if (ok === null) return;
@@ -119,7 +132,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
   const actions = (a: Admin) => (
     <div className="flex justify-end gap-1.5">
       <button type="button" onClick={() => open(a)} className={smBtn}>수정</button>
-      {a.id !== meId && <MoreMenu label={a.username} items={[{ label: '삭제', onClick: () => void remove(a), danger: true }]} />}
+      <MoreMenu label={a.username} items={[{ label: '모든 기기에서 로그아웃', onClick: () => void logoutAll(a) }, ...(a.id !== meId ? [{ label: '삭제', onClick: () => void remove(a), danger: true }] : [])]} />
     </div>
   );
   const name = (a: Admin) => <>{a.username}{a.id === meId && <span className="ml-1 text-xs text-muted-foreground">(나)</span>}</>;

@@ -44,6 +44,11 @@ function LoginFormInner() {
 
   // URL 파라미터 처리 (Google 콜백 후)
   useEffect(() => {
+    if (sp.get('expired') === '1') {
+      toast.info('로그인이 만료됐어요', { description: '다시 로그인하면 보던 화면으로 돌아갑니다.' });
+      window.history.replaceState({}, '', '/login' + (nextParam !== '/' ? `?next=${encodeURIComponent(nextParam)}` : ''));
+      return;
+    }
     if (statusParam === 'requested') {
       toast.success('접근 요청이 전달되었습니다', {
         description: `관리자가 승인하면 로그인하실 수 있습니다.${emailParam ? ` (${emailParam})` : ''}`,

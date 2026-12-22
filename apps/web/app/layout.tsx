@@ -3,6 +3,7 @@ import NextTopLoader from 'nextjs-toploader';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
+import { SessionWatch } from '@/components/session-watch';
 
 export const metadata: Metadata = {
   title: 'tj-labs',
@@ -26,6 +27,7 @@ export default function RootLayout({
         >
           {children}
           <Toaster richColors />
+          <SessionWatch />
         </ThemeProvider>
       </body>
     </html>

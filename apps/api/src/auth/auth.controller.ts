@@ -50,8 +50,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const admin = await this.authService.validate(dto);
-    const token = await this.authService.signToken(admin);
-    this.setAuthCookie(res, token);
+    await this.authService.issueCookie(res, admin);
     return {
       user: {
         id: admin.id,
@@ -65,6 +64,16 @@ export class AuthController {
   @Post('logout')
   @HttpCode(200)
   async logout(@Res({ passthrough: true }) res: Response) {
+    res.clearCookie(AUTH_COOKIE, { path: '/' });
+    return { ok: true };
+  }
+
+  /** 모든 기기에서 로그아웃 — 이 계정의 다른 기기 로그인까지 모두 끊는다 */
+  @UseGuards(JwtAuthGuard)
+  @Post('logout-all')
+  @HttpCode(200)
+  async logoutAll(@CurrentAdmin() admin: AdminJwtPayload, @Res({ passthrough: true }) res: Response) {
+    await this.authService.revokeAll(admin.sub);
     res.clearCookie(AUTH_COOKIE, { path: '/' });
     return { ok: true };
   }
@@ -234,8 +243,7 @@ export class AuthController {
       const result = await this.authService.validateGoogle(profile);
 
       if (result.kind === 'LOGGED_IN') {
-        const token = await this.authService.signToken(result.admin);
-        this.setAuthCookie(res, token);
+        await this.authService.issueCookie(res, result.admin);
         return res.redirect(`${webUrl}${next}`);
       }
 
@@ -267,15 +275,5 @@ export class AuthController {
     const ba = Buffer.from(a);
     const bb = Buffer.from(b);
     return ba.length === bb.length && timingSafeEqual(ba, bb);
-  }
-
-  private setAuthCookie(res: Response, token: string) {
-    res.cookie(AUTH_COOKIE, token, {
-      httpOnly: true,
-      secure: this.isProd(),
-      sameSite: 'lax',
-      maxAge: this.authService.getCookieMaxAgeMs(),
-      path: '/',
-    });
   }
 }

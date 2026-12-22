@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { Response } from 'express';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { AdminJwtPayload } from './current-admin.decorator';
@@ -166,13 +167,32 @@ export class AuthService implements OnApplicationBootstrap {
     name: string | null;
     role: string;
   }): Promise<string> {
+    const row = await this.prisma.admin.findUnique({ where: { id: admin.id }, select: { tokenVersion: true } });
     const payload: AdminJwtPayload = {
       sub: admin.id,
+      tv: row?.tokenVersion ?? 0,
       username: admin.username,
       name: admin.name,
       role: admin.role,
     };
     return this.jwtService.signAsync(payload);
+  }
+
+  /** 토큰을 새로 찍어 로그인 쿠키에 담는다 — 로그인·자동 연장·내 비밀번호 변경 뒤에 쓴다 */
+  async issueCookie(res: Response, admin: { id: number; username: string; name: string | null; role: string }) {
+    const token = await this.signToken(admin);
+    res.cookie('tj_auth', token, {
+      httpOnly: true,
+      secure: this.config.get<string>('NODE_ENV') === 'production',
+      sameSite: 'lax',
+      maxAge: this.getCookieMaxAgeMs(),
+      path: '/',
+    });
+  }
+
+  /** 이 계정의 모든 로그인을 끊는다 (토큰 세대 +1) */
+  async revokeAll(adminId: number) {
+    await this.prisma.admin.update({ where: { id: adminId }, data: { tokenVersion: { increment: 1 } } });
   }
 
   getCookieMaxAgeMs(): number {

@@ -7,14 +7,18 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { AdminJwtPayload } from './current-admin.decorator';
+import { AuthService } from './auth.service';
+
+// 쓰는 동안은 로그인 자동 연장 — 토큰을 받은 지 하루가 지났으면 새로 찍어 준다 (2026-12-23 박태진)
+const RENEW_AFTER_SEC = 24 * 60 * 60;
 
 export const AUTH_COOKIE = 'tj_auth';
 // USER(보기 전용)도 할 수 있는 쓰기 — 로그아웃·내 화면 설정·건의사항 쓰기/내 글 지우기
-const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/, /^PATCH .*\/feedback\/\d+\/read$/];
+const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/, /^PATCH .*\/feedback\/\d+\/read$/, /^POST .*\/auth\/logout-all$/];
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -22,6 +26,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwtService: JwtService,
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
+    private readonly authService: AuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -46,9 +51,11 @@ export class JwtAuthGuard implements CanActivate {
     // 매 요청 DB 의 현재 관리자 상태를 기준으로 삼는다.
     const admin = await this.prisma.admin.findUnique({
       where: { id: payload.sub },
-      select: { id: true, username: true, name: true, role: true },
+      select: { id: true, username: true, name: true, role: true, tokenVersion: true },
     });
     if (!admin) throw new UnauthorizedException('Account no longer exists');
+    // 비밀번호 변경·「모든 기기에서 로그아웃」 뒤의 옛 토큰은 무효
+    if ((payload.tv ?? 0) !== admin.tokenVersion) throw new UnauthorizedException('Session revoked');
 
     // USER 는 보기 전용 — 읽기 말고는 로그아웃·내 화면 설정만 (2026-12-16 박태진)
     if (admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => p.test(`${req.method} ${req.path}`))) {
@@ -61,6 +68,12 @@ export class JwtAuthGuard implements CanActivate {
       name: admin.name,
       role: admin.role,
     } satisfies AdminJwtPayload;
+    // 쿠키로 들어온 로그인이면, 받은 지 하루 지난 토큰을 새로 찍어 「마지막으로 쓴 때부터 7일」이 되게 한다
+    const fromCookie = !!(req as any).cookies?.[AUTH_COOKIE];
+    if (fromCookie && payload.iat && Date.now() / 1000 - payload.iat > RENEW_AFTER_SEC) {
+      const res = context.switchToHttp().getResponse<Response>();
+      if (!res.headersSent) await this.authService.issueCookie(res, admin);
+    }
     return true;
   }
 

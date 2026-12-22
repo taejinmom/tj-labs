@@ -90,6 +90,8 @@ export class AdminsService {
     if (dto.role !== undefined) data.role = dto.role;
     if (dto.password !== undefined) {
       data.passwordHash = await bcrypt.hash(dto.password, 10);
+      // 비밀번호가 바뀌면 이전 로그인은 모든 기기에서 끊는다 (2026-12-23 박태진)
+      data.tokenVersion = { increment: 1 };
     }
     if (dto.discordUserId !== undefined) {
       data.discordUserId = (dto.discordUserId || '').trim() || null;
