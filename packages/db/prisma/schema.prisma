@@ -101,7 +101,8 @@ model Feedback {
   author     Admin     @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   title      String?
   body       String
-  status     String    @default("OPEN")  // OPEN | ANSWERED | CLOSED
+  status     String    @default("OPEN")  // OPEN 접수 | REVIEWING 검토중 | DONE 반영완료 | REJECTED 반려(사유=reply)
+  authorUnread Boolean @default(false) @map("author_unread") // 쓴 사람이 아직 안 읽은 답변·상태 변경
   reply      String?
   replierId  Int?      @map("replier_id")
   replier    Admin?    @relation("FeedbackReplier", fields: [replierId], references: [id], onDelete: SetNull)

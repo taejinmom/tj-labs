@@ -6,6 +6,7 @@ import { serverFetch } from '@/lib/api';
 import { getMyMenus } from '@/lib/menus-server';
 import { SECTIONS, visible } from '@/lib/menus';
 import HomeLogout from './home-logout';
+import { FeedbackBadge } from '@/components/feedback-badge';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: '롤부기' };
@@ -39,8 +40,9 @@ export default async function RootPage() {
             <h1 className="mt-1 text-2xl font-black tracking-tight text-white">어디로 갈까요?</h1>
           </div>
           <div className="flex items-center gap-1.5">
-            <Link href="/feedback" className="scrim-ghost !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
+            <Link href="/feedback" className="scrim-ghost relative !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
               <MessageSquare className="h-3.5 w-3.5" />
+              <FeedbackBadge />
             </Link>
             <HomeLogout />
           </div>

@@ -472,6 +472,51 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // ───────── 건의사항 알림 (DM) ─────────
+
+  private async dm(discordUserId: string, embed: EmbedBuilder): Promise<boolean> {
+    try {
+      const user = await this.client!.users.fetch(discordUserId);
+      await user.send({ embeds: [embed] });
+      return true;
+    } catch (e) {
+      this.logger.warn(`DM 실패 (${discordUserId}): ${(e as Error).message}`);
+      return false;
+    }
+  }
+
+  private static cut(s: string, n: number) { return s.length > n ? `${s.slice(0, n - 1)}…` : s; }
+
+  /** 새 건의 — 받을 권한(roles)의 관리자 중 디스코드 ID 를 등록한 사람에게 (쓴 사람 제외) */
+  async notifyFeedbackNew(f: { id: number; title: string | null; body: string; author: string; roles: string[]; exceptId: number }) {
+    if (!this.client?.isReady()) return;
+    const to = await this.prisma.admin.findMany({
+      where: { role: { in: f.roles }, discordUserId: { not: null }, id: { not: f.exceptId } },
+      select: { discordUserId: true },
+    });
+    if (to.length === 0) return;
+    const embed = new EmbedBuilder()
+      .setTitle(`💬 새 건의 — ${DiscordService.cut(f.title || f.body.split('\n')[0], 60)}`)
+      .setColor(GOLD)
+      .setDescription(DiscordService.cut(f.body, 600))
+      .setFooter({ text: `${f.author} · 건의 #${f.id} · ${SITE}/feedback` });
+    for (const a of to) await this.dm(a.discordUserId!, embed);
+  }
+
+  /** 답변·상태 변경 — 쓴 사람이 디스코드 ID 를 등록했으면 DM */
+  async notifyFeedbackAnswer(f: { id: number; title: string | null; body: string; status: string; reply: string | null; by: string; to: string | null }) {
+    if (!this.client?.isReady() || !f.to) return;
+    const embed = new EmbedBuilder()
+      .setTitle(`📮 건의가 「${f.status}」 상태가 됐어요`)
+      .setColor(BRAND)
+      .setDescription([
+        `**${DiscordService.cut(f.title || f.body.split('\n')[0], 60)}**`,
+        f.reply ? `\n${DiscordService.cut(f.reply, 600)}` : null,
+      ].filter(Boolean).join('\n'))
+      .setFooter({ text: `${f.by} · 건의 #${f.id} · ${SITE}/feedback` });
+    await this.dm(f.to, embed);
+  }
+
   // ───────── 가입 요청 알림 (SUPER 에게 DM) ─────────
 
   /** 가입 요청이 생기면 discordUserId 가 등록된 SUPER 들에게 DM. 승인/거절 버튼 포함. */

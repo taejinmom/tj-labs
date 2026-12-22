@@ -1,16 +1,24 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
+
+// 처리 흐름: 접수(OPEN) → 검토중(REVIEWING) → 반영완료(DONE) / 반려(REJECTED, 사유 필수) — 2026-12-22 박태진
+export const FEEDBACK_STATUSES = ['OPEN', 'REVIEWING', 'DONE', 'REJECTED'] as const;
+export type FeedbackStatus = typeof FEEDBACK_STATUSES[number];
+export const STATUS_KR: Record<FeedbackStatus, string> = { OPEN: '접수', REVIEWING: '검토중', DONE: '반영완료', REJECTED: '반려' };
 
 const WITH_AUTHOR = {
-  id: true, authorId: true, title: true, body: true, status: true,
+  id: true, authorId: true, title: true, body: true, status: true, authorUnread: true,
   reply: true, replierId: true, repliedAt: true, createdAt: true, updatedAt: true,
   author: { select: { id: true, username: true, name: true, role: true } },
   replier: { select: { id: true, username: true, name: true } },
 };
+const privileged = (role: string) => role === 'SUPER' || role === 'ADMIN';
 
 @Injectable()
 export class FeedbackService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(FeedbackService.name);
+  constructor(private readonly prisma: PrismaService, private readonly discord: DiscordService) {}
 
   /**
    * 볼 수 있는 글 — SUPER 는 전부, ADMIN 은 USER 가 쓴 글과 내 글, USER 는 내 글만
@@ -25,49 +33,62 @@ export class FeedbackService {
   async list(opts: { adminId: number; role: string; mine: boolean; status?: string }) {
     const where: Record<string, unknown> = opts.mine ? { authorId: opts.adminId } : this.visible(opts.adminId, opts.role);
     if (opts.status) where.status = opts.status;
-    return this.prisma.feedback.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      select: WITH_AUTHOR,
-    });
+    return this.prisma.feedback.findMany({ where, orderBy: { createdAt: 'desc' }, select: WITH_AUTHOR });
   }
 
-  /** 답장·상태 변경 대상 — ADMIN 이상이고, 그 사람이 볼 수 있는 글이어야 한다 */
-  private async manageable(id: number, adminId: number, role: string) {
-    if (role !== 'SUPER' && role !== 'ADMIN') throw new ForbiddenException('ADMIN 이상만 처리할 수 있어요');
-    const row = await this.prisma.feedback.findFirst({ where: { id, ...this.visible(adminId, role) } });
-    if (!row) throw new NotFoundException('건의사항을 찾을 수 없습니다');
-    return row;
+  /** 위쪽 건의사항 아이콘의 숫자 — 처리할 것(접수 상태, 남의 글) + 안 읽은 내 글 답변 */
+  async badge(adminId: number, role: string) {
+    const [toHandle, unread] = await Promise.all([
+      privileged(role)
+        ? this.prisma.feedback.count({ where: { AND: [this.visible(adminId, role), { status: 'OPEN', authorId: { not: adminId } }] } })
+        : 0,
+      this.prisma.feedback.count({ where: { authorId: adminId, authorUnread: true } }),
+    ]);
+    return { toHandle, unread, total: toHandle + unread };
   }
 
   async create(authorId: number, dto: { title?: string; body: string }) {
-    return this.prisma.feedback.create({
-      data: {
-        authorId,
-        title: dto.title?.trim() || null,
-        body: dto.body.trim(),
-      },
+    const row = await this.prisma.feedback.create({
+      data: { authorId, title: dto.title?.trim() || null, body: dto.body.trim() },
       select: WITH_AUTHOR,
     });
+    // 새 건의 알림 — SUPER 에게, USER 글이면 ADMIN 에게도 (본인 제외)
+    const roles = row.author.role === 'USER' ? ['SUPER', 'ADMIN'] : ['SUPER'];
+    this.discord.notifyFeedbackNew({
+      id: row.id, title: row.title, body: row.body, author: row.author.name || row.author.username,
+      roles, exceptId: authorId,
+    }).catch((e) => this.logger.warn(`건의 알림 실패: ${(e as Error).message}`));
+    return row;
   }
 
-  async reply(id: number, replierId: number, role: string, reply: string) {
-    await this.manageable(id, replierId, role);
-    return this.prisma.feedback.update({
+  /** 답변·상태 변경 — ADMIN 이상, 볼 수 있는 남의 글만. 반려는 사유(답변) 필수 */
+  async answer(id: number, actor: { id: number; role: string; name: string }, dto: { status: FeedbackStatus; reply?: string }) {
+    if (!privileged(actor.role)) throw new ForbiddenException('ADMIN 이상만 처리할 수 있어요');
+    const row = await this.prisma.feedback.findFirst({ where: { id, ...this.visible(actor.id, actor.role) }, include: { author: true } });
+    if (!row) throw new NotFoundException('건의사항을 찾을 수 없습니다');
+    if (row.authorId === actor.id) throw new ForbiddenException('내가 쓴 건의는 다른 관리자가 처리해요');
+    const reply = dto.reply?.trim();
+    if (dto.status === 'REJECTED' && !reply && !row.reply) throw new BadRequestException('반려할 때는 사유를 적어 주세요');
+    const updated = await this.prisma.feedback.update({
       where: { id },
       data: {
-        reply: reply.trim(),
-        replierId,
-        repliedAt: new Date(),
-        status: 'ANSWERED',
+        status: dto.status,
+        authorUnread: true,
+        ...(reply ? { reply, replierId: actor.id, repliedAt: new Date() } : {}),
       },
       select: WITH_AUTHOR,
     });
+    // 쓴 사람에게 알림
+    this.discord.notifyFeedbackAnswer({
+      id, title: row.title, body: row.body, status: STATUS_KR[dto.status], reply: reply ?? null,
+      by: actor.name, to: row.author.discordUserId,
+    }).catch((e) => this.logger.warn(`답변 알림 실패: ${(e as Error).message}`));
+    return updated;
   }
 
-  async setStatus(id: number, adminId: number, role: string, status: 'OPEN' | 'ANSWERED' | 'CLOSED') {
-    await this.manageable(id, adminId, role);
-    return this.prisma.feedback.update({ where: { id }, data: { status }, select: WITH_AUTHOR });
+  /** 쓴 사람이 답변을 열어 봤다 */
+  async markRead(id: number, adminId: number) {
+    await this.prisma.feedback.updateMany({ where: { id, authorId: adminId, authorUnread: true }, data: { authorUnread: false } });
   }
 
   /** 지우기는 쓴 본인만 (2026-12-22 박태진) */

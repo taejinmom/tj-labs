@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { FeedbackBadge } from '@/components/feedback-badge';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -111,12 +112,13 @@ export default function AdminNav() {
               </span>
               <Link
                 href="/feedback"
-                className={`hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
+                className={`relative hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
                   pathname.startsWith('/feedback') ? 'border-foreground/30 text-foreground' : 'border-border text-muted-foreground'}`}
                 title="건의사항"
                 aria-label="건의사항"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
+                <FeedbackBadge />
               </Link>
               <Link
                 href="/lolbugi/admin/my"

@@ -14,7 +14,7 @@ import { AdminJwtPayload } from './current-admin.decorator';
 
 export const AUTH_COOKIE = 'tj_auth';
 // USER(보기 전용)도 할 수 있는 쓰기 — 로그아웃·내 화면 설정·건의사항 쓰기/내 글 지우기
-const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/];
+const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/, /^PATCH .*\/feedback\/\d+\/read$/];
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {

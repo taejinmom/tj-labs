@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, MessageSquare } from 'lucide-react';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
+import { FeedbackBadge } from '@/components/feedback-badge';
 import { useLeague } from './store';
 import { LEAGUE_MENUS, visible, type MyMenus } from '@/lib/menus';
 
@@ -47,8 +48,9 @@ export default function LeagueNav({ menus }: { menus: MyMenus }) {
         </div>
         <AreaTabs area="league" menus={menus} />
         <div className="flex items-center justify-end gap-1.5">
-          <Link href="/feedback" className="scrim-ghost !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
+          <Link href="/feedback" className="scrim-ghost relative !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
             <MessageSquare className="h-3.5 w-3.5" />
+            <FeedbackBadge />
           </Link>
           <button type="button" onClick={handleLogout} className="scrim-ghost !px-2.5 !py-1.5" title="로그아웃" aria-label="로그아웃">
             <LogOut className="h-3.5 w-3.5" />
