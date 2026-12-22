@@ -17,11 +17,12 @@ export class EventsService {
     return this.prisma.event.findMany({
       orderBy: { heldAt: 'desc' },
       include: {
-        _count: { select: { participations: true } },
+        _count: { select: { participations: { where: { deletedAt: null } } } },
         participations: {
+          where: { deletedAt: null },
           select: { amount: true, status: true },
         },
-        transactions: { where: { type: 'EXPENSE' }, select: { amount: true } },
+        transactions: { where: { type: 'EXPENSE', deletedAt: null }, select: { amount: true } },
       },
     });
   }
@@ -31,11 +32,12 @@ export class EventsService {
       where: { id },
       include: {
         participations: {
+          where: { deletedAt: null },
           include: { member: true },
           orderBy: { id: 'asc' },
         },
         // 이 행사에 쓴 돈 (장부의 지출)
-        transactions: { where: { type: 'EXPENSE' }, orderBy: { occurredAt: 'asc' } },
+        transactions: { where: { type: 'EXPENSE', deletedAt: null }, orderBy: { occurredAt: 'asc' } },
       },
     });
     if (!event) throw new NotFoundException(`Event ${id} not found`);
@@ -99,16 +101,17 @@ export class EventsService {
       select: { id: true },
     });
     const ids = members.map((m) => m.id).filter((id) => !has.has(id));
-    await this.prisma.eventParticipation.createMany({
-      data: ids.map((memberId) => ({
-        eventId,
-        memberId,
-        amount: dto.amount,
-        team: dto.team || null,
-        status: dto.status,
-        paidAt: dto.status === 'PAID' ? new Date() : null,
-      })),
-    });
+    // 한 명씩 — 지운 참가 기록이 있으면 되살린다
+    await this.prisma.$transaction(
+      ids.map((memberId) => {
+        const data = { amount: dto.amount, team: dto.team || null, status: dto.status, paidAt: dto.status === 'PAID' ? new Date() : null };
+        return this.prisma.eventParticipation.upsert({
+          where: { eventId_memberId: { eventId, memberId } },
+          create: { eventId, memberId, ...data },
+          update: data,
+        });
+      }),
+    );
     return { added: ids.length, skipped: dto.memberIds.length - ids.length };
   }
 

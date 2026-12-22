@@ -58,11 +58,18 @@ export class AccessRequestsService {
     }
 
     // 이메일 or username 으로 이미 Admin 이 있으면 그대로 사용, 없으면 신규 생성
+    // 지운 계정도 찾는다 — 같은 이메일·아이디로 다시 가입하면 그 계정을 되살린다
     let admin = req.email
-      ? await this.prisma.admin.findUnique({ where: { email: req.email } })
+      ? await this.prisma.admin.findFirst({ where: { email: req.email, deletedAt: undefined } })
       : null;
     if (!admin && req.username) {
-      admin = await this.prisma.admin.findUnique({ where: { username: req.username } });
+      admin = await this.prisma.admin.findFirst({ where: { username: req.username, deletedAt: undefined } });
+    }
+    if (admin?.deletedAt) {
+      admin = await this.prisma.admin.update({
+        where: { id: admin.id },
+        data: { deletedAt: null, role, ...(req.passwordHash ? { passwordHash: req.passwordHash } : {}), tokenVersion: { increment: 1 } },
+      });
     }
 
     if (!admin) {
@@ -76,7 +83,7 @@ export class AccessRequestsService {
         let suffix = 0;
         // eslint-disable-next-line no-constant-condition
         while (true) {
-          const dup = await this.prisma.admin.findUnique({ where: { username } });
+          const dup = await this.prisma.admin.findFirst({ where: { username, deletedAt: undefined } });
           if (!dup) break;
           suffix += 1;
           username = `${base}${suffix}`;
@@ -167,17 +174,17 @@ export class AccessRequestsService {
       throw new ConflictException('비밀번호는 최소 8자');
     }
     // username 중복 — Admin, AccessRequest 양쪽
-    const takenAdmin = await this.prisma.admin.findUnique({ where: { username }, select: { id: true } });
+    const takenAdmin = await this.prisma.admin.findFirst({ where: { username, deletedAt: undefined }, select: { id: true } });
     if (takenAdmin) throw new ConflictException('이미 가입된 아이디입니다');
-    const takenReq = await this.prisma.accessRequest.findUnique({ where: { username }, select: { id: true, status: true } });
+    const takenReq = await this.prisma.accessRequest.findFirst({ where: { username, deletedAt: undefined }, select: { id: true, status: true, deletedAt: true } });
     if (takenReq) {
-      if (takenReq.status === 'PENDING') throw new ConflictException('이미 신청된 아이디입니다 (승인 대기 중)');
+      if (takenReq.status === 'PENDING' && !takenReq.deletedAt) throw new ConflictException('이미 신청된 아이디입니다 (승인 대기 중)');
       // REJECTED/APPROVED 였다가 다시 신청 — 기존 레코드 재사용 (PENDING 으로 되돌림)
       const passwordHash = await bcrypt.hash(dto.password, 10);
       const updated = await this.prisma.accessRequest.update({
         where: { id: takenReq.id },
         data: {
-          username, passwordHash, name: dto.name, memberId: dto.memberId ?? null,
+          username, passwordHash, name: dto.name, memberId: dto.memberId ?? null, deletedAt: null,
           status: 'PENDING', requestedAt: new Date(), respondedAt: null, respondedBy: null,
         },
         select: { id: true },

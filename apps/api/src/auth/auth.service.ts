@@ -112,16 +112,18 @@ export class AuthService implements OnApplicationBootstrap {
     }
 
     // 기존 요청이 있는지 확인
-    const existing = await this.prisma.accessRequest.findUnique({
-      where: { email },
+    // 지운 요청도 찾아 다시 쓴다 (같은 이메일은 하나뿐)
+    const existing = await this.prisma.accessRequest.findFirst({
+      where: { email, deletedAt: undefined },
     });
 
     if (existing) {
-      if (existing.status === 'REJECTED') {
+      if (existing.status === 'REJECTED' || existing.deletedAt) {
         // 재요청 허용 — PENDING 으로 되돌림
         const updated = await this.prisma.accessRequest.update({
           where: { email },
           data: {
+            deletedAt: null,
             status: 'PENDING',
             requestedAt: new Date(),
             respondedAt: null,
@@ -138,6 +140,7 @@ export class AuthService implements OnApplicationBootstrap {
         const updated = await this.prisma.accessRequest.update({
           where: { email },
           data: {
+            deletedAt: null,
             status: 'PENDING',
             requestedAt: new Date(),
             respondedAt: null,

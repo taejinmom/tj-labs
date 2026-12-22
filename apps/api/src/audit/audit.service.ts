@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 export type AuditEntry = {
@@ -11,11 +11,32 @@ export type AuditEntry = {
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'READ' | 'LIST';
   body: string | null;
   statusCode: number | null;
+  summary?: string | null;
+  error?: string | null;
 };
 
+// 활동기록은 1년만 보관 — 서버가 켜질 때와 하루 한 번 지난 기록을 지운다 (2026-12-23 박태진)
+const KEEP_DAYS = 365;
+
 @Injectable()
-export class AuditService {
+export class AuditService implements OnModuleInit, OnModuleDestroy {
+  private timer?: NodeJS.Timeout;
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    void this.prune();
+    this.timer = setInterval(() => void this.prune(), 24 * 60 * 60 * 1000);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async prune() {
+    const cutoff = new Date(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000);
+    await this.prisma.auditLog.deleteMany({ where: { createdAt: { lt: cutoff } } }).catch(() => undefined);
+  }
 
   async log(entry: AuditEntry) {
     try {
@@ -51,7 +72,7 @@ export class AuditService {
     if (opts.method) where.method = opts.method;
     if (!opts.action && opts.changesOnly) where.action = { in: ['CREATE', 'UPDATE', 'DELETE'] };
     if (opts.q) {
-      where.OR = [{ actorName: { contains: opts.q } }, { path: { contains: opts.q } }, { body: { contains: opts.q } }];
+      where.OR = [{ actorName: { contains: opts.q } }, { summary: { contains: opts.q } }, { path: { contains: opts.q } }, { body: { contains: opts.q } }];
     }
     if (opts.from || opts.to) {
       const createdAt: Record<string, Date> = {};

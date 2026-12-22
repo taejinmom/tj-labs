@@ -1,6 +1,8 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { Observable, tap } from 'rxjs';
+import { Observable, from, switchMap, tap } from 'rxjs';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { describe, errorText, targetLabel } from './audit-describe';
 import { AuditService, AuditEntry } from './audit.service';
 
 const SENSITIVE_KEYS = ['password', 'passwordHash', 'token', 'refreshToken', 'accessToken', 'secret'];
@@ -68,6 +70,8 @@ function extractResource(path: string): string | null {
     audit: 'audit',
     logs: 'log',
     auth: 'auth',
+    feedback: 'feedback',
+    leagues: 'league',
   };
   return map[raw] ?? raw;
 }
@@ -94,7 +98,10 @@ export class AuditInterceptor implements NestInterceptor {
   // 같은 유저가 같은 GET을 반복 호출하면 1분 동안 한 번만 기록
   private recentRead = new Map<string, number>();
 
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   private shouldDedupe(key: string): boolean {
     const now = Date.now();
@@ -130,6 +137,9 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
 
+    // 조회는 기록하지 않는다 — 활동기록은 바꾼 것만 (2026-12-23 박태진)
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next.handle();
+
     const user = req.admin ?? {};
     const userKey = user.sub ?? user.username ?? 'anon';
 
@@ -144,23 +154,34 @@ export class AuditInterceptor implements NestInterceptor {
     const action = actionFor(method, path);
 
     // 오류가 난 시점엔 응답 상태코드가 아직 200 이라, 오류 객체의 상태코드를 쓴다
-    const write = (err?: { getStatus?: () => number; status?: number }) => {
+    const write = (label: string | null, err?: { getStatus?: () => number; status?: number }) => {
       const statusCode = err
         ? err.getStatus?.() ?? (typeof err.status === 'number' ? err.status : 500)
         : res.statusCode || 500;
-      void this.audit.log({
-        actorId: typeof user.sub === 'number' ? user.sub : null,
-        actorName: user.name ?? user.username ?? null,
-        actorRole: user.role ?? null,
-        method,
-        path,
-        resource,
-        action,
-        body: bodySnapshot,
-        statusCode,
-      });
+      // 로그인은 처리 뒤에야 누군지 안다
+      const actor = (req.admin ?? user) as typeof user;
+      let parsed: Record<string, unknown> = {};
+      try { parsed = JSON.parse(bodySnapshot ?? '{}') ?? {}; } catch { /* 잘린 내용 */ }
+      void describe(this.prisma, method, path, parsed, label).then((summary) =>
+        this.audit.log({
+          actorId: typeof actor.sub === 'number' ? actor.sub : null,
+          actorName: actor.name ?? actor.username ?? (path.startsWith('/api/auth/login') && typeof parsed.username === 'string' ? parsed.username : null),
+          actorRole: actor.role ?? null,
+          method,
+          path,
+          resource,
+          action,
+          body: bodySnapshot,
+          statusCode,
+          summary,
+          error: err ? errorText(err) : null,
+        }),
+      );
     };
 
-    return next.handle().pipe(tap({ next: () => write(), error: (e) => write(e) }));
+    // 대상 이름은 처리 전에 읽는다 (지운 뒤에는 못 찾음)
+    return from(targetLabel(this.prisma, path)).pipe(
+      switchMap((label) => next.handle().pipe(tap({ next: () => write(label), error: (e) => write(label, e) }))),
+    );
   }
 }

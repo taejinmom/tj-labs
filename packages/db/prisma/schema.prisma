@@ -36,6 +36,7 @@ model Admin {
   updatedAt     DateTime @updatedAt @map("updated_at")
   lastLoginAt   DateTime? @map("last_login_at")
 
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("admins")
 }
 
@@ -62,6 +63,8 @@ model AuditLog {
   action     String                           // CREATE | UPDATE | DELETE
   body       String?                          // JSON stringified (민감필드 마스킹)
   statusCode Int?     @map("status_code")
+  summary    String?                          // 사람이 읽는 「무엇을」 — 예: 남자남자 회원 탈퇴 처리
+  error      String?                          // 실패 사유 (서버 메시지)
   createdAt  DateTime @default(now()) @map("created_at")
 
   @@index([createdAt])
@@ -89,6 +92,7 @@ model AccessRequest {
   respondedBy  Int?                            @map("responded_by") // Admin.id
 
   @@index([status])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("access_requests")
 }
 
@@ -116,6 +120,7 @@ model Feedback {
   @@index([authorId])
   @@index([status])
   @@index([createdAt])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("feedback")
 }
 
@@ -168,6 +173,7 @@ model Fee {
 
   @@unique([memberId, year, quarter])
   @@index([year, quarter])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("fees")
 }
 
@@ -204,6 +210,7 @@ model Transaction {
 
   @@index([occurredAt])
   @@index([type, category])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("transactions")
 }
 
@@ -227,6 +234,7 @@ model Event {
   transactions   Transaction[]
 
   @@index([heldAt])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("events")
 }
 
@@ -249,6 +257,7 @@ model EventParticipation {
   @@unique([eventId, memberId])
   @@index([eventId])
   @@index([memberId])
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("event_participations")
 }
 
@@ -374,5 +383,6 @@ model League {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("leagues")
 }

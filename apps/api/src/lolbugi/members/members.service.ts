@@ -18,9 +18,9 @@ export class MembersService {
     const member = await this.prisma.member.findUnique({
       where: { id },
       include: {
-        fees: true,
+        fees: { where: { deletedAt: null } },
         internalTier: true,
-        eventParticipations: { include: { event: { select: { id: true, name: true, heldAt: true } } } },
+        eventParticipations: { where: { deletedAt: null, event: { deletedAt: null } }, include: { event: { select: { id: true, name: true, heldAt: true } } } },
       },
     });
     if (!member) {

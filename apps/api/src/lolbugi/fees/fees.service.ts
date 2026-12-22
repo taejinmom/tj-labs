@@ -167,7 +167,7 @@ export class FeesService {
 
   // 회원 한 명의 최근 6개 분기 (최신이 앞)
   async getByMember(memberId: number) {
-    const member = await this.prisma.member.findUnique({ where: { id: memberId }, include: { fees: true } });
+    const member = await this.prisma.member.findUnique({ where: { id: memberId }, include: { fees: { where: { deletedAt: null } } } });
     if (!member) throw new NotFoundException('회원을 찾을 수 없습니다');
     return recentPeriods(6).reverse().flatMap((p) => {
       const fee = member.fees.find((f) => f.year === p.year && f.quarter === p.quarter) ?? null;
@@ -213,7 +213,8 @@ export class FeesService {
         const data = { amount, status, paidAt };
         const saved = old
           ? await tx.fee.update({ where: { id: old.id }, data })
-          : await tx.fee.create({ data: { memberId: m.id, year, quarter, ...data } });
+          // 지운 기록이 있으면 되살린다 (회원·분기마다 한 줄)
+          : await tx.fee.upsert({ where: { memberId_year_quarter: { memberId: m.id, year, quarter } }, create: { memberId: m.id, year, quarter, ...data }, update: data });
         items.push({ memberId: m.id, before, afterUpdatedAt: saved.updatedAt.toISOString() });
       }
       return { items };
@@ -241,8 +242,11 @@ export class FeesService {
         };
         if (cur) await tx.fee.update({ where: { id: cur.id }, data });
         else {
-          await tx.fee.create({
-            data: { id: before.id, memberId, year, quarter, createdAt: new Date(before.createdAt), ...data },
+          // 지운 기록(같은 회원·분기)이 남아 있으면 되살린다
+          await tx.fee.upsert({
+            where: { memberId_year_quarter: { memberId, year, quarter } },
+            create: { id: before.id, memberId, year, quarter, createdAt: new Date(before.createdAt), ...data },
+            update: data,
           });
         }
       }

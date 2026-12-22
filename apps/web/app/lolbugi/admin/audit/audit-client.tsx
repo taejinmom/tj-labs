@@ -17,6 +17,8 @@ type AuditRow = {
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'READ' | 'LIST';
   body: string | null;
   statusCode: number | null;
+  summary: string | null;
+  error: string | null;
   createdAt: string;
 };
 
@@ -25,8 +27,11 @@ const RESOURCE_LABEL: Record<string, string> = {
   fee: '회비',
   event: '행사',
   transaction: '장부',
-  admin: '관리자',
-  'access-request': '접근요청',
+  admin: '계정',
+  'access-request': '가입 요청',
+  feedback: '건의사항',
+  league: '리그',
+  auth: '로그인',
   setting: '설정',
   'scrim-stat': '내전 통계',
 };
@@ -40,7 +45,8 @@ const ACTION_META: Record<AuditRow['action'], { label: string; Icon: typeof Plus
 };
 
 const RESOURCES = Object.keys(RESOURCE_LABEL);
-const ACTIONS: AuditRow['action'][] = ['CREATE', 'UPDATE', 'DELETE', 'READ', 'LIST'];
+// 조회는 더 기록하지 않는다 (2026-12-23) — 바꾼 것만
+const ACTIONS: AuditRow['action'][] = ['CREATE', 'UPDATE', 'DELETE'];
 
 export default function AuditClient() {
   const [rows, setRows] = useState<AuditRow[]>([]);
@@ -49,7 +55,7 @@ export default function AuditClient() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(prefs.pageSize);
   const [error, setError] = useState('');
-  const [changesOnly, setChangesOnly] = useState(true); // 조회 기록이 대부분이라 기본은 바꾼 것만
+  const changesOnly = true; // 조회는 더 기록하지 않는다 — 예전 기록에 남은 것도 숨김
   const [loading, setLoading] = useState(false);
   const [resource, setResource] = useState<string>('');
   const [action, setAction] = useState<string>('');
@@ -102,10 +108,6 @@ export default function AuditClient() {
       {/* 필터 */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchBox value={query} onChange={setQuery} placeholder="이름 · 내용 검색" count={total} className="min-w-[12rem] flex-1" />
-        <label className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap text-sm">
-          <input type="checkbox" checked={changesOnly} onChange={(e) => { setChangesOnly(e.target.checked); setPage(1); }} />
-          변경한 것만
-        </label>
         <select
           value={resource}
           onChange={(e) => { setResource(e.target.value); setPage(1); }}
@@ -172,11 +174,19 @@ export default function AuditClient() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-sm font-medium">{r.actorName ?? '-'}</td>
                     <td className="px-3 py-2 text-sm">
-                      <span className={`inline-flex items-center gap-1 whitespace-nowrap font-semibold ${meta.color}`}>
-                        <meta.Icon className="h-3.5 w-3.5" /> {r.resource ? (RESOURCE_LABEL[r.resource] ?? r.resource) : '-'} {meta.label}
-                      </span>
-                      {failed && <span className="ml-1.5 text-rose-400">실패</span>}
-                      <span className="ml-2 break-words text-muted-foreground">{detailOf(r)}</span>
+                      {r.summary ? (
+                        <span className={`inline-flex items-start gap-1 break-words font-medium ${meta.color}`}>
+                          <meta.Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {r.summary}
+                        </span>
+                      ) : (
+                        <>
+                          <span className={`inline-flex items-center gap-1 whitespace-nowrap font-semibold ${meta.color}`}>
+                            <meta.Icon className="h-3.5 w-3.5" /> {r.resource ? (RESOURCE_LABEL[r.resource] ?? r.resource) : '-'} {meta.label}
+                          </span>
+                          <span className="ml-2 break-words text-muted-foreground">{detailOf(r)}</span>
+                        </>
+                      )}
+                      {failed && <span className="ml-1.5 text-rose-400">실패{r.error ? ` — ${r.error}` : ''}</span>}
                     </td>
                     <td className="px-2 py-2 text-center text-muted-foreground">
                       {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

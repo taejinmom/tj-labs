@@ -44,13 +44,13 @@ export class AdminsService {
 
   async create(dto: CreateAdminDto) {
     const username = dto.username.toLowerCase();
-    const existing = await this.prisma.admin.findUnique({ where: { username } });
-    if (existing) throw new ConflictException(`Admin ${username} already exists`);
+    const existing = await this.prisma.admin.findFirst({ where: { username, deletedAt: undefined } });
+    if (existing) throw new ConflictException(existing.deletedAt ? `삭제된 계정이 ${username} 아이디를 쓰고 있습니다` : `${username} 아이디는 이미 있습니다`);
 
     const email = dto.email?.toLowerCase() ?? null;
     if (email) {
-      const emailDup = await this.prisma.admin.findUnique({ where: { email } });
-      if (emailDup) throw new ConflictException(`Email ${email} already registered`);
+      const emailDup = await this.prisma.admin.findFirst({ where: { email, deletedAt: undefined } });
+      if (emailDup) throw new ConflictException(emailDup.deletedAt ? `삭제된 계정이 이 이메일을 쓰고 있습니다` : `이 이메일은 이미 등록돼 있습니다`);
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
