@@ -10,7 +10,7 @@ import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
 import { SearchBox } from '@/components/search-box';
 import {
-  Empty, Field, MoreMenu, PageHeader, Tag, api, cardBox, listCls, smBtn, tableBox, tableCls,
+  Empty, Field, MoreMenu, PageHeader, api, cardBox, listCls, smBtn, tableBox, tableCls,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
 
@@ -28,7 +28,13 @@ export type Admin = {
 
 type FormState = { username: string; password: string; email: string; name: string; role: string; memberId: string; discordUserId: string };
 
-const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'ADMIN', memberId: '', discordUserId: '' };
+const EMPTY_FORM: FormState = { username: '', password: '', email: '', name: '', role: 'USER', memberId: '', discordUserId: '' };
+
+const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };
+function RoleTag({ role }: { role: string }) {
+  const tone = role === 'SUPER' ? 'bg-primary/15 text-primary' : role === 'ADMIN' ? 'bg-sky-500/15 text-sky-500' : 'bg-muted text-muted-foreground';
+  return <span className={`inline-flex whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${tone}`}>{ROLE_KR[role] ?? role}</span>;
+}
 
 export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: number }) {
   const router = useRouter();
@@ -38,10 +44,13 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<FormState>) => setForm((p) => ({ ...p, ...patch }));
 
-  const t = useTable<Admin>(admins, {
+  // 권한별로 나눠 보기 — 가입자(USER)가 늘어 한 목록에 섞이면 찾기 어렵다
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'SUPER' | 'ADMIN' | 'USER'>('ALL');
+  const shown = roleFilter === 'ALL' ? admins : admins.filter((a) => a.role === roleFilter);
+  const t = useTable<Admin>(shown, {
     initialSort: { key: 'id', dir: 'asc' },
     urlKey: 'a',
-    searchText: (a) => `${a.username} ${a.name ?? ''} ${a.email ?? ''}`,
+    searchText: (a) => `${a.username} ${a.name ?? ''} ${a.email ?? ''} ${a.member?.name ?? ''}`,
   });
 
   // 매핑 가능한 회원 리스트 — 폼 열 때 한 번 로드
@@ -96,7 +105,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
   };
 
   const remove = async (a: Admin) => {
-    const ok = await ask({ title: `${a.username} 관리자를 삭제할까요?`, ok: '삭제', danger: true });
+    const ok = await ask({ title: `${a.username} 계정을 삭제할까요?`, ok: '삭제', danger: true });
     if (ok === null) return;
     try {
       await api(`/api/admins/${a.id}`, 'DELETE');
@@ -117,13 +126,13 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
 
   return (
     <>
-      <PageHeader title="관리자" sub={`${admins.length}명`}>
-        <button type="button" onClick={() => open('new')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 관리자 추가</button>
+      <PageHeader title="계정 · 권한" sub={`${admins.length}명 · 최고관리자 ${admins.filter((a) => a.role === 'SUPER').length} · 운영자 ${admins.filter((a) => a.role === 'ADMIN').length} · 일반 ${admins.filter((a) => a.role === 'USER').length}`}>
+        <button type="button" onClick={() => open('new')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 계정 추가</button>
       </PageHeader>
 
       {editing && (
         <form onSubmit={submit} className={`mb-4 ${cardBox}`}>
-          <h2 className="text-sm font-semibold">{editing === 'new' ? '관리자 추가' : `관리자 수정 · ${editing.username}`}</h2>
+          <h2 className="text-sm font-semibold">{editing === 'new' ? '계정 추가' : `계정 수정 · ${editing.username}`}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="아이디 *"><input required minLength={3} value={form.username} onChange={(e) => set({ username: e.target.value })} className="form-input" autoComplete="off" /></Field>
             <Field label={editing === 'new' ? '비밀번호 * (4자 이상)' : '새 비밀번호 (바꿀 때만)'}>
@@ -133,9 +142,9 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
             <Field label="Google 이메일"><input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} className="form-input" /></Field>
             <Field label="권한">
               <select value={form.role} onChange={(e) => set({ role: e.target.value })} className="form-input">
-                <option value="ADMIN">ADMIN</option>
-                <option value="SUPER">SUPER</option>
-                <option value="USER">USER (보기 전용)</option>
+                <option value="USER">일반 사용자 (USER · 보기 전용)</option>
+                <option value="ADMIN">운영자 (ADMIN)</option>
+                <option value="SUPER">최고관리자 (SUPER)</option>
               </select>
             </Field>
             <Field label="운영 회원 매핑">
@@ -148,18 +157,28 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </Field>
-            <Field label="Discord User ID (가입 요청 DM 수신)">
+            <Field label="디스코드 사용자 ID (알림 DM 받기)">
               <input value={form.discordUserId} onChange={(e) => set({ discordUserId: e.target.value })} placeholder="예: 123456789012345678" className="form-input font-mono" />
             </Field>
           </div>
           <div className="mt-4 flex gap-2">
-            <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : editing === 'new' ? '관리자 추가' : '저장'}</button>
+            <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : editing === 'new' ? '계정 추가' : '저장'}</button>
             <button type="button" onClick={() => setEditing(null)} className="btn-ghost min-h-10">취소</button>
           </div>
         </form>
       )}
 
-      <SearchBox value={t.query} onChange={t.setQuery} placeholder="아이디 · 이름 검색" count={t.totalItems} className="w-full sm:w-72" />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="inline-flex overflow-hidden rounded-md border border-border text-sm">
+          {(['ALL', 'USER', 'ADMIN', 'SUPER'] as const).map((r, i) => (
+            <button key={r} type="button" onClick={() => setRoleFilter(r)} aria-pressed={roleFilter === r}
+              className={`min-h-10 px-3 ${i ? 'border-l border-border' : ''} ${roleFilter === r ? 'bg-accent font-semibold' : 'text-muted-foreground'}`}>
+              {r === 'ALL' ? '전체' : ROLE_KR[r]}
+            </button>
+          ))}
+        </div>
+        <SearchBox value={t.query} onChange={t.setQuery} placeholder="아이디 · 이름 · 회원 검색" count={t.totalItems} className="w-full sm:w-72" />
+      </div>
 
       {t.totalItems === 0 ? (
         <Empty text="검색 결과가 없습니다"><button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button></Empty>
@@ -184,7 +203,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                     <td className="font-medium">{name(a)}</td>
                     <td>{a.name || '-'}</td>
                     <td className="text-muted-foreground">{a.email || '-'}</td>
-                    <td><Tag>{a.role}</Tag></td>
+                    <td><RoleTag role={a.role} /></td>
                     <td className="text-muted-foreground">{a.member?.name ?? '-'}</td>
                     <td className="tabular-nums text-muted-foreground">{fmtDateTime(a.lastLoginAt)}</td>
                     <td className="w-32">{actions(a)}</td>
@@ -198,7 +217,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
               <li key={a.id} className="flex items-center gap-2 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate font-medium">{name(a)}</span><Tag>{a.role}</Tag>
+                    <span className="truncate font-medium">{name(a)}</span><RoleTag role={a.role} />
                   </div>
                   <div className="truncate text-xs text-muted-foreground">{[a.name, a.email].filter(Boolean).join(' · ') || '-'}</div>
                   <div className="text-xs tabular-nums text-muted-foreground">로그인 {fmtDateTime(a.lastLoginAt)}</div>

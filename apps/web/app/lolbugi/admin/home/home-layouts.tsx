@@ -45,7 +45,7 @@ const ALL_MENU: { key?: string; href: string; title: string; sub: string; Icon: 
   { key: 'events', href: '/lolbugi/admin/events', title: '행사', sub: '대회 · 참가비', Icon: Trophy },
   { key: 'ledger', href: '/lolbugi/admin/ledger', title: '장부', sub: '수입 · 지출 · 잔액', Icon: BookOpen },
   { href: '/lolbugi/admin/admins', title: '관리자', sub: '운영진 계정', Icon: Shield, superOnly: true },
-  { href: '/lolbugi/admin/access-requests', title: '접근 요청', sub: '승인 대기', Icon: Inbox, superOnly: true },
+  { href: '/lolbugi/admin/access-requests', title: '가입 요청', sub: '승인 대기', Icon: Inbox, superOnly: true },
   { href: '/lolbugi/admin/audit', title: '활동 기록', sub: '누가 무엇을', Icon: ClipboardList, superOnly: true },
   { href: '/lolbugi/admin/settings', title: '설정', sub: '메뉴 · 화면', Icon: SettingsIcon, superOnly: true },
 ];
@@ -63,7 +63,7 @@ function todos(d: HomeSummary) {
     // SUPER 가 아닌 일반 운영진/사용자가 아직 내 회원과 연결 안 했을 때 안내 (매핑돼야 내 전적·내부티어 수정 가능)
     { show: !d.isSuper && d.myMemberId == null, href: '/lolbugi/me/setup', Icon: Link2, text: '내 로그인 계정이 아직 회원과 연결되지 않았어요', cta: '연결하기' },
     { show: d.unpaid > 0, href: '/lolbugi/admin/fees?status=UNPAID', Icon: Wallet, text: `이번 분기 회비 미납 ${d.unpaid}명`, cta: '납부 확인' },
-    { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `접근 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
+    { show: d.isSuper && d.pendingRequests > 0, href: '/lolbugi/admin/access-requests', Icon: Inbox, text: `가입 요청 ${d.pendingRequests}건 대기`, cta: '승인하기' },
     { show: d.unlinkedAccounts > 0, href: '/scrim/stats', Icon: Link2, text: `내전 5판 이상인데 회원과 안 이어진 계정 ${d.unlinkedAccounts}개`, cta: '연결하기' },
     { show: d.laneMismatchCount > 0, href: '/lolbugi/admin/members', Icon: Users, text: `실제 주라인이 선언과 다른 회원 ${d.laneMismatchCount}명`, cta: '선언 확인' },
     { show: (d.scrim?.matches7d ?? 0) > 0, href: '/scrim/stats', Icon: Sparkles, text: `최근 7일 수집된 내전 ${d.scrim?.matches7d ?? 0}판`, cta: '통계 보기' },

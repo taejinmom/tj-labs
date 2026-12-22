@@ -15,7 +15,7 @@ export default async function AdminsPage() {
     <main className="mx-auto max-w-5xl">
       {admins ? <AdminsClient admins={admins} meId={me.id} /> : (
         <>
-          <PageHeader title="관리자" />
+          <PageHeader title="계정 · 권한" />
           <ErrorBox>관리자 목록을 불러오지 못했습니다</ErrorBox>
         </>
       )}

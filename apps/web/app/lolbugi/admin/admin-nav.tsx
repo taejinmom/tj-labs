@@ -187,8 +187,8 @@ function Crumb({ pathname }: { pathname: string }) {
     fees: '회비',
     events: '행사',
     ledger: '장부',
-    admins: '관리자',
-    'access-requests': '접근 요청',
+    admins: '계정',
+    'access-requests': '가입 요청',
     logs: '실시간 로그',
     settings: '설정',
     audit: '활동 기록',
@@ -214,8 +214,8 @@ function Crumb({ pathname }: { pathname: string }) {
 }
 
 const OPS = [
-  { href: '/lolbugi/admin/admins', label: '관리자', Icon: Shield },
-  { href: '/lolbugi/admin/access-requests', label: '접근 요청', Icon: Inbox },
+  { href: '/lolbugi/admin/access-requests', label: '가입 요청', Icon: Inbox },
+  { href: '/lolbugi/admin/admins', label: '계정 · 권한', Icon: Shield }, // 관리자뿐 아니라 일반 사용자(USER)까지 — 2026-12-22 박태진
   { href: '/lolbugi/admin/audit', label: '활동 기록', Icon: ClipboardList },
   { href: '/lolbugi/admin/logs', label: '실시간 로그', Icon: ScrollText },
   { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },

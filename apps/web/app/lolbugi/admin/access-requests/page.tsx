@@ -14,8 +14,8 @@ export default async function AccessRequestsPage() {
     <main className="mx-auto max-w-5xl">
       {requests ? <AccessRequestsClient requests={requests} /> : (
         <>
-          <PageHeader title="접근 요청" />
-          <ErrorBox>접근 요청을 불러오지 못했습니다</ErrorBox>
+          <PageHeader title="가입 요청" />
+          <ErrorBox>가입 요청을 불러오지 못했습니다</ErrorBox>
         </>
       )}
     </main>

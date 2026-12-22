@@ -60,10 +60,10 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
     }
   };
   const approve = async (r: AccessRequest, role: 'USER' | 'ADMIN') => {
-    const roleLabel = role === 'ADMIN' ? '관리자(ADMIN)' : '일반 사용자(USER)';
+    const roleLabel = role === 'ADMIN' ? '운영자(ADMIN)' : '일반 사용자(USER)';
     const ok = await ask({
       title: `${idOf(r)} 를 ${roleLabel} 로 승인할까요?`,
-      body: `${r.email ?? r.username}\n${role === 'ADMIN' ? '수정 권한 포함. 나중에 관리자 화면에서 바꿀 수 있습니다.' : '보기 전용. 나중에 관리자 화면에서 올릴 수 있습니다.'}`,
+      body: `${r.email ?? r.username}\n${role === 'ADMIN' ? '수정 권한 포함. 나중에 계정 · 권한 화면에서 바꿀 수 있습니다.' : '보기 전용. 나중에 계정 · 권한 화면에서 올릴 수 있습니다.'}`,
       ok: `${roleLabel} 승인`,
     });
     if (ok !== null) await run(() => api(`/api/access-requests/${r.id}/approve`, 'POST', { role }), `${idOf(r)} 승인됨`);
@@ -97,7 +97,7 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
 
   return (
     <>
-      <PageHeader title="접근 요청" sub={`대기 ${count('PENDING')}건`} />
+      <PageHeader title="가입 요청" sub={`대기 ${count('PENDING')}건`} />
       <div className="flex flex-wrap items-center gap-2">
         <Tabs
           label="요청 상태"
