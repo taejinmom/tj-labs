@@ -50,7 +50,7 @@ export default function SettingsClient({
   initialStartStyle: string;
   initialSessionDays: number;
   initialTierPeriod: string;
-  menuSummary: { pub: number; preview: number; hidden: number };
+  menuSummary: { groups: number; custom: number; hidden: number };
   initialDiscord: DiscordConfig | null;
 }) {
   const router = useRouter();
@@ -243,8 +243,8 @@ export default function SettingsClient({
       <Link href="/lolbugi/admin/settings/menus" className="mb-4 flex items-center gap-3 rounded-md border border-border bg-card p-4 hover:border-foreground/40">
         <ShieldCheck className="h-5 w-5 text-muted-foreground" />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">메뉴 권한</span>
-          <span className="block text-xs text-muted-foreground">메뉴별로 누가 볼지 · 활성화 {menuSummary.pub} · 미리보기 {menuSummary.preview} · 비활성화 {menuSummary.hidden}</span>
+          <span className="block text-sm font-semibold">권한</span>
+          <span className="block text-xs text-muted-foreground">권한을 만들어 사람을 넣고 메뉴별 읽기 · 쓰기 · 권한 {menuSummary.groups}개 (직접 만든 것 {menuSummary.custom}) · 숨긴 메뉴 {menuSummary.hidden}</span>
         </span>
         <ChevronRight className="h-4 w-4 text-muted-foreground" />
       </Link>

@@ -12,6 +12,21 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { AdminJwtPayload } from './current-admin.decorator';
 import { AuthService } from './auth.service';
+import { SettingsService, type MenuKey } from '../settings/settings.service';
+
+// 메뉴에 딸린 쓰기 — 이 주소로 바꾸려면 그 메뉴의 「쓰기」 권한이 있어야 한다. 등급(@Roles)보다 먼저 본다 (2026-12-23 박태진)
+// [주소, 메뉴, 필요한 권한] — predict 는 바꾸는 게 없는 계산이라 읽기면 된다
+const MENU_WRITES: [RegExp, MenuKey, 'READ' | 'WRITE'][] = [
+  [/\/lolbugi\/members(\/|$)/, 'members', 'WRITE'],
+  [/\/lolbugi\/fees(\/|$)/, 'fees', 'WRITE'],
+  [/\/lolbugi\/events(\/|$)/, 'events', 'WRITE'],
+  [/\/lolbugi\/transactions(\/|$)/, 'ledger', 'WRITE'],
+  [/\/lolbugi\/leagues(\/|$)/, 'league_home', 'WRITE'],
+  [/\/scrim-stats\/internal-tier\/\d+$/, 'tiers', 'WRITE'],
+  [/\/scrim-stats\/top-players\/designated$/, 'pinball', 'WRITE'],
+  [/\/scrim-stats\/predict$/, 'scrim', 'READ'],
+  [/\/scrim-stats\/(apply-tiers|sync|accounts)(\/|$)/, 'stats', 'WRITE'],
+];
 
 // 쓰는 동안은 로그인 자동 연장 — 토큰을 받은 지 하루가 지났으면 새로 찍어 준다 (2026-12-23 박태진)
 const RENEW_AFTER_SEC = 24 * 60 * 60;
@@ -21,7 +36,7 @@ const lastSeenWrite = new Map<number, number>();
 
 export const AUTH_COOKIE = 'tj_auth';
 // USER(보기 전용)도 할 수 있는 쓰기 — 로그아웃·내 화면 설정·건의사항 쓰기/내 글 지우기
-const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/, /^PATCH .*\/feedback\/\d+\/read$/, /^POST .*\/auth\/logout-all$/, /^PATCH .*\/auth\/me\/member$/, /^POST .*\/auth\/me\/member\/missing$/, /^PATCH .*\/scrim-stats\/internal-tier\/\d+$/];
+const USER_WRITABLE = [/^POST .*\/auth\/logout$/, /^PATCH .*\/me\/preferences$/, /^POST .*\/feedback$/, /^DELETE .*\/feedback\/\d+$/, /^PATCH .*\/feedback\/\d+\/read$/, /^POST .*\/auth\/logout-all$/, /^PATCH .*\/auth\/me\/member$/, /^POST .*\/auth\/me\/member\/missing$/];
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -30,6 +45,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
+    private readonly settings: SettingsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -60,8 +76,18 @@ export class JwtAuthGuard implements CanActivate {
     // 비밀번호 변경·「모든 기기에서 로그아웃」 뒤의 옛 토큰은 무효
     if ((payload.tv ?? 0) !== admin.tokenVersion) throw new UnauthorizedException('Session revoked');
 
-    // USER 는 보기 전용 — 읽기 말고는 로그아웃·내 화면 설정만 (2026-12-16 박태진)
-    if (admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => p.test(`${req.method} ${req.path}`))) {
+    // 메뉴에 딸린 쓰기는 권한(읽기/쓰기)으로 — 최고관리자는 늘 된다
+    const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const menuRule = write ? MENU_WRITES.find(([re]) => re.test(req.path)) : undefined;
+    if (menuRule && admin.role !== 'SUPER') {
+      const lv = (await this.settings.getMyAccess(admin.id))[menuRule[1]];
+      const ok = menuRule[2] === 'READ' ? lv !== 'NONE' : lv === 'WRITE';
+      if (!ok) throw new ForbiddenException(menuRule[2] === 'READ' ? '이 메뉴를 볼 권한이 없어요' : '이 메뉴의 쓰기 권한이 없어요');
+    }
+    if (menuRule) (req as Request & { menuGranted?: boolean }).menuGranted = true;
+
+    // 그 밖의 쓰기 — USER 는 로그아웃·내 화면 설정·건의사항만 (2026-12-16 박태진)
+    if (!menuRule && admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => p.test(`${req.method} ${req.path}`))) {
       throw new ForbiddenException('보기 전용 계정이라 바꿀 수 없어요');
     }
 

@@ -17,7 +17,7 @@ export type DiscordConfig = {
 
 async function getData() {
   const [visRes, layoutRes, discordRes, startRes, sessionRes, tierRes] = await Promise.all([
-    serverFetch('/api/settings/menu-visibility'),
+    serverFetch('/api/settings/permissions'),
     serverFetch('/api/settings/home-layout'),
     serverFetch('/api/lolbugi/discord/config'),
     serverFetch('/api/settings/start-style'),
@@ -27,15 +27,14 @@ async function getData() {
   const tierPeriod: string = tierRes.ok ? ((await tierRes.json()) as { period: string }).period : 'thisMonth';
   const sessionDays: number = sessionRes.ok ? ((await sessionRes.json()) as { days: number }).days : 7;
   const startStyle: string = startRes.ok ? ((await startRes.json()) as { style: string }).style : 'poster';
-  const visibility: MenuVisibility = visRes.ok
-    ? await visRes.json()
-    : { members: 'PUBLIC', fees: 'PUBLIC', events: 'PUBLIC', scrim: 'PUBLIC', stats: 'PREVIEW', ledger: 'PUBLIC' };
+  const perm = (visRes.ok ? await visRes.json() : { vis: {}, groups: [] }) as { vis: MenuVisibility; groups: { kind: string }[] };
+  const visibility = perm.vis;
   const layoutJson = layoutRes.ok ? await layoutRes.json() : null;
   const layout: string = layoutJson?.layout ?? 'sidebar';
   const discord: DiscordConfig | null = discordRes.ok ? await discordRes.json() : null;
   const keys = ['area_scrim', 'scrim', 'stats', 'tiers', 'captain', 'pinball', 'ladder', 'area_league', 'league_home', 'league_auction', 'league_draft', 'league_bracket', 'members', 'fees', 'events', 'ledger'];
   const st = (k: string) => (visibility as Record<string, string>)[k] ?? 'PUBLIC';
-  const menuSummary = { pub: keys.filter((k) => st(k) === 'PUBLIC').length, preview: keys.filter((k) => st(k) === 'PREVIEW').length, hidden: keys.filter((k) => st(k) === 'HIDDEN').length };
+  const menuSummary = { groups: perm.groups.length, custom: perm.groups.filter((g) => g.kind === 'CUSTOM').length, hidden: keys.filter((k) => st(k) === 'HIDDEN').length };
   return { layout, discord, startStyle, sessionDays, tierPeriod, menuSummary };
 }
 

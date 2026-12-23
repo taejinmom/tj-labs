@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { IsArray, IsBoolean, IsInt, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -111,7 +111,7 @@ export class ScrimStatsController {
     return ({ memberIds: d.ids, savedIds: d.saved, members: d.members, from: d.from, until: d.until });
   }
 
-  /** 내부티어 수정 — SUPER·ADMIN 은 항상, USER 는 이번 달 Top 10 만 */
+  /** 내부티어 수정 — 「티어 지정」 쓰기 권한 */
   @Patch('internal-tier/:memberId')
   async setInternalTier(
     @Param('memberId') memberIdStr: string,
@@ -120,11 +120,7 @@ export class ScrimStatsController {
   ) {
     const memberId = Number(memberIdStr);
     if (!Number.isFinite(memberId)) throw new BadRequestException('memberId');
-    const privileged = admin.role === 'SUPER' || admin.role === 'ADMIN';
-    if (!privileged) {
-      const allowed = await this.stats.isTopPlayer(admin.sub);
-      if (!allowed) throw new ForbiddenException('핀볼로 뽑힌 사람만 (권한 기간 안에) 수정할 수 있습니다');
-    }
+    // 누가 바꿀 수 있는지는 「티어 지정」 메뉴의 쓰기 권한 — 인증 가드가 확인한다
     return this.stats.setInternalTier(memberId, dto);
   }
 

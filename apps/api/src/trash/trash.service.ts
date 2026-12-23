@@ -4,17 +4,17 @@ import { PrismaService } from '../common/prisma/prisma.service';
 /**
  * 삭제된 항목 보기 · 되살리기 — 삭제는 「삭제됨」 표시만 하므로 표시를 지우면 그대로 돌아온다 (2026-12-23 박태진)
  */
-export const TRASH_TYPES = ['member', 'admin', 'accessRequest', 'feedback', 'event', 'participation', 'fee', 'transaction', 'league'] as const;
+export const TRASH_TYPES = ['member', 'admin', 'accessRequest', 'feedback', 'event', 'participation', 'fee', 'transaction', 'league', 'group'] as const;
 export type TrashType = (typeof TRASH_TYPES)[number];
 
 const TYPE_LABEL: Record<TrashType, string> = {
   member: '회원', admin: '계정', accessRequest: '가입 요청', feedback: '건의사항', event: '행사',
-  participation: '행사 참가', fee: '회비', transaction: '장부', league: '리그',
+  participation: '행사 참가', fee: '회비', transaction: '장부', league: '리그', group: '권한',
 };
 // 지운 요청의 주소 — 활동기록에서 지운 사람을 찾는 데 쓴다
 const PATH_HINT: Record<TrashType, string> = {
   member: '/lolbugi/members', admin: '/admins', accessRequest: '/access-requests', feedback: '/feedback', event: '/lolbugi/events',
-  participation: '/participations', fee: '/lolbugi/fees', transaction: '/lolbugi/transactions', league: '/lolbugi/leagues',
+  participation: '/participations', fee: '/lolbugi/fees', transaction: '/lolbugi/transactions', league: '/lolbugi/leagues', group: '/settings/permissions',
 };
 const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };
 const REQ_KR: Record<string, string> = { PENDING: '대기', APPROVED: '승인', REJECTED: '거절' };
@@ -68,6 +68,10 @@ export class TrashService {
         }));
       case 'league':
         return (await p.league.findMany({ where, orderBy: order })).map((l) => ({ id: l.id, title: l.name, detail: '', deletedAt: l.deletedAt! }));
+      case 'group':
+        return (await p.permissionGroup.findMany({ where, orderBy: order, include: { _count: { select: { members: true } } } })).map((g) => ({
+          id: g.id, title: g.name, detail: `사람 ${g._count.members}명`, deletedAt: g.deletedAt!,
+        }));
     }
   }
 
@@ -78,7 +82,7 @@ export class TrashService {
     const logs = await this.prisma.auditLog.findMany({
       where: {
         createdAt: { gte: new Date(Math.min(...times) - 10_000), lte: new Date(Math.max(...times) + 10_000) },
-        method: { in: ['DELETE', 'POST', 'PATCH'] },
+        method: { in: ['DELETE', 'POST', 'PATCH', 'PUT'] },
         statusCode: { lt: 400 },
         path: { contains: PATH_HINT[type] },
       },
@@ -162,6 +166,7 @@ export class TrashService {
         break;
       }
       case 'league': await p.league.update({ where: { id }, data: live }); break;
+      case 'group': await p.permissionGroup.update({ where: { id }, data: live }); break;
     }
     return { ok: true, type: t, id, title: it.title };
   }

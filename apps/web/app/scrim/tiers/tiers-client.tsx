@@ -45,7 +45,7 @@ const LANES = [
 // 참고용 — 자유 입력이지만 자주 쓰는 티어 플레이스홀더
 const TIER_PLACEHOLDER = '예: GOLD 1, PLAT 3';
 
-export default function TiersClient({ members, granted, from, until }: { members: MemberRow[]; top?: TopPlayer[]; granted: string[]; from?: string | null; until: string | null }) {
+export default function TiersClient({ members, granted, from, until, canWrite = true }: { members: MemberRow[]; top?: TopPlayer[]; granted: string[]; from?: string | null; until: string | null; canWrite?: boolean }) {
   const router = useRouter();
   const [lane, setLane] = useState('');
   const [query, setQuery] = useState('');
@@ -156,6 +156,7 @@ export default function TiersClient({ members, granted, from, until }: { members
                             defaultValue={normalizeTier(m.currentTier) ?? ''}
                             onChange={(ev) => setField(m.id, 'currentTier', ev.target.value)}
                             placeholder={TIER_PLACEHOLDER}
+                            disabled={!canWrite}
                             className="w-40 rounded border border-white/10 bg-black/40 px-2 py-1 text-sm"
                           />
                           <span className="text-[11px] text-amber-200/70">{(m.lolAccounts ?? []).length ? '솔랭 없음(언랭) · 손 입력' : '롤 계정 미연결 · 손 입력'}</span>
@@ -169,6 +170,7 @@ export default function TiersClient({ members, granted, from, until }: { members
                       defaultValue={normalizeTier(m.internalTier?.internalTier) ?? ''}
                       onChange={(ev) => setField(m.id, 'internalTier', ev.target.value)}
                       placeholder={TIER_PLACEHOLDER}
+                      disabled={!canWrite}
                       className="w-40 rounded border border-white/10 bg-black/40 px-2 py-1 text-sm"
                     />
                   </td>
@@ -176,7 +178,7 @@ export default function TiersClient({ members, granted, from, until }: { members
                     <button
                       type="button"
                       onClick={() => void save(m)}
-                      disabled={!dirty || saving === m.id}
+                      disabled={!canWrite || !dirty || saving === m.id}
                       className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/40 disabled:opacity-40"
                     >
                       <Save className="h-3 w-3" />

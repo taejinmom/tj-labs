@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
 import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
@@ -73,6 +73,25 @@ export class SettingsController {
   @Roles('SUPER')
   setMenuVisibility(@Body() dto: MenuVisibilityDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return this.svc.setMenuVisibility(dto, admin.username);
+  }
+
+  /** 로그인한 계정의 메뉴별 권한 (NONE·READ·WRITE) — 화면에서 고치기 버튼을 보일지 정할 때 */
+  @Get('my-access')
+  getMyAccess(@CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.getMyAccess(admin.sub);
+  }
+
+  /** 권한 화면 — 권한(그룹)·사람·메뉴별 읽기/쓰기·메뉴 상태 */
+  @Get('permissions')
+  @Roles('SUPER')
+  getPermissions() {
+    return this.svc.getPermissions();
+  }
+
+  @Put('permissions')
+  @Roles('SUPER')
+  savePermissions(@Body() body: Record<string, unknown>, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.svc.savePermissions(body ?? {}, admin.username);
   }
 
   /** 로그인한 계정에게 실제로 보이는 메뉴 — 화면 메뉴·진입 확인이 이걸 쓴다 */

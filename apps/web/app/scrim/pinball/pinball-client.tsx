@@ -120,10 +120,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   const [autoTop, setAutoTop] = useState<{ memberId: number; name: string; games: number }[]>([]);
   const [desigSaving, setDesigSaving] = useState(false);
   useEffect(() => {
-    fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).then((d) => {
-      const role = d?.user?.role;
-      if (role === 'SUPER' || role === 'ADMIN') setCanAdmin(true);
-    }).catch(() => {});
+    // 티어 지정 권한 주기 = 「핀볼」 쓰기 권한
+    fetch('/api/settings/my-access').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.pinball === 'WRITE') setCanAdmin(true); }).catch(() => {});
     fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then(applyDesignated).catch(() => {});
     fetch('/api/settings/tier-grant-period').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.until) setGrantRange(d); }).catch(() => {});
     fetch('/api/lolbugi/scrim-stats/top-players').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d)) setAutoTop(d); }).catch(() => {});

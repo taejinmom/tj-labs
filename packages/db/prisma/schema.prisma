@@ -32,6 +32,8 @@ model Admin {
   // 건의사항 역참조
   feedbacks     Feedback[] @relation("FeedbackAuthor")
   repliedFeedbacks Feedback[] @relation("FeedbackReplier")
+  // 권한 그룹 (직접 만든 권한에 넣은 사람)
+  permissionGroups PermissionGroupMember[]
 
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -387,4 +389,30 @@ model League {
 
   deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("leagues")
+}
+
+// 권한 — 그룹웨어처럼 권한을 만들고 메뉴마다 읽기/쓰기를 준다 (2026-12-23 박태진)
+// kind: ADMIN(운영자 등급 자동) · USER(일반 등급 자동) · TIER(핀볼로 뽑힌 사람 자동) · CUSTOM(사람을 직접 넣음)
+// 메뉴별 읽기/쓰기는 AppSetting 'menu.grants' = { 그룹id: { 메뉴키: 'READ' | 'WRITE' } }
+model PermissionGroup {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  kind        String   @default("CUSTOM")
+  members     PermissionGroupMember[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  @@map("permission_groups")
+}
+
+model PermissionGroupMember {
+  groupId   Int             @map("group_id")
+  adminId   Int             @map("admin_id")
+  group     PermissionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  admin     Admin           @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now()) @map("created_at")
+  @@id([groupId, adminId])
+  @@index([adminId])
+  @@map("permission_group_members")
 }

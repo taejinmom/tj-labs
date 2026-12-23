@@ -20,6 +20,8 @@ export class RolesGuard implements CanActivate {
     if (!required || required.length === 0) return true;
 
     const req = context.switchToHttp().getRequest();
+    // 메뉴 권한(읽기/쓰기)으로 이미 확인한 요청 — 등급은 보지 않는다
+    if (req.menuGranted) return true;
     const admin = req.admin as AdminJwtPayload | undefined;
     if (!admin) throw new ForbiddenException('Unauthenticated');
     if (!required.includes(admin.role)) {

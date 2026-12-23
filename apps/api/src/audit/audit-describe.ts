@@ -20,7 +20,7 @@ const MEMBER_FIELD: Record<string, string> = {
 };
 const SETTING: Record<string, string> = {
   'menu-visibility': '메뉴 상태', 'menu-previewers': '미리보기 계정', 'menu-roles': '메뉴별 볼 수 있는 권한', 'stats-tabs': '통계 탭',
-  'home-layout': '운영 홈 모양', 'start-style': '첫 화면 모양', 'session-days': '로그인 유지 기간', 'tier-grant-period': '티어 지정 권한 기간',
+  'home-layout': '운영 홈 모양', 'start-style': '첫 화면 모양', 'session-days': '로그인 유지 기간', 'tier-grant-period': '티어 지정 권한 기간', permissions: '권한',
 };
 
 const clean = (path: string) => path.replace(/\?.*$/, '').replace(/^\/api/, '').replace(/^\/lolbugi/, '');
