@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { UserChip } from '@/components/user-chip';
 import { redirect } from 'next/navigation';
 import { Home } from 'lucide-react';
 import { serverFetch } from '@/lib/api';
@@ -13,7 +14,10 @@ export default async function MyPage() {
   if (!res.ok) redirect('/login?next=/my');
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><Home className="h-4 w-4" /> 홈으로</Link>
+      <div className="flex items-center justify-between gap-2">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><Home className="h-4 w-4" /> 홈으로</Link>
+        <UserChip />
+      </div>
       <h1 className="mt-4 text-xl font-semibold tracking-tight">내 설정</h1>
       <p className="mt-1 text-sm text-muted-foreground">나에게만 적용됩니다.</p>
       <MyClient back="/my" />

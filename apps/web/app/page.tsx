@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { UserChip } from '@/components/user-chip';
 import { redirect } from 'next/navigation';
 import { MessageSquare, SlidersHorizontal } from 'lucide-react';
 import { IconsView, ListView, PosterView } from './home-views';
@@ -40,6 +41,7 @@ export default async function RootPage() {
             <h1 className="mt-1 text-2xl font-black tracking-tight text-white">어디로 갈까요?</h1>
           </div>
           <div className="flex items-center gap-1.5">
+            <UserChip dark />
             <Link href="/feedback" className="scrim-ghost relative !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
               <MessageSquare className="h-3.5 w-3.5" />
               <FeedbackBadge />

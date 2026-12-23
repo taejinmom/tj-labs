@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { UserChip } from '@/components/user-chip';
 import { FeedbackBadge } from '@/components/feedback-badge';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
@@ -104,14 +105,7 @@ export default function AdminNav() {
           {/* 사용자 */}
           {me && (
             <>
-              <span className="hidden whitespace-nowrap text-xs text-muted-foreground lg:inline">
-                {me.name ?? me.username}
-                {isSuper && (
-                  <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-semibold text-primary">
-                    SUPER
-                  </span>
-                )}
-              </span>
+              <UserChip />
               <Link
                 href="/feedback"
                 className={`relative hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
