@@ -8,11 +8,12 @@ const SLOW_RATE = 0.6; // 슬로우는 살짝만 (0.3 은 너무 느렸다). 슬
 export type Kept = { runId: number; racers: Racer[]; map: MapId; sim: Sim; decided: boolean; slow: boolean };
 
 export type Racer = { name: string; color: string; count: number };
-export type Rule = { kind: 'first' | 'last' | 'nth'; n: number };
+// top = 서로 다른 사람 n명이 들어올 때까지 (판은 정하지 않고 화면이 센다)
+export type Rule = { kind: 'first' | 'last' | 'nth' | 'top'; n: number };
 
 /** 몇 번째 도착이 당첨인지 (1부터). 구슬 수를 넘으면 마지막으로 */
 export const pickAt = (rule: Rule, total: number) =>
-  rule.kind === 'first' ? 1 : rule.kind === 'last' ? total : Math.min(Math.max(1, rule.n), total);
+  rule.kind === 'top' ? total + 1 : rule.kind === 'first' ? 1 : rule.kind === 'last' ? total : Math.min(Math.max(1, rule.n), total);
 
 /**
  * 핀볼 판 그림 + 계산. runId 가 0 이면 위쪽에 구슬만 줄 세워 보여 주고(대기),

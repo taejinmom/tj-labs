@@ -30,7 +30,7 @@ const LANES = [
 // 참고용 — 자유 입력이지만 자주 쓰는 티어 플레이스홀더
 const TIER_PLACEHOLDER = '예: GOLD 1, PLAT 3';
 
-export default function TiersClient({ members, top }: { members: MemberRow[]; top: TopPlayer[] }) {
+export default function TiersClient({ members, granted, until }: { members: MemberRow[]; top?: TopPlayer[]; granted: string[]; until: string | null }) {
   const router = useRouter();
   const [lane, setLane] = useState('');
   const [query, setQuery] = useState('');
@@ -83,8 +83,8 @@ export default function TiersClient({ members, top }: { members: MemberRow[]; to
           <h1 className="text-xl font-bold text-white">라인별 티어 지정</h1>
         </div>
         <p className="text-xs text-white/60">
-          이번 달 Top 10 플레이어와 운영진이 라인별로 회원의 현재·내부티어를 지정합니다.
-          현재 달 Top: {top.map((t) => `${t.name}(${t.games})`).join(', ') || '아직 없음'}
+          핀볼로 뽑힌 사람과 운영진이 라인별로 회원의 현재·내부티어를 지정합니다.
+          권한: {granted.join(', ') || '아직 없음'}{until ? ` · ${new Date(until).getMonth() + 1}월 ${new Date(until).getDate()}일까지` : ''}
         </p>
       </header>
 

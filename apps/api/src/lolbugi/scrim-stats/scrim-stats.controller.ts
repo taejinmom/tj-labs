@@ -101,14 +101,14 @@ export class ScrimStatsController {
   /** 수동 지정된 Top 10 memberId — 핀볼 공 개수·티어 지정 메뉴 기준 */
   @Get('top-players/designated')
   getDesignatedTop10() {
-    return this.stats.getDesignatedTop10().then((ids) => ({ memberIds: ids }));
+    return this.stats.getDesignated().then((d) => ({ memberIds: d.ids, until: d.until }));
   }
 
   @Patch('top-players/designated')
   @Roles('SUPER', 'ADMIN')
   async setDesignatedTop10(@Body() dto: SetTop10Dto, @CurrentAdmin() admin: AdminJwtPayload) {
-    const ids = await this.stats.setDesignatedTop10(dto.memberIds ?? [], admin.name ?? admin.username);
-    return { memberIds: ids };
+    const d = await this.stats.setDesignatedTop10(dto.memberIds ?? [], admin.name ?? admin.username);
+    return { memberIds: d.ids, until: d.until };
   }
 
   /** 내부티어 수정 — SUPER·ADMIN 은 항상, USER 는 이번 달 Top 10 만 */
@@ -123,7 +123,7 @@ export class ScrimStatsController {
     const privileged = admin.role === 'SUPER' || admin.role === 'ADMIN';
     if (!privileged) {
       const allowed = await this.stats.isTopPlayer(admin.sub);
-      if (!allowed) throw new ForbiddenException('이번 달 Top 10 플레이어만 수정할 수 있습니다');
+      if (!allowed) throw new ForbiddenException('핀볼로 뽑힌 사람만 (권한 기간 안에) 수정할 수 있습니다');
     }
     return this.stats.setInternalTier(memberId, dto);
   }

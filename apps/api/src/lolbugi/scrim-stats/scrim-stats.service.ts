@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DEFAULT_PARAMS, LaneSkill, LOCKED_TIER_WEIGHT, ModelParams } from './lane-skill';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { SettingsService, parseTop10 } from '../../settings/settings.service';
 import { tierName, tierScore } from './tier';
 import { MIN_GROUP_PLAYERS } from './deeplol.client';
 import { syncMemberProfile } from './member-profile';
@@ -90,7 +91,7 @@ export class ScrimStatsService {
   private readonly logger = new Logger(ScrimStatsService.name);
   private champCache: { at: number; data: unknown } | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly settings: SettingsService) {}
 
   async model(): Promise<ModelState> {
     const row = await this.prisma.appSetting.findUnique({ where: { key: MODEL_KEY } });
@@ -853,28 +854,33 @@ export class ScrimStatsService {
     return ids.includes(admin.memberId);
   }
 
-  /** ADMIN+ 가 수동 지정한 Top10 memberId 리스트 — 핀볼 공 개수·티어 지정 권한 모두 이걸 참조 */
+  /** 티어 지정 권한이 있는 memberId — 핀볼로 뽑아 저장, 기한이 지나면 빈 목록 */
   async getDesignatedTop10(): Promise<number[]> {
-    const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
-    if (!row?.value) return [];
-    try { const v = JSON.parse(row.value); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)).slice(0, 10) : []; }
-    catch { return []; }
+    return (await this.getDesignated()).ids;
   }
 
-  async setDesignatedTop10(memberIds: number[], updatedBy: string): Promise<number[]> {
-    // 중복 제거·최대 10명·유효 memberId 만
+  async getDesignated(): Promise<{ ids: number[]; until: string | null }> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
+    return parseTop10(row?.value);
+  }
+
+  /** 권한 저장 — 기한은 지금부터 설정의 「티어 지정 권한 기간」 */
+  async setDesignatedTop10(memberIds: number[], updatedBy: string): Promise<{ ids: number[]; until: string | null }> {
     const uniq = [...new Set(memberIds.filter((x) => Number.isInteger(x) && x > 0))].slice(0, 10);
     const existing = uniq.length > 0
       ? await this.prisma.member.findMany({ where: { id: { in: uniq }, status: 'ACTIVE' }, select: { id: true } })
       : [];
     const valid = existing.map((m) => m.id);
-    const next = uniq.filter((id) => valid.includes(id));
+    const ids = uniq.filter((id) => valid.includes(id));
+    const days = await this.settings.getTierGrantDays();
+    const until = ids.length ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
+    const value = JSON.stringify({ ids, until });
     await this.prisma.appSetting.upsert({
       where: { key: 'top10.members' },
-      create: { key: 'top10.members', value: JSON.stringify(next), updatedBy },
-      update: { value: JSON.stringify(next), updatedBy },
+      create: { key: 'top10.members', value, updatedBy },
+      update: { value, updatedBy },
     });
-    return next;
+    return { ids, until };
   }
 
   /** 라인 지정자가 쓰는 내부티어·현재티어 변경. internalTier='' 는 삭제 */

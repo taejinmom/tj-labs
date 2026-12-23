@@ -68,6 +68,24 @@ export type StartStyle = typeof START_STYLES[number];
 const START_STYLE_KEY = 'start.style';
 // 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 (SUPER 설정, 2026-12-23 박태진)
 const SESSION_DAYS_KEY = 'auth.sessionDays';
+// 핀볼로 뽑힌 10명이 티어를 지정할 수 있는 기간(일) — 최고관리자 설정 (2026-12-23 박태진)
+const TIER_GRANT_DAYS_KEY = 'tierGrant.days';
+export const TIER_GRANT_DAYS_DEFAULT = 30;
+
+/** 'top10.members' 값 읽기 — 예전 값은 숫자 배열(기한 없음), 지금은 { ids, until } */
+export function parseTop10(value: string | null | undefined, now = Date.now()): { ids: number[]; until: string | null } {
+  if (!value) return { ids: [], until: null };
+  try {
+    const v = JSON.parse(value);
+    if (Array.isArray(v)) return { ids: v.filter((x) => Number.isInteger(x)).slice(0, 10), until: null };
+    const ids = Array.isArray(v?.ids) ? v.ids.filter((x: unknown) => Number.isInteger(x)).slice(0, 10) : [];
+    const until = typeof v?.until === 'string' ? v.until : null;
+    if (until && new Date(until).getTime() < now) return { ids: [], until };
+    return { ids, until };
+  } catch {
+    return { ids: [], until: null };
+  }
+}
 export const SESSION_DAYS_DEFAULT = 7;
 export const SESSION_DAYS_MIN = 1;
 export const SESSION_DAYS_MAX = 90;
@@ -188,9 +206,10 @@ export class SettingsService {
     }
     // 티어 지정 메뉴는 "이번 달 Top 10 플레이어" 에게만 노출 — SUPER/ADMIN 도 Top10 아니면 메뉴는 숨김
     // (URL 직접 접근은 SUPER/ADMIN 은 여전히 가능 — 서버 API 가드로 처리)
-    if (out.tiers !== 'HIDDEN') {
+    // 권한(운영자·일반)·미리보기 설정과 상관없이 「핀볼로 뽑혀 기간 안」 인지만 본다 — 일반 사용자도 뽑히면 보인다
+    if (vis.tiers !== 'HIDDEN') {
       const isTop = me?.memberId ? await this.isTopPlayerThisMonth(me.memberId) : false;
-      if (!isTop) out.tiers = 'HIDDEN';
+      out.tiers = isTop ? 'PUBLIC' : 'HIDDEN';
     }
     // 운영 탭은 끌 수 없는 탭이라 키가 없다 — USER 는 운영 메뉴를 하나라도 받았을 때만 운영 탭을 본다
     const adminOpen = role !== 'USER' || (['members', 'fees', 'events', 'ledger'] as const).some((k) => out[k] !== 'HIDDEN');
@@ -200,11 +219,7 @@ export class SettingsService {
   /** ADMIN+ 가 '핀볼'에서 수동 지정한 Top 10 리스트 안에 들어 있는지 — AppSetting 'top10.members' */
   private async isTopPlayerThisMonth(memberId: number): Promise<boolean> {
     const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
-    if (!row?.value) return false;
-    try {
-      const v = JSON.parse(row.value);
-      return Array.isArray(v) && v.includes(memberId);
-    } catch { return false; }
+    return parseTop10(row?.value).ids.includes(memberId);
   }
 
   async canSee(key: MenuKey, adminId: number): Promise<boolean> {
@@ -265,6 +280,21 @@ export class SettingsService {
       update: { value: String(days), updatedBy },
     });
     this.sessionDaysCache = null;
+    return days;
+  }
+
+  async getTierGrantDays(): Promise<number> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: TIER_GRANT_DAYS_KEY } }).catch(() => null);
+    const n = Number(row?.value);
+    return Number.isInteger(n) && n >= 1 && n <= 365 ? n : TIER_GRANT_DAYS_DEFAULT;
+  }
+
+  async setTierGrantDays(days: number, updatedBy: string): Promise<number> {
+    await this.prisma.appSetting.upsert({
+      where: { key: TIER_GRANT_DAYS_KEY },
+      create: { key: TIER_GRANT_DAYS_KEY, value: String(days), updatedBy },
+      update: { value: String(days), updatedBy },
+    });
     return days;
   }
 

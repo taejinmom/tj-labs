@@ -44,6 +44,11 @@ class HomeLayoutDto {
   layout!: 'sidebar' | 'cards' | 'launcher';
 }
 
+class TierGrantDaysDto {
+  @IsInt() @Min(1) @Max(365)
+  days!: number;
+}
+
 class SessionDaysDto {
   @IsInt() @Min(1) @Max(90)
   days!: number;
@@ -136,6 +141,18 @@ export class SettingsController {
   @Roles('SUPER')
   async setStartStyle(@Body() dto: StartStyleDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return { style: await this.svc.setStartStyle(dto.style, admin.username) };
+  }
+
+  /** 핀볼로 뽑힌 사람의 티어 지정 권한 기간 */
+  @Get('tier-grant-days')
+  async getTierGrantDays() {
+    return { days: await this.svc.getTierGrantDays() };
+  }
+
+  @Patch('tier-grant-days')
+  @Roles('SUPER')
+  async setTierGrantDays(@Body() dto: TierGrantDaysDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return { days: await this.svc.setTierGrantDays(dto.days, admin.username) };
   }
 
   /** 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 */

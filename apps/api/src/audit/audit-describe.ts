@@ -20,7 +20,7 @@ const MEMBER_FIELD: Record<string, string> = {
 };
 const SETTING: Record<string, string> = {
   'menu-visibility': '메뉴 상태', 'menu-previewers': '미리보기 계정', 'menu-roles': '메뉴별 볼 수 있는 권한', 'stats-tabs': '통계 탭',
-  'home-layout': '운영 홈 모양', 'start-style': '첫 화면 모양', 'session-days': '로그인 유지 기간',
+  'home-layout': '운영 홈 모양', 'start-style': '첫 화면 모양', 'session-days': '로그인 유지 기간', 'tier-grant-days': '티어 지정 권한 기간',
 };
 
 const clean = (path: string) => path.replace(/\?.*$/, '').replace(/^\/api/, '').replace(/^\/lolbugi/, '');
@@ -177,7 +177,7 @@ export async function describe(prisma: PrismaService, method: string, path: stri
     // 설정
     const s = p.match(/^\/settings\/([a-z-]+)$/);
     if (s) {
-      const v = s[1] === 'session-days' && typeof body.days === 'number' ? ` → ${body.days}일`
+      const v = (s[1] === 'session-days' || s[1] === 'tier-grant-days') && typeof body.days === 'number' ? ` → ${body.days}일`
         : s[1] === 'start-style' && typeof body.style === 'string' ? ` → ${({ poster: '포스터', icons: '앱 아이콘', list: '큰 글씨 목록' } as Record<string, string>)[body.style] ?? body.style}`
         : '';
       return `설정 변경: ${SETTING[s[1]] ?? s[1]}${v}`;
@@ -188,7 +188,11 @@ export async function describe(prisma: PrismaService, method: string, path: stri
     // 내전 통계
     if (p === '/scrim-stats/sync') return '내전 기록 수집';
     if (p === '/scrim-stats/apply-tiers') return '내부티어 반영';
-    if (p === '/scrim-stats/top-players/designated') return '지정 선수 변경';
+    if (p === '/scrim-stats/top-players/designated') {
+      const ids = Array.isArray(body.memberIds) ? (body.memberIds as unknown[]).filter((x): x is number => typeof x === 'number') : [];
+      const names = ids.length ? (await prisma.member.findMany({ where: { id: { in: ids } }, select: { name: true } })).map((m) => m.name) : [];
+      return names.length ? `티어 지정 권한 ${names.length}명: ${names.join(', ')}` : '티어 지정 권한 비움';
+    }
     if (/^\/scrim-stats\/internal-tier\/\d+$/.test(p)) return `내부티어 수정: ${who}${str(body.internalTier) ? ` → ${body.internalTier}` : ''}`;
     if (p === '/scrim-stats/accounts/auto-link') return '롤 계정 자동 연결';
     if (/^\/scrim-stats\/accounts\/[^/]+\/departed$/.test(p)) return `롤 계정 나감 표시: ${who}`;

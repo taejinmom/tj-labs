@@ -22,10 +22,13 @@ const PERIODS: { id: Period; label: string }[] = [
   { id: 'month', label: '이번 달' },
 ];
 const MIN_GAMES = 10;
-/** 이번 달 Top 10 등급별 공 개수 — 1위 5, 2~5위 3, 6~10위 2, 그 외 1 */
-const BALLS_BY_RANK = [5, 3, 3, 3, 3, 2, 2, 2, 2, 2];
+/** 이번 달 판수 순위별 구슬 — 1위 7, 2~5위 5, 6~10위 3, 그 외 1 (판수 같으면 이긴 판이 많은 쪽이 위) — 2026-12-23 박태진 */
+const BALLS_BY_RANK = [7, 5, 5, 5, 5, 3, 3, 3, 3, 3];
+const PICK_N = 10; // 티어 지정 권한을 줄 인원
 type StatPlayer = { key: string; name: string; memberId: number | null; games: number; wins: number };
 type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number; memberId: number | null };
+
+const fmtDay = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
 /** 글을 클립보드로 — http 로 열었거나 막혀 있으면 예전 방식으로 한 번 더 */
 async function copy(text: string): Promise<boolean> {
@@ -100,6 +103,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   // Top 10 수동 지정 (ADMIN+ 만 수정 가능)
   const [canAdmin, setCanAdmin] = useState(false);
   const [designated, setDesignated] = useState<number[]>([]);
+  const [until, setUntil] = useState<string | null>(null);
+  const [grantDays, setGrantDays] = useState(30);
   const [autoTop, setAutoTop] = useState<{ memberId: number; name: string; games: number }[]>([]);
   const [desigSaving, setDesigSaving] = useState(false);
   useEffect(() => {
@@ -107,7 +112,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       const role = d?.user?.role;
       if (role === 'SUPER' || role === 'ADMIN') setCanAdmin(true);
     }).catch(() => {});
-    fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d?.memberIds)) setDesignated(d.memberIds); }).catch(() => {});
+    fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d?.memberIds)) setDesignated(d.memberIds); setUntil(d?.until ?? null); }).catch(() => {});
+    fetch('/api/settings/tier-grant-days').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.days) setGrantDays(d.days); }).catch(() => {});
     fetch('/api/lolbugi/scrim-stats/top-players').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d)) setAutoTop(d); }).catch(() => {});
   }, []);
   const toggleDesignated = (id: number) => {
@@ -123,13 +129,12 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       if (!r.ok) throw new Error(`${r.status}`);
       const d = await r.json();
       setDesignated(d.memberIds ?? []);
-      toast.success(`Top 10 저장됨 · ${d.memberIds?.length ?? 0}명`);
+      setUntil(d.until ?? null);
+      toast.success(`티어 지정 권한 저장 · ${d.memberIds?.length ?? 0}명`, { description: d.until ? `${fmtDay(d.until)}까지` : undefined });
     } catch (e) {
       toast.error('저장 실패', { description: (e as Error).message });
     } finally { setDesigSaving(false); }
   };
-  const [winW, setWinW] = useState(1);
-  const [loseW, setLoseW] = useState(1);
   const [stats, setStats] = useState<StatPlayer[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [withLeft, setWithLeft] = useState(false);
@@ -140,6 +145,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   const [addCount, setAddCount] = useState(1);
   const [text, setText] = useState('');
   const [rule, setRule] = useState<Rule>({ kind: 'first', n: 3 });
+  // 내전 기록으로 바꾸면 기본은 「10명 뽑기」
+  useEffect(() => { if (mode === 'record') setRule({ kind: 'top', n: PICK_N }); }, [mode]);
 
   // 굴리기 상태
   const [run, setRun] = useState<{ id: number; racers: Racer[]; capped: boolean; target: number } | null>(null);
@@ -170,10 +177,10 @@ export default function PinballClient({ members }: { members: PinballMember[] })
     if (mode === 'names') {
       return readNames(text, members).names.map((name) => ({ key: `n:${name}`, name, games: 0, wins: 0, left: false, manual: true, base: 1, memberId: members.find((m) => m.name === name)?.id ?? null }));
     }
-    // 이번 달 10판+ 뛴 사람만. 순위별 공 개수 차등: Top1 5 · Top2-5 3 · Top6-10 2 · 그 외 1
+    // 이번 달 10판+ 뛴 사람만. 판수 순위별 구슬: 1위 7 · 2~5위 5 · 6~10위 3 · 그 외 1
     const fromStats = (stats ?? [])
       .filter((p) => p.memberId != null && p.games >= MIN_GAMES)
-      .sort((a, b) => b.games - a.games)
+      .sort((a, b) => b.games - a.games || b.wins - a.wins)
       .map((p, idx) => ({
         key: p.key, name: p.name, games: p.games, wins: p.wins, manual: false, memberId: p.memberId,
         left: statusOf.get(p.memberId!) === 'LEFT',
@@ -181,14 +188,14 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       }))
       .filter((r) => withLeft || !r.left);
     return [...fromStats, ...extra];
-  }, [mode, text, members, stats, statusOf, winW, loseW, withLeft, extra]);
+  }, [mode, text, members, stats, statusOf, withLeft, extra]);
 
   const countOf = (r: Row) => Math.max(0, Math.round(edits[r.key] ?? r.base));
   const picked = rows.filter((r) => !off.has(r.key) && countOf(r) > 0);
   const counts = picked.map(countOf);
   const total = counts.reduce((s, c) => s + c, 0);
   const rolled = Math.min(total, MAX_MARBLES);
-  const ruleOk = rule.kind !== 'nth' || (rule.n >= 1 && rule.n <= rolled);
+  const ruleOk = rule.kind === 'top' ? rule.n >= 1 : rule.kind !== 'nth' || (rule.n >= 1 && rule.n <= rolled);
   const listKey = picked.map((r, i) => `${r.name}:${counts[i]}`).join('|');
 
   // 대기 화면 — 지금 명단 그대로 위쪽에 구슬을 줄 세운다
@@ -235,13 +242,19 @@ export default function PinballClient({ members }: { members: PinballMember[] })
 
   const racers = run?.racers ?? preview;
   const runTotal = run ? run.racers.reduce((s, r) => s + r.count, 0) : 0;
-  const finished = run != null && arrivals.length >= runTotal;
   // 사람별 등수 — 그 사람 구슬 중 처음 들어온 순서
   const ranking = useMemo(() => [...new Set(arrivals)], [arrivals]);
+  // N명 뽑기: 서로 다른 사람 N명이 들어오면 끝 (명단이 N명보다 적으면 그 인원)
+  const topN = run ? Math.min(rule.n, run.racers.filter((r) => r.count > 0).length) : rule.n;
+  const topDone = rule.kind === 'top' && run != null && ranking.length >= topN;
+  const finished = run != null && (rule.kind === 'top' ? topDone : arrivals.length >= runTotal);
+  useEffect(() => {
+    if (topDone && winner == null) { setWinner(ranking[0]); setPaused(true); }
+  }, [topDone, winner, ranking]);
   // 다 들어오면 결과 창
   useEffect(() => { if (finished && winner != null) setShowWin(true); }, [finished, winner]);
   const status = !run ? '대기 중' : finished ? '끝' : paused ? '멈춤' : '굴리는 중';
-  const ruleText = (r: Rule) => (r.kind === 'first' ? '첫 번째 도착' : r.kind === 'last' ? '마지막 도착' : `${r.n}번째 도착`);
+  const ruleText = (r: Rule) => (r.kind === 'top' ? `먼저 들어온 ${r.n}명` : r.kind === 'first' ? '첫 번째 도착' : r.kind === 'last' ? '마지막 도착' : `${r.n}번째 도착`);
 
   return (
     <>
@@ -249,7 +262,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
         icon={<CircleDot className="h-5 w-5" />}
         eyebrow="롤부기 내전"
         title="핀볼"
-        sub={mode === 'record' ? '이번 달 Top 10 등급 — 1위 5개 · 2~5위 3개 · 6~10위 2개 · 그 외 1개' : '명단 한 줄당 구슬 1개'}
+        sub={mode === 'record' ? `이번 달 ${MIN_GAMES}판 이상 · 판수 1위 7개 · 2~5위 5개 · 6~10위 3개 · 그 외 1개` : '명단 한 줄당 구슬 1개'}
         tone="from-pink-500/15 via-violet-500/10 to-transparent"
       />
 
@@ -257,11 +270,11 @@ export default function PinballClient({ members }: { members: PinballMember[] })
         <details className="scrim-rise group mb-3 rounded-xl bg-amber-500/[0.05] px-4 py-2.5 text-sm ring-1 ring-inset ring-amber-400/20">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-amber-200 [&::-webkit-details-marker]:hidden">
             <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" />
-            <b className="shrink-0 whitespace-nowrap">Top 10 지정 (운영진)</b>
-            <span className="truncate text-amber-200/70">· 지금 지정 {designated.length}명 · 티어 지정 메뉴 접근 권한</span>
+            <b className="shrink-0 whitespace-nowrap">티어 지정 권한 (운영진)</b>
+            <span className="truncate text-amber-200/70">· 지금 {designated.length}명{until && designated.length ? ` · ${fmtDay(until)}까지` : ''}</span>
           </summary>
           <div className="mt-3 space-y-2 text-xs text-white/80">
-            <div className="text-white/60">이번 달 자동 집계 결과를 참고해서 체크해 주세요 (최대 10명)</div>
+            <div className="text-white/60">보통은 핀볼로 뽑은 뒤 「권한 주기」를 누르면 됩니다. 여기서는 손으로 고칠 때만 (최대 10명 · 저장하면 기간이 새로 시작)</div>
             <div className="max-h-56 overflow-y-auto divide-y divide-white/[0.06]">
               {autoTop.length === 0 ? (
                 <div className="py-3 text-center text-white/40">이번 달 자동 집계가 비어 있어요 (내전 데이터 쌓이면 보임)</div>
@@ -281,7 +294,7 @@ export default function PinballClient({ members }: { members: PinballMember[] })
               <span className="text-[11px] text-white/40">현재 지정: {designated.length}/10</span>
               <button type="button" onClick={() => void saveDesignated()} disabled={desigSaving}
                 className="rounded-md bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/40 disabled:opacity-40">
-                {desigSaving ? '저장 중...' : 'Top 10 저장'}
+                {desigSaving ? '저장 중...' : '권한 저장'}
               </button>
             </div>
           </div>
@@ -295,7 +308,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
           <span className="truncate text-white/60">· 정한 순서로 출구를 지난 구슬의 주인이 당첨</span>
         </summary>
         <ul className="mt-2 list-disc space-y-1 pl-9 text-white/70">
-          <li>구슬 수는 고른 기간의 내전 기록으로 정해요 — 이긴 판 {winW}개, 진 판 {loseW}개. 사람별로 고칠 수 있어요.</li>
+          <li>내전 기록: 이번 달 {MIN_GAMES}판 이상 뛴 사람 모두. 판수 순위 1위 7개 · 2~5위 5개 · 6~10위 3개 · 그 아래 1개 (판수 같으면 이긴 판이 많은 쪽이 위). 사람별로 고칠 수 있어요.</li>
+          <li>「{PICK_N}명」 기준은 서로 다른 사람 {PICK_N}명이 들어오면 끝나고, 운영진은 그 {PICK_N}명에게 티어 지정 권한을 줄 수 있어요.</li>
           <li>구슬이 많을수록 당첨 확률이 높아요 (첫 번째 도착 기준 = 내 구슬 / 전체 구슬).</li>
           <li>한 판에 {MAX_MARBLES}개까지 굴려요. 넘으면 전체 구슬 중에서 무작위로 {MAX_MARBLES}개만 뽑아요.</li>
           <li>당첨 기준은 첫 번째 · 마지막 · N번째 도착 중에서 골라요. 당첨이 나와도 멈추지 않고 끝까지 굴려 전체 순위를 보여 줘요.</li>
@@ -333,7 +347,9 @@ export default function PinballClient({ members }: { members: PinballMember[] })
               <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white/70">
                 <Trophy className="h-3.5 w-3.5 text-amber-300" /> 당첨 <span className="font-normal text-white/50">({ruleText(rule)})</span>
               </h3>
-              {winner != null && run ? (
+              {rule.kind === 'top' && run ? (
+                <p className="mt-2 text-sm text-white/80">{ranking.length === 0 ? '구슬이 내려가는 중…' : ranking.slice(0, topN).map((o) => run.racers[o].name).join(', ')} <span className="text-white/45">({Math.min(ranking.length, topN)}/{topN})</span></p>
+              ) : winner != null && run ? (
                 <p className="mt-2 truncate text-2xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
               ) : (
                 <p className="mt-2 text-sm text-white/50">{run ? '구슬이 내려가는 중…' : '구슬을 굴리면 여기에 나와요'}</p>
@@ -407,28 +423,30 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                     <div className="scrim-pop flex max-h-[85%] w-full max-w-xs flex-col rounded-2xl bg-[#0b0d14]/95 p-5 text-center ring-1 ring-white/20 backdrop-blur">
                       <Trophy className="mx-auto h-8 w-8 shrink-0 text-amber-300" />
                       <p className="mt-2 text-xs text-white/65">{ruleText(rule)}</p>
-                      <p className="mt-1 break-all text-3xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>
+                      {rule.kind === 'top'
+                        ? <p className="mt-1 text-2xl font-black text-white">{topN}명 뽑힘</p>
+                        : <p className="mt-1 break-all text-3xl font-black" style={{ color: run.racers[winner].color }}>{run.racers[winner].name}</p>}
                       <ol className="mt-3 min-h-0 flex-1 space-y-0.5 overflow-y-auto border-t border-white/10 pt-2 text-left text-sm">
-                        {ranking.map((o, i) => (
-                          <li key={o} className={`flex items-center gap-2 rounded px-1.5 py-0.5 ${o === winner ? 'bg-amber-300/15 font-bold text-white' : 'text-white/75'}`}>
+                        {(rule.kind === 'top' ? ranking.slice(0, topN) : ranking).map((o, i) => (
+                          <li key={o} className={`flex items-center gap-2 rounded px-1.5 py-0.5 ${rule.kind === 'top' || o === winner ? 'bg-amber-300/15 font-bold text-white' : 'text-white/75'}`}>
                             <span className="w-8 shrink-0 text-right text-xs tabular-nums text-white/50">{i + 1}등</span>
                             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: run.racers[o].color }} />
                             <span className="truncate">{run.racers[o].name}</span>
                           </li>
                         ))}
                       </ol>
-                      {canAdmin && mode === 'record' && (
+                      {canAdmin && mode === 'record' && rule.kind === 'top' && (
                         <button type="button" onClick={() => {
-                          const ids = ranking.slice(0, 10).map((o) => picked[o]?.memberId).filter((x): x is number => typeof x === 'number');
+                          const ids = ranking.slice(0, topN).map((o) => picked[o]?.memberId).filter((x): x is number => typeof x === 'number');
                           if (ids.length === 0) { toast.error('지정할 회원이 없어요 (일반 명단은 불가)'); return; }
                           fetch('/api/lolbugi/scrim-stats/top-players/designated', {
                             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
                             body: JSON.stringify({ memberIds: ids }),
                           }).then((r) => r.ok ? r.json() : Promise.reject(new Error(`${r.status}`)))
-                            .then((d) => { setDesignated(d.memberIds ?? []); toast.success(`Top 10 지정 완료 · ${d.memberIds?.length ?? 0}명`); })
-                            .catch((e) => toast.error('지정 실패', { description: (e as Error).message }));
+                            .then((d) => { setDesignated(d.memberIds ?? []); setUntil(d.until ?? null); toast.success(`티어 지정 권한 ${d.memberIds?.length ?? 0}명`, { description: d.until ? `${fmtDay(d.until)}까지 · 이전 권한은 없어짐` : undefined }); })
+                            .catch((e) => toast.error('권한을 주지 못했어요', { description: (e as Error).message }));
                         }} className="scrim-btn mt-3 shrink-0 !py-1.5 text-xs">
-                          <Trophy className="h-3.5 w-3.5" /> 상위 10명 Top10 권한 지정
+                          <Trophy className="h-3.5 w-3.5" /> {topN}명에게 티어 지정 권한 주기 ({grantDays}일)
                         </button>
                       )}
                       <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost mt-2 shrink-0 !py-1.5 text-xs">닫기</button>
@@ -461,14 +479,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
 
               {mode === 'record' ? (
                 <>
-                  <div className="mb-2 text-xs text-white/60">최근 30일 · {MIN_GAMES}판 이상만</div>
+                  <div className="mb-2 text-xs text-white/60">이번 달 · {MIN_GAMES}판 이상만</div>
                   <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/70">
-                    <label className="flex items-center gap-1">이긴 판
-                      <input type="number" min={0} max={10} value={winW} onChange={(e) => { setWinW(Math.max(0, +e.target.value || 0)); setEdits({}); }}
-                        className="scrim-input !w-12 !px-1.5 !py-0.5 text-center" />개</label>
-                    <label className="flex items-center gap-1">진 판
-                      <input type="number" min={0} max={10} value={loseW} onChange={(e) => { setLoseW(Math.max(0, +e.target.value || 0)); setEdits({}); }}
-                        className="scrim-input !w-12 !px-1.5 !py-0.5 text-center" />개</label>
                     <label className="flex items-center gap-1">
                       <input type="checkbox" checked={withLeft} onChange={(e) => setWithLeft(e.target.checked)} /> 나간 회원도
                     </label>
@@ -544,7 +556,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
 
             <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
               <h3 className="mb-2 text-xs font-semibold text-white/70">당첨 기준</h3>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-4 gap-1">
+                <button type="button" className={seg(rule.kind === 'top')} onClick={() => setRule({ kind: 'top', n: PICK_N })}>{PICK_N}명</button>
                 <button type="button" className={seg(rule.kind === 'first')} onClick={() => setRule((r) => ({ ...r, kind: 'first' }))}>첫 번째</button>
                 <button type="button" className={seg(rule.kind === 'last')} onClick={() => setRule((r) => ({ ...r, kind: 'last' }))}>마지막</button>
                 <button type="button" className={seg(rule.kind === 'nth')} onClick={() => setRule((r) => ({ ...r, kind: 'nth' }))}>N번째</button>

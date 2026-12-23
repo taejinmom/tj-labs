@@ -1,79 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { SECTIONS, visible, type MyMenus } from '@/lib/menus';
-import { IconsView, ListView, PosterView, type HomeSection } from '../../../home-views';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAsk } from '@/components/ui/ask-dialog';
 import {
-  Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed, Undo2, KeyRound, LayoutGrid, Smartphone, Rows3, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
+  Save, Undo2, KeyRound, LayoutGrid, Smartphone, Rows3, PanelLeft, Search, ShieldCheck, ChevronRight, Medal,
 } from 'lucide-react';
-
-type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
-type MenuVisibility = Record<string, MenuStatus>;
-
-type MenuItem = {
-  key: string;
-  group: 'admin' | 'scrim' | 'league';
-  tab?: boolean; // 구역(탭) 자체 — 끄면 그 안의 메뉴도 모두 안 보인다
-  label: string;
-  description: string;
-  Icon: typeof Users;
-  accent: string;
-};
-
-const A = 'text-muted-foreground';
-const MENUS: MenuItem[] = [
-  { group: 'admin', key: 'members', label: '회원', description: '명단 · 티어', Icon: Users, accent: A },
-  { group: 'admin', key: 'fees', label: '회비', description: '분기별 회비 납부', Icon: Wallet, accent: A },
-  { group: 'admin', key: 'events', label: '행사', description: '대회 · 참가비', Icon: Trophy, accent: A },
-  { group: 'admin', key: 'ledger', label: '장부', description: '수입 · 지출 · 잔액', Icon: BookOpen, accent: A },
-  { group: 'scrim', tab: true, key: 'area_scrim', label: '내전 탭 전체', description: '끄면 아래 메뉴도 모두 안 보임', Icon: SwordsIcon, accent: A },
-  { group: 'scrim', key: 'scrim', label: '팀 짜기', description: '티어 기반 밸런싱', Icon: Swords, accent: A },
-  { group: 'scrim', key: 'stats', label: '통계', description: '딥롤 수집 · 체감 티어', Icon: BarChart3, accent: A },
-  { group: 'scrim', key: 'captain', label: '팀장 뽑기', description: '팀장이 번갈아 데려가기', Icon: Crown, accent: A },
-  { group: 'scrim', key: 'pinball', label: '핀볼', description: '구슬 추첨', Icon: CircleDot, accent: A },
-  { group: 'scrim', key: 'ladder', label: '사다리', description: '사다리 타기', Icon: GitBranch, accent: A },
-  { group: 'league', tab: true, key: 'area_league', label: '리그 탭 전체', description: '끄면 아래 메뉴도 모두 안 보임', Icon: Medal, accent: A },
-  { group: 'league', key: 'league_home', label: '리그', description: '리그 만들기 · 참가자 · 팀', Icon: Medal, accent: A },
-  { group: 'league', key: 'league_auction', label: '경매', description: '포인트로 선수 사기', Icon: Wallet, accent: A },
-  { group: 'league', key: 'league_draft', label: '드래프트', description: '순서대로 선수 뽑기', Icon: Users, accent: A },
-  { group: 'league', key: 'league_bracket', label: '대진표', description: '리그 · 승점 · 토너먼트', Icon: Trophy, accent: A },
-];
-const GROUPS: { id: MenuItem['group']; title: string; note: string }[] = [
-  { id: 'scrim', title: '내전', note: '내전 탭과 그 안의 메뉴' },
-  { id: 'league', title: '리그', note: '리그 탭과 그 안의 메뉴' },
-  { id: 'admin', title: '운영', note: '운영 탭은 이 설정 화면이 있어 늘 보입니다' },
-];
-export type AdminLite = { id: number; username: string; name: string | null; role: string };
-
-const STATUS_META: Record<MenuStatus, { label: string; desc: string; Icon: typeof Eye; color: string; activeCls: string }> = {
-  PUBLIC: {
-    label: '활성화',
-    desc: '모든 관리자가 봄',
-    Icon: Eye,
-    color: 'text-foreground',
-    activeCls: 'bg-foreground text-background',
-  },
-  PREVIEW: {
-    label: '미리보기',
-    desc: '고른 계정만 봄',
-    Icon: EyeOff,
-    color: 'text-foreground',
-    activeCls: 'bg-accent text-foreground',
-  },
-  HIDDEN: {
-    label: '비활성화',
-    desc: '아무도 못 봄',
-    Icon: EyeClosed,
-    color: 'text-muted-foreground',
-    activeCls: 'bg-accent text-muted-foreground line-through',
-  },
-};
-
-const STATUSES: MenuStatus[] = ['PUBLIC', 'PREVIEW', 'HIDDEN'];
 
 type HomeLayoutKey = 'sidebar' | 'cards' | 'launcher';
 // 로그인 뒤 첫 화면(구역 고르기) 모양 — app/home-views.tsx
@@ -98,24 +32,6 @@ export type DiscordConfig = {
   botReady: boolean;
 };
 
-/** 저장 전 설정으로 그 권한 사람에게 첫 화면이 어떻게 보이는지 — 서버의 getMyMenus 와 같은 규칙 (미리보기 메뉴는 고른 계정만이라 뺀다) */
-function previewSections(vis: MenuVisibility, roles: Record<string, string[]>, role: 'USER' | 'ADMIN'): HomeSection[] {
-  const my: MyMenus = {};
-  for (const [k, v] of Object.entries(vis)) {
-    my[k] = v === 'PUBLIC' && (roles[k] ?? ['ADMIN']).includes(role) ? 'PUBLIC' : 'HIDDEN';
-  }
-  my.tiers = 'HIDDEN';
-  const adminOpen = role !== 'USER' || ['members', 'fees', 'events', 'ledger'].some((k) => my[k] !== 'HIDDEN');
-  my.area_admin = adminOpen ? 'PUBLIC' : 'HIDDEN';
-  return SECTIONS.flatMap((sec) => {
-    if (!visible(my, sec.area)) return [];
-    const items = sec.menus.filter((m) => visible(my, m.key));
-    if (sec.id !== 'admin' && items.length === 0) return [];
-    return [{ ...sec, items, href: sec.id === 'admin' ? sec.home : items[0].href } as HomeSection];
-  });
-}
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const toggleBtn = (on: boolean) => `min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`;
 const choiceBtn = (on: boolean) => (on
   ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
@@ -123,22 +39,18 @@ const choiceBtn = (on: boolean) => (on
 
 // 설정 화면은 모두 「바꾸고 → 아래 [저장]」 한 가지 방식 (2026-12-23 박태진 — 바로 저장되는 칸과 섞여 헷갈림)
 export default function SettingsClient({
-  initial,
   initialLayout,
-  initialPreviewers,
-  initialRoles,
   initialStartStyle,
   initialSessionDays,
-  admins,
+  initialTierDays,
+  menuSummary,
   initialDiscord,
 }: {
-  initial: MenuVisibility;
   initialLayout: string;
-  initialPreviewers: Record<string, number[]>;
-  initialRoles: Record<string, string[]>;
   initialStartStyle: string;
   initialSessionDays: number;
-  admins: AdminLite[];
+  initialTierDays: number;
+  menuSummary: { pub: number; preview: number; hidden: number };
   initialDiscord: DiscordConfig | null;
 }) {
   const router = useRouter();
@@ -147,10 +59,8 @@ export default function SettingsClient({
   // 저장된 값(base)과 고치는 중인 값(draft)
   const baseLayout = (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey;
   const makeBase = () => ({
-    vis: initial,
-    prev: initialPreviewers,
-    roles: initialRoles,
     layout: baseLayout,
+    tierDays: initialTierDays,
     start: initialStartStyle,
     sessionDays: initialSessionDays,
     discordEnabled: initialDiscord?.enabled ?? true,
@@ -164,7 +74,7 @@ export default function SettingsClient({
   const [saving, setSaving] = useState(false);
 
   const changed = {
-    menus: !same(draft.vis, base.vis) || !same(draft.prev, base.prev) || !same(draft.roles, base.roles),
+    tier: draft.tierDays !== base.tierDays,
     layout: draft.layout !== base.layout,
     start: draft.start !== base.start,
     session: draft.sessionDays !== base.sessionDays,
@@ -205,12 +115,7 @@ export default function SettingsClient({
   const saveAll = async () => {
     setSaving(true);
     try {
-      if (changed.menus) {
-        await patch('/api/settings/menu-visibility', draft.vis);
-        await patch('/api/settings/menu-previewers', draft.prev);
-        await patch('/api/settings/menu-roles', draft.roles);
-        try { sessionStorage.removeItem('lolbugi.menus'); } catch { /* 상단 탭이 다시 확인하게 */ }
-      }
+      if (changed.tier) await patch('/api/settings/tier-grant-days', { days: draft.tierDays });
       if (changed.layout) await patch('/api/settings/home-layout', { layout: draft.layout });
       if (changed.start) await patch('/api/settings/start-style', { style: draft.start });
       if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
@@ -229,20 +134,6 @@ export default function SettingsClient({
       setSaving(false);
     }
   };
-
-  const togglePreviewer = (key: string, id: number) => {
-    const cur = draft.prev[key] ?? [];
-    set('prev', { ...draft.prev, [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
-  };
-  const toggleRole = (key: string, role: string) => {
-    const cur = draft.roles[key] ?? ['ADMIN'];
-    set('roles', { ...draft.roles, [key]: cur.includes(role) ? cur.filter((x) => x !== role) : [...cur, role] });
-  };
-
-  // 권한별 미리보기
-  const [previewRole, setPreviewRole] = useState<'USER' | 'ADMIN' | null>(null);
-  const preview = useMemo(() => (previewRole ? previewSections(draft.vis, draft.roles, previewRole) : []), [previewRole, draft.vis, draft.roles]);
-  const PreviewView = draft.start === 'icons' ? IconsView : draft.start === 'list' ? ListView : PosterView;
 
   const Changed = ({ on }: { on: boolean }) => (on ? <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-600">저장 안 함</span> : null);
 
@@ -348,109 +239,34 @@ export default function SettingsClient({
         </div>
       </section>
 
-      {/* 메뉴 상태 */}
-      <section className="rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 flex items-center text-sm font-semibold">메뉴 상태<Changed on={changed.menus} /></h2>
-        <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span><b className="text-foreground">활성화</b>: 고른 권한 (최고관리자는 늘)</span>
-          <span><b className="text-foreground">미리보기</b>: 아래에서 고른 계정만</span>
-          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄 (최고관리자 포함)</span>
-        </div>
+      {/* 메뉴 권한 — 따로 화면 (메뉴·사람이 많아져 여기선 요약만) */}
+      <Link href="/lolbugi/admin/settings/menus" className="mb-4 flex items-center gap-3 rounded-md border border-border bg-card p-4 hover:border-foreground/40">
+        <ShieldCheck className="h-5 w-5 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">메뉴 권한</span>
+          <span className="block text-xs text-muted-foreground">메뉴별로 누가 볼지 · 활성화 {menuSummary.pub} · 미리보기 {menuSummary.preview} · 비활성화 {menuSummary.hidden}</span>
+        </span>
+        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+      </Link>
 
-        {/* 권한별 미리보기 — 저장 전 설정 기준 */}
-        <div className="mb-2 rounded-md border border-dashed border-border p-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-medium">미리보기</span>
-            {(['USER', 'ADMIN'] as const).map((r) => (
-              <button key={r} type="button" onClick={() => setPreviewRole(previewRole === r ? null : r)} aria-pressed={previewRole === r} className={toggleBtn(previewRole === r)}>
-                {r === 'USER' ? '일반 사용자로 보기' : '운영자로 보기'}
-              </button>
-            ))}
-            <span className="text-xs text-muted-foreground">· 저장하기 전 설정으로 첫 화면을 보여 줍니다</span>
-          </div>
-          {previewRole && (
-            <div className="scrim-theme mt-3 max-h-[28rem] overflow-auto rounded-md p-4 [&_a]:pointer-events-none">
-              <p className="mb-3 text-xs text-white/60">{previewRole === 'USER' ? '일반 사용자' : '운영자'}에게 보이는 첫 화면{dirtyCount ? ' (저장 전)' : ''}</p>
-              {preview.length ? <PreviewView sections={preview} /> : <p className="py-8 text-center text-sm text-white/70">볼 수 있는 메뉴가 없어요 — 「아직 볼 수 있는 메뉴가 없어요」 화면이 나옵니다</p>}
-            </div>
-          )}
+      {/* 티어 지정 권한 기간 */}
+      <section className="mb-4 rounded-md border border-border bg-card p-4">
+        <h2 className="mb-1 flex items-center text-sm font-semibold"><Medal className="mr-1.5 h-4 w-4" />티어 지정 권한 기간<Changed on={changed.tier} /></h2>
+        <p className="mb-3 text-xs text-muted-foreground">핀볼로 뽑힌 10명이 내부 티어를 정할 수 있는 기간 · 「권한 주기」를 누른 날부터</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[7, 14, 30, 60].map((d) => (
+            <button key={d} type="button" onClick={() => set('tierDays', d)} aria-pressed={draft.tierDays === d} className={toggleBtn(draft.tierDays === d)}>{d}일</button>
+          ))}
+          <label className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
+            직접
+            <input type="number" min={1} max={365} value={draft.tierDays}
+              onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 365) set('tierDays', n); }}
+              className="w-16 rounded border border-border bg-background px-2 py-1 text-sm" />
+            일
+          </label>
         </div>
-
-        {GROUPS.map((g) => (
-        <div key={g.id} className="mt-4 first:mt-2">
-        <h3 className="text-xs font-semibold text-foreground">{g.title} <span className="font-normal text-muted-foreground">· {g.note}</span></h3>
-        <ul className="divide-y divide-border">
-          {MENUS.filter((m) => m.group === g.id).map((m) => {
-            const cur: MenuStatus = (draft.vis[m.key] as MenuStatus) ?? 'PUBLIC';
-            const tab = MENUS.find((x) => x.group === m.group && x.tab);
-            const under = !!tab && !m.tab;
-            const off = under && (draft.vis[tab.key] ?? 'PUBLIC') === 'HIDDEN';
-            return (
-              <li key={m.key} className={`flex flex-wrap items-center gap-3 py-3 ${under ? 'pl-6' : ''} ${off ? 'opacity-50' : ''}`}>
-                <m.Icon className={`h-5 w-5 flex-shrink-0 ${m.accent}`} strokeWidth={1.75} />
-                <div className="flex-1 min-w-0" style={{ minWidth: 160 }}>
-                  <div className="text-sm font-medium">{m.label}</div>
-                  <div className="truncate text-xs text-muted-foreground">{m.description}</div>
-                </div>
-                <div className="inline-flex overflow-hidden rounded-md border border-border">
-                  {STATUSES.map((st) => {
-                    const meta = STATUS_META[st];
-                    const active = cur === st;
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => set('vis', { ...draft.vis, [m.key]: st })}
-                        className={
-                          active
-                            ? `inline-flex items-center gap-1 border-r border-border min-h-10 px-2.5 text-xs md:min-h-8 font-semibold last:border-r-0 ${meta.activeCls}`
-                            : `inline-flex items-center gap-1 border-r border-border min-h-10 px-2.5 text-xs md:min-h-8 text-muted-foreground last:border-r-0 hover:bg-accent hover:text-foreground`
-                        }
-                        title={meta.desc}
-                      >
-                        <meta.Icon className="h-3.5 w-3.5" />
-                        {meta.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {cur === 'PUBLIC' && (
-                  <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
-                    <span className="mr-1 text-xs text-muted-foreground">볼 수 있는 권한</span>
-                    <span className="min-h-8 rounded-full bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">최고관리자</span>
-                    {(['ADMIN', 'USER'] as const).map((role) => {
-                      const on = (draft.roles[m.key] ?? ['ADMIN']).includes(role);
-                      return (
-                        <button key={role} type="button" onClick={() => toggleRole(m.key, role)} aria-pressed={on} className={toggleBtn(on)}>
-                          {role === 'ADMIN' ? '운영자' : '일반 사용자'}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {cur === 'PREVIEW' && (
-                  <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
-                    <span className="mr-1 text-xs text-muted-foreground">미리보기할 계정</span>
-                    {admins.map((a) => {
-                      const on = (draft.prev[m.key] ?? []).includes(a.id);
-                      return (
-                        <button key={a.id} type="button" onClick={() => togglePreviewer(m.key, a.id)} aria-pressed={on} className={toggleBtn(on)}>
-                          {a.name || a.username}
-                          <span className={`ml-1 text-[10px] ${on ? 'opacity-70' : 'opacity-60'}`}>{ROLE_KR[a.role] ?? a.role}</span>
-                        </button>
-                      );
-                    })}
-                    {(draft.prev[m.key] ?? []).length === 0 && <span className="text-xs text-amber-600">아무도 고르지 않으면 아무에게도 안 보입니다</span>}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        </div>
-        ))}
+        <p className="mt-2 text-xs text-muted-foreground">바꾸면 다음에 권한을 줄 때부터 적용됩니다.</p>
       </section>
-
       {/* 저장 — 화면 아래에 늘 붙어 있다 */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
@@ -470,4 +286,3 @@ export default function SettingsClient({
   );
 }
 
-const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };
