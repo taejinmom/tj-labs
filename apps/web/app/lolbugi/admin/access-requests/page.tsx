@@ -6,13 +6,13 @@ import AccessRequestsClient, { type AccessRequest } from './access-requests-clie
 export default async function AccessRequestsPage() {
   const meRes = await serverFetch('/api/auth/me');
   const me: { role: string } | null = meRes.ok ? (await meRes.json()).user : null;
-  if (!me || me.role !== 'SUPER') redirect('/lolbugi/admin');
+  if (!me || (me.role !== 'SUPER' && me.role !== 'ADMIN')) redirect('/lolbugi/admin');
 
   const res = await serverFetch('/api/access-requests').catch(() => null);
   const requests: AccessRequest[] | null = res?.ok ? await res.json() : null;
   return (
     <main className="mx-auto max-w-5xl">
-      {requests ? <AccessRequestsClient requests={requests} /> : (
+      {requests ? <AccessRequestsClient requests={requests} isSuper={me.role === 'SUPER'} /> : (
         <>
           <PageHeader title="가입 요청" />
           <ErrorBox>가입 요청을 불러오지 못했습니다</ErrorBox>

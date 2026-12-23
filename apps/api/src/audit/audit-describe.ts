@@ -142,7 +142,10 @@ export async function describe(prisma: PrismaService, method: string, path: stri
     // 계정
     if (p === '/admins' && method === 'POST') return `계정 추가: ${str(body.username) ?? ''}${body.role ? ` (${ROLE[String(body.role)] ?? body.role})` : ''}`;
     if (/^\/admins\/\d+\/logout-all$/.test(p)) return `${who} 계정 모든 기기에서 로그아웃`;
-    if (/^\/admins\/\d+\/merge$/.test(p)) return `계정 합치기: ${who} ← ${str(body.fromLabel) ?? ''}`;
+    if (/^\/admins\/\d+\/merge$/.test(p)) {
+      const f = typeof body.fromId === 'number' ? await prisma.admin.findFirst({ where: { id: body.fromId, deletedAt: undefined }, select: { username: true } }).catch(() => null) : null;
+      return `계정 합치기: ${who} ← ${f?.username ?? ''} (없어짐)`;
+    }
     if (/^\/admins\/\d+$/.test(p) && method === 'PATCH') {
       const parts = [
         body.role ? `권한 → ${ROLE[String(body.role)] ?? body.role}` : null,
@@ -169,8 +172,13 @@ export async function describe(prisma: PrismaService, method: string, path: stri
 
     // 설정
     const s = p.match(/^\/settings\/([a-z-]+)$/);
-    if (s) return `설정 변경: ${SETTING[s[1]] ?? s[1]}`;
-    if (p === '/discord/config') return `설정 변경: 디스코드${body.enabled !== undefined ? (body.enabled ? ' 켜기' : ' 끄기') : ''}${body.channelId !== undefined ? ' 알림 채널' : ''}`;
+    if (s) {
+      const v = s[1] === 'session-days' && typeof body.days === 'number' ? ` → ${body.days}일`
+        : s[1] === 'start-style' && typeof body.style === 'string' ? ` → ${({ poster: '포스터', icons: '앱 아이콘', list: '큰 글씨 목록' } as Record<string, string>)[body.style] ?? body.style}`
+        : '';
+      return `설정 변경: ${SETTING[s[1]] ?? s[1]}${v}`;
+    }
+    if (p === '/discord/config') return `설정 변경: 디스코드${body.enabled !== undefined ? (body.enabled ? ' 켜기' : ' 끄기') : ''}${body.channelId !== undefined ? ' 알림 채널' : ''}${body.opsChannelId !== undefined ? ' 운영진 채널' : ''}`;
     if (p === '/discord/teams') return '디스코드에 팀 올리기';
 
     // 내전 통계

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsBoolean, IsIn, IsOptional } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
@@ -42,6 +42,11 @@ const LAYOUTS = ['sidebar', 'cards', 'launcher'] as const;
 class HomeLayoutDto {
   @IsIn(LAYOUTS as unknown as string[])
   layout!: 'sidebar' | 'cards' | 'launcher';
+}
+
+class SessionDaysDto {
+  @IsInt() @Min(1) @Max(90)
+  days!: number;
 }
 
 class StartStyleDto {
@@ -131,5 +136,18 @@ export class SettingsController {
   @Roles('SUPER')
   async setStartStyle(@Body() dto: StartStyleDto, @CurrentAdmin() admin: AdminJwtPayload) {
     return { style: await this.svc.setStartStyle(dto.style, admin.username) };
+  }
+
+  /** 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 */
+  @Get('session-days')
+  @Roles('SUPER')
+  async getSessionDays() {
+    return { days: await this.svc.getSessionDays() };
+  }
+
+  @Patch('session-days')
+  @Roles('SUPER')
+  async setSessionDays(@Body() dto: SessionDaysDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    return { days: await this.svc.setSessionDays(dto.days, admin.username) };
   }
 }

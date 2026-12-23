@@ -17,6 +17,7 @@ class TeamPostDto {
 class UpdateDiscordConfigDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsString() @MaxLength(32) channelId?: string;
+  @IsOptional() @IsString() @MaxLength(32) opsChannelId?: string;
 }
 
 @Controller('lolbugi/discord')

@@ -33,7 +33,7 @@ const STATUS: { value: string; label: string }[] = [
 ];
 const label = (s: string) => STATUS.find((x) => x.value === s)?.label ?? s;
 
-export default function AccessRequestsClient({ requests }: { requests: AccessRequest[] }) {
+export default function AccessRequestsClient({ requests, isSuper }: { requests: AccessRequest[]; isSuper: boolean }) {
   const router = useRouter();
   const { ask, askUi } = useAsk();
   const [busy, setBusy] = useState(false);
@@ -81,12 +81,12 @@ export default function AccessRequestsClient({ requests }: { requests: AccessReq
     <div className="flex justify-end gap-1.5">
       {r.status === 'PENDING' ? (
         <>
-          <button type="button" disabled={busy} onClick={() => approve(r, 'USER')} className={`${smBtn} font-semibold`}>USER 승인</button>
-          <button type="button" disabled={busy} onClick={() => approve(r, 'ADMIN')} className={`${smBtn} border-foreground/60 font-semibold`}>ADMIN 승인</button>
+          <button type="button" disabled={busy} onClick={() => approve(r, 'USER')} className={`${smBtn} font-semibold`}>일반 사용자로 승인</button>
+          {isSuper && <button type="button" disabled={busy} onClick={() => approve(r, 'ADMIN')} className={`${smBtn} border-foreground/60 font-semibold`}>운영자로 승인</button>}
           <button type="button" disabled={busy} onClick={() => reject(r)} className={smBtn}>거절</button>
         </>
       ) : (
-        <MoreMenu label={idOf(r)} disabled={busy} items={[{ label: '기록 삭제', onClick: () => void remove(r), danger: true }]} />
+        isSuper ? <MoreMenu label={idOf(r)} disabled={busy} items={[{ label: '기록 삭제', onClick: () => void remove(r), danger: true }]} /> : null
       )}
     </div>
   );

@@ -70,7 +70,9 @@ export class JwtAuthGuard implements CanActivate {
     } satisfies AdminJwtPayload;
     // 쿠키로 들어온 로그인이면, 받은 지 하루 지난 토큰을 새로 찍어 「마지막으로 쓴 때부터 7일」이 되게 한다
     const fromCookie = !!(req as any).cookies?.[AUTH_COOKIE];
-    if (fromCookie && payload.iat && Date.now() / 1000 - payload.iat > RENEW_AFTER_SEC) {
+    // 유지 기간이 하루 이하로 짧게 설정돼 있으면 그 절반이 지났을 때 연장
+    const life = payload.exp && payload.iat ? payload.exp - payload.iat : RENEW_AFTER_SEC * 2;
+    if (fromCookie && payload.iat && Date.now() / 1000 - payload.iat > Math.min(RENEW_AFTER_SEC, life / 2)) {
       const res = context.switchToHttp().getResponse<Response>();
       if (!res.headersSent) await this.authService.issueCookie(res, admin);
     }

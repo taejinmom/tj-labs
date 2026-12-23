@@ -84,7 +84,7 @@ export class AuthController {
     // memberId · member 이름은 매핑 다이얼로그·권한 체크에 필요 — DB 에서 매번 조회
     const row = await this.prisma.admin.findUnique({
       where: { id: admin.sub },
-      select: { memberId: true, member: { select: { id: true, name: true } } },
+      select: { memberId: true, email: true, member: { select: { id: true, name: true } } },
     });
     return {
       user: {
@@ -94,6 +94,7 @@ export class AuthController {
         role: admin.role,
         memberId: row?.memberId ?? null,
         memberName: row?.member?.name ?? null,
+        email: row?.email ?? null,
       },
     };
   }
@@ -130,7 +131,7 @@ export class AuthController {
 
   @Public()
   @Get('google')
-  googleStart(@Query('next') next: string | undefined, @Res() res: Response) {
+  googleStart(@Query('next') next: string | undefined, @Query('link') link: string | undefined, @Res() res: Response) {
     const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
     const redirectUri = this.config.get<string>('GOOGLE_REDIRECT_URI');
     if (!clientId || !redirectUri) {
@@ -147,7 +148,8 @@ export class AuthController {
       path: OAUTH_STATE_PATH,
     });
     const safeNext = this.sanitizeNext(next);
-    const state = `${nonce}.${Buffer.from(safeNext).toString('base64url')}`;
+    // 세 번째 칸 L = 로그인이 아니라 「내 계정에 구글 연결」
+    const state = `${nonce}.${Buffer.from(safeNext).toString('base64url')}${link === '1' ? '.L' : ''}`;
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -178,7 +180,7 @@ export class AuthController {
       return res.redirect(`${webUrl}/login?error=google_cancelled`);
     }
 
-    const [nonce, encodedNext] = (state ?? '').split('.');
+    const [nonce, encodedNext, mode] = (state ?? '').split('.');
     if (!expectedNonce || !nonce || !this.safeEqual(nonce, expectedNonce)) {
       return res.redirect(`${webUrl}/login?error=google_state_mismatch`);
     }
@@ -238,6 +240,14 @@ export class AuthController {
         name: userJson.name ?? null,
         picture: userJson.picture ?? null,
       };
+
+      // 3-a) 내 계정에 구글 연결
+      if (mode === 'L') {
+        const me = await this.authService.adminFromToken((req as any).cookies?.[AUTH_COOKIE]);
+        if (!me) return res.redirect(`${webUrl}/login?expired=1&next=${encodeURIComponent(next)}`);
+        const r = await this.authService.linkGoogle(me.id, profile.email);
+        return res.redirect(`${webUrl}${next}${next.includes('?') ? '&' : '?'}google=${r}`);
+      }
 
       // 3) Admin 매칭 or AccessRequest 저장
       const result = await this.authService.validateGoogle(profile);

@@ -12,6 +12,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { AdminJwtPayload } from './current-admin.decorator';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
+import { SettingsService } from '../settings/settings.service';
 
 export type GoogleProfile = {
   email: string;
@@ -28,9 +29,10 @@ export class AuthService implements OnApplicationBootstrap {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly discord: DiscordService,
+    private readonly settings: SettingsService,
   ) {}
 
-  /** 가입 요청 생기면 SUPER 들에게 Discord DM — 실패는 무시. Google 경로는 보통 memberId 없음. */
+  /** 가입 요청이 생기면 운영진 채널에 알림 — 실패는 무시. Google 경로는 보통 memberId 없음. */
   private async notifyNewRequest(reqId: number) {
     const row = await this.prisma.accessRequest.findUnique({
       where: { id: reqId },
@@ -40,7 +42,8 @@ export class AuthService implements OnApplicationBootstrap {
     const memberName = row.memberId
       ? (await this.prisma.member.findUnique({ where: { id: row.memberId }, select: { name: true } }))?.name ?? null
       : null;
-    await this.discord.notifyAccessRequest({ ...row, memberName }).catch(() => undefined);
+    const notInRoster = !row.memberId && !(row.name && (await this.prisma.member.findFirst({ where: { name: row.name.trim(), status: 'ACTIVE' }, select: { id: true } })));
+    await this.discord.notifyAccessRequest({ ...row, memberName, notInRoster }).catch(() => undefined);
   }
 
   async onApplicationBootstrap() {
@@ -178,7 +181,9 @@ export class AuthService implements OnApplicationBootstrap {
       name: admin.name,
       role: admin.role,
     };
-    return this.jwtService.signAsync(payload);
+    // 유지 기간은 최고관리자 설정(기본 7일) — 쓰는 동안은 하루마다 새로 찍어 연장된다
+    const days = await this.settings.getSessionDays();
+    return this.jwtService.signAsync(payload, { expiresIn: `${days}d` });
   }
 
   /** 토큰을 새로 찍어 로그인 쿠키에 담는다 — 로그인·자동 연장·내 비밀번호 변경 뒤에 쓴다 */
@@ -188,25 +193,37 @@ export class AuthService implements OnApplicationBootstrap {
       httpOnly: true,
       secure: this.config.get<string>('NODE_ENV') === 'production',
       sameSite: 'lax',
-      maxAge: this.getCookieMaxAgeMs(),
+      maxAge: (await this.settings.getSessionDays()) * 24 * 60 * 60 * 1000,
       path: '/',
     });
+  }
+
+  /** 쿠키의 토큰으로 지금 로그인한 계정 — 공개 경로(구글 콜백)에서 쓴다 */
+  async adminFromToken(token: string | undefined) {
+    if (!token) return null;
+    try {
+      const p = await this.jwtService.verifyAsync<AdminJwtPayload>(token);
+      const a = await this.prisma.admin.findUnique({ where: { id: p.sub }, select: { id: true, tokenVersion: true } });
+      return a && a.tokenVersion === (p.tv ?? 0) ? a : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 내 계정에 구글 로그인 연결 — 다른 계정이 쓰는 이메일이면 거절 (같은 사람이 계정을 둘 만들지 않게, 2026-12-23 박태진) */
+  async linkGoogle(adminId: number, email: string): Promise<'linked' | 'taken'> {
+    const e = email.toLowerCase();
+    const owner = await this.prisma.admin.findFirst({ where: { email: e, deletedAt: undefined }, select: { id: true, deletedAt: true } });
+    if (owner && owner.id !== adminId) {
+      if (!owner.deletedAt) return 'taken';
+      await this.prisma.admin.update({ where: { id: owner.id }, data: { email: null } }); // 지운 계정이 쥐고 있던 이메일은 풀어 준다
+    }
+    await this.prisma.admin.update({ where: { id: adminId }, data: { email: e } });
+    return 'linked';
   }
 
   /** 이 계정의 모든 로그인을 끊는다 (토큰 세대 +1) */
   async revokeAll(adminId: number) {
     await this.prisma.admin.update({ where: { id: adminId }, data: { tokenVersion: { increment: 1 } } });
-  }
-
-  getCookieMaxAgeMs(): number {
-    const raw = this.config.get<string>('JWT_EXPIRES_IN') ?? '7d';
-    const m = raw.match(/^(\d+)([smhd])$/);
-    if (!m) return 7 * 24 * 60 * 60 * 1000;
-    const n = parseInt(m[1], 10);
-    const unit = m[2];
-    if (unit === 's') return n * 1000;
-    if (unit === 'm') return n * 60 * 1000;
-    if (unit === 'h') return n * 60 * 60 * 1000;
-    return n * 24 * 60 * 60 * 1000;
   }
 }

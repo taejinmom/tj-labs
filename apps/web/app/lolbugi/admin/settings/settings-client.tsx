@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { SECTIONS, visible, type MyMenus } from '@/lib/menus';
+import { IconsView, ListView, PosterView, type HomeSection } from '../../../home-views';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAsk } from '@/components/ui/ask-dialog';
 import {
   Save, Users, Wallet, Trophy, Swords, BookOpen, BarChart3,
-  Eye, EyeOff, EyeClosed, LayoutGrid, Smartphone, Rows3, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
+  Eye, EyeOff, EyeClosed, Undo2, KeyRound, LayoutGrid, Smartphone, Rows3, PanelLeft, Search, Crown, CircleDot, GitBranch, Medal, Swords as SwordsIcon,
 } from 'lucide-react';
 
 type MenuStatus = 'PUBLIC' | 'PREVIEW' | 'HIDDEN';
@@ -91,16 +93,42 @@ export type DiscordConfig = {
   channelId: string;
   envChannelId: string;
   resolvedChannelId: string;
+  opsChannelId?: string;
   hasToken: boolean;
   botReady: boolean;
 };
 
+/** 저장 전 설정으로 그 권한 사람에게 첫 화면이 어떻게 보이는지 — 서버의 getMyMenus 와 같은 규칙 (미리보기 메뉴는 고른 계정만이라 뺀다) */
+function previewSections(vis: MenuVisibility, roles: Record<string, string[]>, role: 'USER' | 'ADMIN'): HomeSection[] {
+  const my: MyMenus = {};
+  for (const [k, v] of Object.entries(vis)) {
+    my[k] = v === 'PUBLIC' && (roles[k] ?? ['ADMIN']).includes(role) ? 'PUBLIC' : 'HIDDEN';
+  }
+  my.tiers = 'HIDDEN';
+  const adminOpen = role !== 'USER' || ['members', 'fees', 'events', 'ledger'].some((k) => my[k] !== 'HIDDEN');
+  my.area_admin = adminOpen ? 'PUBLIC' : 'HIDDEN';
+  return SECTIONS.flatMap((sec) => {
+    if (!visible(my, sec.area)) return [];
+    const items = sec.menus.filter((m) => visible(my, m.key));
+    if (sec.id !== 'admin' && items.length === 0) return [];
+    return [{ ...sec, items, href: sec.id === 'admin' ? sec.home : items[0].href } as HomeSection];
+  });
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const toggleBtn = (on: boolean) => `min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`;
+const choiceBtn = (on: boolean) => (on
+  ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
+  : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40');
+
+// 설정 화면은 모두 「바꾸고 → 아래 [저장]」 한 가지 방식 (2026-12-23 박태진 — 바로 저장되는 칸과 섞여 헷갈림)
 export default function SettingsClient({
   initial,
   initialLayout,
   initialPreviewers,
   initialRoles,
   initialStartStyle,
+  initialSessionDays,
   admins,
   initialDiscord,
 }: {
@@ -109,69 +137,44 @@ export default function SettingsClient({
   initialPreviewers: Record<string, number[]>;
   initialRoles: Record<string, string[]>;
   initialStartStyle: string;
+  initialSessionDays: number;
   admins: AdminLite[];
   initialDiscord: DiscordConfig | null;
 }) {
   const router = useRouter();
-  const [vis, setVis] = useState<MenuVisibility>(initial);
-  const [prev, setPrev] = useState<Record<string, number[]>>(initialPreviewers);
-  const togglePreviewer = (key: string, id: number) => {
-    setPrev((p) => {
-      const cur = p[key] ?? [];
-      return { ...p, [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
-    });
-    setDirty(true);
-  };
-  // 활성화 메뉴를 볼 수 있는 권한 — SUPER 는 늘 본다
-  const [roles, setRoles] = useState<Record<string, string[]>>(initialRoles);
-  const toggleRole = (key: string, role: string) => {
-    setRoles((r) => {
-      const cur = r[key] ?? ['ADMIN'];
-      return { ...r, [key]: cur.includes(role) ? cur.filter((x) => x !== role) : [...cur, role] };
-    });
-    setDirty(true);
-  };
-  const [layout, setLayout] = useState<HomeLayoutKey>(
-    (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey,
-  );
-  const [layoutDirty, setLayoutDirty] = useState(false);
-  const [layoutSaving, setLayoutSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  // 디스코드 봇 설정 — 토큰은 .env, ON/OFF와 채널 ID 는 DB
-  const [discord, setDiscord] = useState<DiscordConfig | null>(initialDiscord);
-  const [discordChannel, setDiscordChannel] = useState(initialDiscord?.channelId ?? '');
-  const [discordDirty, setDiscordDirty] = useState(false);
-  const [discordSaving, setDiscordSaving] = useState(false);
-  const saveDiscord = async (next: Partial<{ enabled: boolean; channelId: string }>) => {
-    setDiscordSaving(true);
-    try {
-      const r = await fetch('/api/lolbugi/discord/config', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(next),
-      });
-      if (!r.ok) throw new Error(await r.text());
-      const updated = (await r.json()) as DiscordConfig;
-      setDiscord(updated);
-      setDiscordChannel(updated.channelId);
-      setDiscordDirty(false);
-      toast.success('디스코드 설정 저장됨');
-    } catch (err) {
-      toast.error('저장하지 못했습니다', { description: (err as Error).message });
-    } finally {
-      setDiscordSaving(false);
-    }
-  };
-
   const { ask, askUi } = useAsk();
 
+  // 저장된 값(base)과 고치는 중인 값(draft)
+  const baseLayout = (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey;
+  const makeBase = () => ({
+    vis: initial,
+    prev: initialPreviewers,
+    roles: initialRoles,
+    layout: baseLayout,
+    start: initialStartStyle,
+    sessionDays: initialSessionDays,
+    discordEnabled: initialDiscord?.enabled ?? true,
+    discordChannel: initialDiscord?.channelId ?? '',
+    opsChannel: initialDiscord?.opsChannelId ?? '',
+  });
+  const [base, setBase] = useState(makeBase);
+  const [draft, setDraft] = useState(makeBase);
+  const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const [discord, setDiscord] = useState<DiscordConfig | null>(initialDiscord);
+  const [saving, setSaving] = useState(false);
+
+  const changed = {
+    menus: !same(draft.vis, base.vis) || !same(draft.prev, base.prev) || !same(draft.roles, base.roles),
+    layout: draft.layout !== base.layout,
+    start: draft.start !== base.start,
+    session: draft.sessionDays !== base.sessionDays,
+    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel,
+  };
+  const dirtyCount = Object.values(changed).filter(Boolean).length;
+
   // 저장하지 않고 나가려 할 때 — 새로 고침·닫기는 브라우저가, 화면 안 이동은 확인창이 막는다
-  const unsaved = dirty || layoutDirty;
   useEffect(() => {
-    if (!unsaved) return;
+    if (!dirtyCount) return;
     const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     const onClick = async (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
@@ -188,49 +191,37 @@ export default function SettingsClient({
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('click', onClick, true);
     };
-  }, [unsaved, ask, router]);
+  }, [dirtyCount, ask, router]);
 
-  const setStatus = (key: string, status: MenuStatus) => {
-    setVis((prev) => ({ ...prev, [key]: status }));
-    setDirty(true);
+  const patch = async (url: string, body: unknown) => {
+    const r = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+    if (!r.ok) {
+      const data = (await r.json().catch(() => ({}))) as { message?: string | string[] };
+      throw new Error((Array.isArray(data.message) ? data.message.join(', ') : data.message) || r.statusText);
+    }
+    return r.json().catch(() => null);
   };
 
-  const handleSave = async () => {
+  const saveAll = async () => {
     setSaving(true);
     try {
-      const r = await fetch('/api/settings/menu-visibility', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(vis),
-      });
-      if (!r.ok) {
-        const data = await r.json().catch(() => ({}));
-        throw new Error(data.message || r.statusText);
+      if (changed.menus) {
+        await patch('/api/settings/menu-visibility', draft.vis);
+        await patch('/api/settings/menu-previewers', draft.prev);
+        await patch('/api/settings/menu-roles', draft.roles);
+        try { sessionStorage.removeItem('lolbugi.menus'); } catch { /* 상단 탭이 다시 확인하게 */ }
       }
-      const r2 = await fetch('/api/settings/menu-previewers', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(prev),
-      });
-      if (!r2.ok) {
-        const data = await r2.json().catch(() => ({}));
-        throw new Error(data.message || r2.statusText);
+      if (changed.layout) await patch('/api/settings/home-layout', { layout: draft.layout });
+      if (changed.start) await patch('/api/settings/start-style', { style: draft.start });
+      if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
+      if (changed.discord) {
+        const updated = (await patch('/api/lolbugi/discord/config', {
+          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel,
+        })) as DiscordConfig | null;
+        if (updated) setDiscord(updated);
       }
-      const r3 = await fetch('/api/settings/menu-roles', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(roles),
-      });
-      if (!r3.ok) {
-        const data = await r3.json().catch(() => ({}));
-        throw new Error(data.message || r3.statusText);
-      }
-      try { sessionStorage.removeItem('lolbugi.menus'); } catch { /* 상단 탭이 다시 확인하게 */ }
-      toast.success('메뉴 상태를 저장했습니다');
-      setDirty(false);
+      setBase(draft);
+      toast.success('설정을 저장했습니다');
       router.refresh();
     } catch (err) {
       toast.error('저장하지 못했습니다', { description: (err as Error).message });
@@ -239,144 +230,93 @@ export default function SettingsClient({
     }
   };
 
-  const handleReset = () => {
-    setVis(initial);
-    setPrev(initialPreviewers);
-    setRoles(initialRoles);
-    setDirty(false);
+  const togglePreviewer = (key: string, id: number) => {
+    const cur = draft.prev[key] ?? [];
+    set('prev', { ...draft.prev, [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+  };
+  const toggleRole = (key: string, role: string) => {
+    const cur = draft.roles[key] ?? ['ADMIN'];
+    set('roles', { ...draft.roles, [key]: cur.includes(role) ? cur.filter((x) => x !== role) : [...cur, role] });
   };
 
-  const [startStyle, setStartStyle] = useState(initialStartStyle);
-  const [startSaving, setStartSaving] = useState(false);
-  const saveStart = async (style: string) => {
-    if (style === startStyle) return;
-    setStartSaving(true);
-    try {
-      const r = await fetch('/api/settings/start-style', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ style }),
-      });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message || r.statusText);
-      setStartStyle(style);
-      toast.success('첫 화면 모양을 바꿨습니다');
-    } catch (err) {
-      toast.error('저장하지 못했습니다', { description: (err as Error).message });
-    } finally {
-      setStartSaving(false);
-    }
-  };
+  // 권한별 미리보기
+  const [previewRole, setPreviewRole] = useState<'USER' | 'ADMIN' | null>(null);
+  const preview = useMemo(() => (previewRole ? previewSections(draft.vis, draft.roles, previewRole) : []), [previewRole, draft.vis, draft.roles]);
+  const PreviewView = draft.start === 'icons' ? IconsView : draft.start === 'list' ? ListView : PosterView;
 
-  const saveLayout = async () => {
-    setLayoutSaving(true);
-    try {
-      const r = await fetch('/api/settings/home-layout', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ layout }),
-      });
-      if (!r.ok) {
-        const data = await r.json().catch(() => ({}));
-        throw new Error(data.message || r.statusText);
-      }
-      toast.success('홈 화면 모양을 저장했습니다');
-      setLayoutDirty(false);
-      router.refresh();
-    } catch (err) {
-      toast.error('저장하지 못했습니다', { description: (err as Error).message });
-    } finally {
-      setLayoutSaving(false);
-    }
-  };
+  const Changed = ({ on }: { on: boolean }) => (on ? <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-600">저장 안 함</span> : null);
 
   return (
-    <>
+    <div className="pb-24">
+      {/* 로그인 */}
+      <section className="mb-4 rounded-md border border-border bg-card p-4">
+        <h2 className="mb-1 flex items-center text-sm font-semibold"><KeyRound className="mr-1.5 h-4 w-4" />로그인 유지 기간<Changed on={changed.session} /></h2>
+        <p className="mb-3 text-xs text-muted-foreground">마지막으로 사이트를 쓴 때부터 이 기간 동안 안 쓰면 자동으로 로그아웃됩니다. 쓰는 동안은 계속 연장됩니다.</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[1, 3, 7, 14, 30].map((d) => (
+            <button key={d} type="button" onClick={() => set('sessionDays', d)} aria-pressed={draft.sessionDays === d} className={toggleBtn(draft.sessionDays === d)}>{d}일</button>
+          ))}
+          <label className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
+            직접
+            <input type="number" min={1} max={90} value={draft.sessionDays}
+              onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 90) set('sessionDays', n); }}
+              className="w-16 rounded border border-border bg-background px-2 py-1 text-sm" />
+            일 (1~90)
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">바꾸면 다음에 로그인하거나 자동 연장될 때부터 적용됩니다.</p>
+      </section>
+
       {/* 디스코드 봇 */}
       {discord && (
         <section className="mb-4 rounded-md border border-border bg-card p-4">
-          <h2 className="mb-1 text-sm font-semibold">디스코드 봇</h2>
-          <p className="mb-3 text-xs text-muted-foreground">
-            봇 토큰은 서버 환경변수에서 읽습니다 (보안). 여기서는 ON/OFF와 채널을 바꿉니다.
-          </p>
-          {/* 상태 요약 */}
+          <h2 className="mb-1 flex items-center text-sm font-semibold">디스코드 봇<Changed on={changed.discord} /></h2>
+          <p className="mb-3 text-xs text-muted-foreground">봇 토큰은 서버 환경변수에서 읽습니다 (보안). 여기서는 알림 켜기와 채널을 바꿉니다.</p>
           <div className="mb-3 flex flex-wrap gap-1.5 text-xs">
-            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.hasToken ? 'ring-emerald-500/40 text-emerald-600' : 'ring-destructive/40 text-destructive'}`}>
-              토큰 {discord.hasToken ? '있음' : '없음'}
-            </span>
-            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.botReady ? 'ring-emerald-500/40 text-emerald-600' : 'ring-muted-foreground/30 text-muted-foreground'}`}>
-              봇 {discord.botReady ? '켜짐' : '꺼짐'}
-            </span>
-            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.resolvedChannelId ? 'ring-emerald-500/40 text-emerald-600' : 'ring-muted-foreground/30 text-muted-foreground'}`}>
-              채널 {discord.resolvedChannelId ? '설정됨' : '없음'}
-            </span>
+            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.hasToken ? 'ring-emerald-500/40 text-emerald-600' : 'ring-destructive/40 text-destructive'}`}>토큰 {discord.hasToken ? '있음' : '없음'}</span>
+            <span className={`rounded px-2 py-0.5 ring-1 ring-inset ${discord.botReady ? 'ring-emerald-500/40 text-emerald-600' : 'ring-muted-foreground/30 text-muted-foreground'}`}>봇 {discord.botReady ? '켜짐' : '꺼짐'}</span>
           </div>
-
-          {/* 토글 */}
           <div className="mb-3 flex items-center justify-between rounded border border-border p-3">
             <div>
-              <div className="text-sm font-medium">알림 보내기</div>
-              <div className="text-xs text-muted-foreground">OFF 시 팀 짜기·내전 결과를 디스코드에 보내지 않음 (봇은 계속 켜짐)</div>
+              <div className="text-sm font-medium">내전 알림 보내기</div>
+              <div className="text-xs text-muted-foreground">끄면 팀 짜기·내전 결과를 디스코드에 보내지 않음 (봇은 계속 켜짐)</div>
             </div>
             <button
               type="button"
-              disabled={discordSaving || !discord.hasToken}
-              onClick={() => void saveDiscord({ enabled: !discord.enabled })}
-              className={`inline-flex h-7 w-14 items-center rounded-full transition-colors ${discord.enabled ? 'bg-emerald-500' : 'bg-muted'} disabled:opacity-40`}
+              disabled={!discord.hasToken}
+              onClick={() => set('discordEnabled', !draft.discordEnabled)}
+              aria-pressed={draft.discordEnabled}
+              className={`inline-flex h-7 w-14 items-center rounded-full transition-colors ${draft.discordEnabled ? 'bg-emerald-500' : 'bg-muted'} disabled:opacity-40`}
             >
-              <span className={`h-5 w-5 rounded-full bg-background shadow transition-transform ${discord.enabled ? 'translate-x-8' : 'translate-x-1'}`} />
+              <span className={`h-5 w-5 rounded-full bg-background shadow transition-transform ${draft.discordEnabled ? 'translate-x-8' : 'translate-x-1'}`} />
             </button>
           </div>
-
-          {/* 채널 ID */}
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
-              채널 ID
-              {discord.envChannelId && !discord.channelId && (
-                <span className="ml-1 text-muted-foreground/60">· 비우면 env 값({discord.envChannelId}) 사용</span>
-              )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted-foreground">내전 알림 채널 ID{discord.envChannelId && !draft.discordChannel ? ` · 비우면 ${discord.envChannelId}` : ''}</span>
+              <input type="text" inputMode="numeric" placeholder="숫자 ID" value={draft.discordChannel}
+                onChange={(e) => set('discordChannel', e.target.value.trim())}
+                className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm" />
             </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="숫자 ID"
-                value={discordChannel}
-                onChange={(e) => { setDiscordChannel(e.target.value); setDiscordDirty(e.target.value !== discord.channelId); }}
-                className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm font-mono"
-              />
-              <button
-                type="button"
-                disabled={discordSaving || !discordDirty}
-                onClick={() => void saveDiscord({ channelId: discordChannel })}
-                className="btn-primary min-h-9 disabled:opacity-40"
-              >
-                <Save className="h-3.5 w-3.5" />
-                저장
-              </button>
-            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted-foreground">운영진 채널 ID · 가입 신청과 처리 결과</span>
+              <input type="text" inputMode="numeric" placeholder="숫자 ID" value={draft.opsChannel}
+                onChange={(e) => set('opsChannel', e.target.value.trim())}
+                className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm" />
+            </label>
           </div>
         </section>
       )}
 
-      {/* 첫 화면 모양 — 누르면 바로 저장 */}
+      {/* 첫 화면 모양 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">첫 화면 모양</h2>
-        <p className="mb-3 text-xs text-muted-foreground">로그인하면 나오는 구역 고르기 화면 · 모든 계정에 적용 · 누르면 바로 저장됩니다</p>
+        <h2 className="mb-1 flex items-center text-sm font-semibold">첫 화면 모양<Changed on={changed.start} /></h2>
+        <p className="mb-3 text-xs text-muted-foreground">로그인하면 나오는 구역 고르기 화면 · 모든 계정에 적용</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {START_OPTIONS.map((opt) => {
-            const active = startStyle === opt.key;
+            const active = draft.start === opt.key;
             return (
-              <button
-                key={opt.key}
-                type="button"
-                disabled={startSaving}
-                onClick={() => void saveStart(opt.key)}
-                aria-pressed={active}
-                className={
-                  active
-                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
-                    : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40'
-                }
-              >
+              <button key={opt.key} type="button" onClick={() => set('start', opt.key)} aria-pressed={active} className={choiceBtn(active)}>
                 <div className="flex items-center gap-1.5">
                   <opt.Icon className={`h-4 w-4 ${active ? 'text-foreground' : 'text-muted-foreground'}`} />
                   <span className="text-sm font-semibold">{opt.label}</span>
@@ -390,24 +330,13 @@ export default function SettingsClient({
 
       {/* 운영 홈 모양 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">운영 홈 모양</h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          모든 관리자에게 적용됩니다
-        </p>
+        <h2 className="mb-1 flex items-center text-sm font-semibold">운영 홈 모양<Changed on={changed.layout} /></h2>
+        <p className="mb-3 text-xs text-muted-foreground">운영 탭의 요약 화면 · 모든 관리자에게 적용</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {LAYOUT_OPTIONS.map((opt) => {
-            const active = layout === opt.key;
+            const active = draft.layout === opt.key;
             return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => { setLayout(opt.key); setLayoutDirty(opt.key !== initialLayout); }}
-                className={
-                  active
-                    ? 'flex flex-col items-start gap-1.5 rounded-md border-2 border-foreground/60 bg-accent p-3 text-left'
-                    : 'flex flex-col items-start gap-1.5 rounded-md border border-border p-3 text-left hover:border-foreground/40'
-                }
-              >
+              <button key={opt.key} type="button" onClick={() => set('layout', opt.key)} aria-pressed={active} className={choiceBtn(active)}>
                 <div className="flex items-center gap-1.5">
                   <opt.Icon className={`h-4 w-4 ${active ? 'text-foreground' : 'text-muted-foreground'}`} />
                   <span className="text-sm font-semibold">{opt.label}</span>
@@ -417,35 +346,34 @@ export default function SettingsClient({
             );
           })}
         </div>
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={saveLayout}
-            disabled={!layoutDirty || layoutSaving}
-            className="btn-primary min-h-10 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {layoutSaving ? '저장 중...' : '저장'}
-          </button>
-          {layoutDirty && (
-            <button
-              type="button"
-              onClick={() => { setLayout((LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey); setLayoutDirty(false); }}
-              className="btn-ghost min-h-10"
-            >
-              되돌리기
-            </button>
-          )}
-          {layoutDirty && <span className="text-xs text-muted-foreground">변경사항 저장 안 됨</span>}
-        </div>
       </section>
 
+      {/* 메뉴 상태 */}
       <section className="rounded-md border border-border bg-card p-4">
-        <h2 className="mb-1 text-sm font-semibold">메뉴 상태</h2>
+        <h2 className="mb-1 flex items-center text-sm font-semibold">메뉴 상태<Changed on={changed.menus} /></h2>
         <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span><b className="text-foreground">활성화</b>: 고른 권한 (SUPER 는 늘)</span>
+          <span><b className="text-foreground">활성화</b>: 고른 권한 (최고관리자는 늘)</span>
           <span><b className="text-foreground">미리보기</b>: 아래에서 고른 계정만</span>
-          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄 (SUPER 포함)</span>
+          <span><b className="text-foreground">비활성화</b>: 아무도 못 봄 (최고관리자 포함)</span>
+        </div>
+
+        {/* 권한별 미리보기 — 저장 전 설정 기준 */}
+        <div className="mb-2 rounded-md border border-dashed border-border p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-medium">미리보기</span>
+            {(['USER', 'ADMIN'] as const).map((r) => (
+              <button key={r} type="button" onClick={() => setPreviewRole(previewRole === r ? null : r)} aria-pressed={previewRole === r} className={toggleBtn(previewRole === r)}>
+                {r === 'USER' ? '일반 사용자로 보기' : '운영자로 보기'}
+              </button>
+            ))}
+            <span className="text-xs text-muted-foreground">· 저장하기 전 설정으로 첫 화면을 보여 줍니다</span>
+          </div>
+          {previewRole && (
+            <div className="scrim-theme mt-3 max-h-[28rem] overflow-auto rounded-md p-4 [&_a]:pointer-events-none">
+              <p className="mb-3 text-xs text-white/60">{previewRole === 'USER' ? '일반 사용자' : '운영자'}에게 보이는 첫 화면{dirtyCount ? ' (저장 전)' : ''}</p>
+              {preview.length ? <PreviewView sections={preview} /> : <p className="py-8 text-center text-sm text-white/70">볼 수 있는 메뉴가 없어요 — 「아직 볼 수 있는 메뉴가 없어요」 화면이 나옵니다</p>}
+            </div>
+          )}
         </div>
 
         {GROUPS.map((g) => (
@@ -453,11 +381,10 @@ export default function SettingsClient({
         <h3 className="text-xs font-semibold text-foreground">{g.title} <span className="font-normal text-muted-foreground">· {g.note}</span></h3>
         <ul className="divide-y divide-border">
           {MENUS.filter((m) => m.group === g.id).map((m) => {
-            const cur: MenuStatus = (vis[m.key] as MenuStatus) ?? 'PUBLIC';
-            // 탭(구역) 아래 메뉴는 들여 쓰고, 탭이 꺼져 있으면 흐리게 — 탭이 꺼지면 안의 메뉴도 안 보인다
+            const cur: MenuStatus = (draft.vis[m.key] as MenuStatus) ?? 'PUBLIC';
             const tab = MENUS.find((x) => x.group === m.group && x.tab);
             const under = !!tab && !m.tab;
-            const off = under && (vis[tab.key] ?? 'PUBLIC') === 'HIDDEN';
+            const off = under && (draft.vis[tab.key] ?? 'PUBLIC') === 'HIDDEN';
             return (
               <li key={m.key} className={`flex flex-wrap items-center gap-3 py-3 ${under ? 'pl-6' : ''} ${off ? 'opacity-50' : ''}`}>
                 <m.Icon className={`h-5 w-5 flex-shrink-0 ${m.accent}`} strokeWidth={1.75} />
@@ -465,16 +392,15 @@ export default function SettingsClient({
                   <div className="text-sm font-medium">{m.label}</div>
                   <div className="truncate text-xs text-muted-foreground">{m.description}</div>
                 </div>
-
                 <div className="inline-flex overflow-hidden rounded-md border border-border">
-                  {STATUSES.map((s) => {
-                    const meta = STATUS_META[s];
-                    const active = cur === s;
+                  {STATUSES.map((st) => {
+                    const meta = STATUS_META[st];
+                    const active = cur === st;
                     return (
                       <button
-                        key={s}
+                        key={st}
                         type="button"
-                        onClick={() => setStatus(m.key, s)}
+                        onClick={() => set('vis', { ...draft.vis, [m.key]: st })}
                         className={
                           active
                             ? `inline-flex items-center gap-1 border-r border-border min-h-10 px-2.5 text-xs md:min-h-8 font-semibold last:border-r-0 ${meta.activeCls}`
@@ -491,18 +417,12 @@ export default function SettingsClient({
                 {cur === 'PUBLIC' && (
                   <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
                     <span className="mr-1 text-xs text-muted-foreground">볼 수 있는 권한</span>
-                    <span className="min-h-8 rounded-full bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">SUPER</span>
+                    <span className="min-h-8 rounded-full bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">최고관리자</span>
                     {(['ADMIN', 'USER'] as const).map((role) => {
-                      const on = (roles[m.key] ?? ['ADMIN']).includes(role);
+                      const on = (draft.roles[m.key] ?? ['ADMIN']).includes(role);
                       return (
-                        <button
-                          key={role}
-                          type="button"
-                          onClick={() => toggleRole(m.key, role)}
-                          aria-pressed={on}
-                          className={`min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`}
-                        >
-                          {role === 'ADMIN' ? 'ADMIN 운영자' : 'USER 보기 전용'}
+                        <button key={role} type="button" onClick={() => toggleRole(m.key, role)} aria-pressed={on} className={toggleBtn(on)}>
+                          {role === 'ADMIN' ? '운영자' : '일반 사용자'}
                         </button>
                       );
                     })}
@@ -512,21 +432,15 @@ export default function SettingsClient({
                   <div className="flex w-full flex-wrap items-center gap-1.5 pl-8">
                     <span className="mr-1 text-xs text-muted-foreground">미리보기할 계정</span>
                     {admins.map((a) => {
-                      const on = (prev[m.key] ?? []).includes(a.id);
+                      const on = (draft.prev[m.key] ?? []).includes(a.id);
                       return (
-                        <button
-                          key={a.id}
-                          type="button"
-                          onClick={() => togglePreviewer(m.key, a.id)}
-                          aria-pressed={on}
-                          className={`min-h-8 rounded-full px-2.5 text-xs ring-1 ring-inset ${on ? 'bg-foreground font-semibold text-background ring-foreground' : 'text-muted-foreground ring-border hover:bg-accent hover:text-foreground'}`}
-                        >
+                        <button key={a.id} type="button" onClick={() => togglePreviewer(m.key, a.id)} aria-pressed={on} className={toggleBtn(on)}>
                           {a.name || a.username}
-                          <span className={`ml-1 text-[10px] ${on ? 'opacity-70' : 'opacity-60'}`}>{a.role}</span>
+                          <span className={`ml-1 text-[10px] ${on ? 'opacity-70' : 'opacity-60'}`}>{ROLE_KR[a.role] ?? a.role}</span>
                         </button>
                       );
                     })}
-                    {(prev[m.key] ?? []).length === 0 && <span className="text-xs text-amber-600">아무도 고르지 않으면 아무에게도 안 보입니다</span>}
+                    {(draft.prev[m.key] ?? []).length === 0 && <span className="text-xs text-amber-600">아무도 고르지 않으면 아무에게도 안 보입니다</span>}
                   </div>
                 )}
               </li>
@@ -537,26 +451,23 @@ export default function SettingsClient({
         ))}
       </section>
 
-      <div className="mt-4 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!dirty || saving}
-          className="btn-primary min-h-10 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Save className="h-3.5 w-3.5" />
-          {saving ? '저장 중...' : '저장'}
-        </button>
-        {dirty && (
-          <button type="button" onClick={handleReset} className="btn-ghost min-h-10">
-            되돌리기
+      {/* 저장 — 화면 아래에 늘 붙어 있다 */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
+          <span className={`flex-1 text-sm ${dirtyCount ? 'font-medium text-amber-600' : 'text-muted-foreground'}`}>
+            {dirtyCount ? `저장 안 한 변경 ${dirtyCount}곳` : '바뀐 것 없음'}
+          </span>
+          <button type="button" disabled={!dirtyCount || saving} onClick={() => setDraft(base)} className="btn-ghost min-h-10 disabled:opacity-40">
+            <Undo2 className="h-3.5 w-3.5" /> 되돌리기
           </button>
-        )}
-        {dirty && (
-          <span className="text-xs text-muted-foreground">변경사항 저장 안 됨</span>
-        )}
+          <button type="button" disabled={!dirtyCount || saving} onClick={() => void saveAll()} className="btn-primary min-h-10 disabled:cursor-not-allowed disabled:opacity-40">
+            <Save className="h-3.5 w-3.5" /> {saving ? '저장 중...' : '저장'}
+          </button>
+        </div>
       </div>
       {askUi}
-    </>
+    </div>
   );
 }
+
+const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };

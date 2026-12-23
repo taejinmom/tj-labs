@@ -104,6 +104,45 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
     }
   };
 
+  // 계정 합치기 — 같은 사람의 계정 두 개를 하나로 (2026-12-23 박태진)
+  const [mergeInto, setMergeInto] = useState<Admin | null>(null);
+  const [mergeFrom, setMergeFrom] = useState('');
+  const doMerge = async () => {
+    const from = admins.find((x) => String(x.id) === mergeFrom);
+    if (!mergeInto || !from) return;
+    const ok = await ask({
+      title: `${from.username} 을(를) ${mergeInto.username} 에 합칠까요?`,
+      body: `${from.username} 의 구글 로그인·디스코드 ID·회원 연결·건의글이 ${mergeInto.username} 로 옮겨지고(비어 있는 칸만), 권한은 높은 쪽을 따릅니다.\n${from.username} 계정은 없어져 더 로그인할 수 없습니다.`,
+      ok: '합치기',
+      danger: true,
+    });
+    if (ok === null) return;
+    try {
+      await api(`/api/admins/${mergeInto.id}/merge`, 'POST', { fromId: from.id });
+      toast.success(`${from.username} → ${mergeInto.username} 합쳤습니다`);
+      setMergeInto(null);
+      router.refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+
+  // 회원 연결 추천 — 이름이 같은 회원
+  const [suggest, setSuggest] = useState<{ adminId: number; username: string; name: string; memberId: number; memberName: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/admins/member-suggestions').then((r) => (r.ok ? r.json() : [])).then(setSuggest).catch(() => {});
+  }, [admins]);
+  const linkMembers = async (items: typeof suggest) => {
+    try {
+      for (const x of items) await api(`/api/admins/${x.adminId}`, 'PATCH', { memberId: x.memberId });
+      toast.success(`${items.length}명 회원 연결`);
+      router.refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+      router.refresh();
+    }
+  };
+
   const logoutAll = async (a: Admin) => {
     const self = a.id === meId;
     const ok = await ask({ title: `${a.username} 의 모든 로그인을 끊을까요?`, body: self ? '지금 이 기기도 로그아웃됩니다.' : '그 계정은 모든 기기에서 다시 로그인해야 합니다.', ok: '로그아웃' });
@@ -132,7 +171,7 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
   const actions = (a: Admin) => (
     <div className="flex justify-end gap-1.5">
       <button type="button" onClick={() => open(a)} className={smBtn}>수정</button>
-      <MoreMenu label={a.username} items={[{ label: '모든 기기에서 로그아웃', onClick: () => void logoutAll(a) }, ...(a.id !== meId ? [{ label: '삭제', onClick: () => void remove(a), danger: true }] : [])]} />
+      <MoreMenu label={a.username} items={[{ label: '다른 계정을 여기로 합치기', onClick: () => { setMergeInto(a); setMergeFrom(''); } }, { label: '모든 기기에서 로그아웃', onClick: () => void logoutAll(a) }, ...(a.id !== meId ? [{ label: '삭제', onClick: () => void remove(a), danger: true }] : [])]} />
     </div>
   );
   const name = (a: Admin) => <>{a.username}{a.id === meId && <span className="ml-1 text-xs text-muted-foreground">(나)</span>}</>;
@@ -142,6 +181,40 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
       <PageHeader title="계정 · 권한" sub={`${admins.length}명 · 최고관리자 ${admins.filter((a) => a.role === 'SUPER').length} · 운영자 ${admins.filter((a) => a.role === 'ADMIN').length} · 일반 ${admins.filter((a) => a.role === 'USER').length}`}>
         <button type="button" onClick={() => open('new')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 계정 추가</button>
       </PageHeader>
+
+      {suggest.length > 0 && (
+        <div className={`mb-4 ${cardBox}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex-1 text-sm font-semibold">회원 연결 추천 <span className="font-normal text-muted-foreground">· 계정 이름과 같은 회원이 있어요</span></h2>
+            <button type="button" onClick={() => void linkMembers(suggest)} className={`${smBtn} font-semibold`}>모두 연결 ({suggest.length})</button>
+          </div>
+          <ul className="mt-2 divide-y divide-border text-sm">
+            {suggest.map((x) => (
+              <li key={x.adminId} className="flex items-center gap-2 py-2">
+                <span className="flex-1">{x.username} <span className="text-muted-foreground">→ 회원</span> <b>{x.memberName}</b></span>
+                <button type="button" onClick={() => void linkMembers([x])} className={smBtn}>연결</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {mergeInto && (
+        <div className={`mb-4 ${cardBox}`}>
+          <h2 className="text-sm font-semibold">계정 합치기 · <b>{mergeInto.username}</b> 로 남기기</h2>
+          <p className="mt-1 text-xs text-muted-foreground">같은 사람의 다른 계정을 고르세요. 고른 계정은 없어지고, 그 계정의 구글 로그인·디스코드 ID·회원 연결·건의글이 이 계정으로 옵니다.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select value={mergeFrom} onChange={(e) => setMergeFrom(e.target.value)} className="form-input max-w-xs">
+              <option value="">— 없앨 계정 고르기 —</option>
+              {admins.filter((x) => x.id !== mergeInto.id && x.id !== meId).map((x) => (
+                <option key={x.id} value={x.id}>{x.username}{x.name && x.name !== x.username ? ` (${x.name})` : ''} · {ROLE_KR[x.role] ?? x.role}{x.email ? ' · 구글' : ''}</option>
+              ))}
+            </select>
+            <button type="button" disabled={!mergeFrom} onClick={() => void doMerge()} className="btn-primary min-h-10 disabled:opacity-40">합치기</button>
+            <button type="button" onClick={() => setMergeInto(null)} className="btn-ghost min-h-10">취소</button>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <form onSubmit={submit} className={`mb-4 ${cardBox}`}>

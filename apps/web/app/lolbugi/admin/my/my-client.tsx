@@ -1,8 +1,34 @@
 'use client';
 
 import { toast } from 'sonner';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PAGE_SIZES, usePrefs } from '@/lib/prefs';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+/** 구글 로그인 연결 — 아이디로 가입한 사람이 구글로도 들어오게, 계정이 따로 생기지 않게 (2026-12-23 박태진) */
+function GoogleLink({ back }: { back: string }) {
+  const [email, setEmail] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).then((d) => setEmail(d?.user?.email ?? null)).catch(() => setEmail(null));
+    const sp = new URLSearchParams(window.location.search);
+    const g = sp.get('google');
+    if (g === 'linked') toast.success('구글 계정을 연결했습니다', { description: '이제 구글로도 로그인할 수 있어요' });
+    if (g === 'taken') toast.error('그 구글 계정은 다른 계정에 연결돼 있어요', { description: '같은 분 계정이면 최고관리자에게 「계정 합치기」를 요청해 주세요' });
+    if (g) window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+  return (
+    <section className="mt-5 rounded-lg border border-border bg-card p-4 sm:p-5">
+      <h2 className="text-sm font-semibold">구글 로그인 연결</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {email === undefined ? '확인 중...' : email ? <>연결됨: <b className="text-foreground">{email}</b></> : '연결된 구글 계정이 없습니다. 연결하면 구글로도 이 계정에 로그인합니다.'}
+      </p>
+      <a href={`${API_URL}/api/auth/google?link=1&next=${encodeURIComponent(back)}`} className="btn-ghost mt-3 inline-flex min-h-10 border border-border">
+        {email ? '다른 구글 계정으로 바꾸기' : '구글 계정 연결'}
+      </a>
+    </section>
+  );
+}
 
 function LogoutAll() {
   const [busy, setBusy] = useState(false);
@@ -21,7 +47,7 @@ function LogoutAll() {
   );
 }
 
-export default function MyClient() {
+export default function MyClient({ back = '/lolbugi/admin/my' }: { back?: string }) {
   const { prefs, save } = usePrefs();
   const [busy, setBusy] = useState(false);
 
@@ -55,6 +81,7 @@ export default function MyClient() {
         ))}
       </div>
     </section>
+    <GoogleLink back={back} />
     <LogoutAll />
     </>
   );

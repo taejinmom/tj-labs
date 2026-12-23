@@ -66,6 +66,11 @@ const HOME_LAYOUT_KEY = 'home.layout';
 export const START_STYLES = ['poster', 'icons', 'list'] as const;
 export type StartStyle = typeof START_STYLES[number];
 const START_STYLE_KEY = 'start.style';
+// 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 (SUPER 설정, 2026-12-23 박태진)
+const SESSION_DAYS_KEY = 'auth.sessionDays';
+export const SESSION_DAYS_DEFAULT = 7;
+export const SESSION_DAYS_MIN = 1;
+export const SESSION_DAYS_MAX = 90;
 const DEFAULT_HOME_LAYOUT: HomeLayout = 'sidebar';
 
 function coerceStatus(v: unknown): MenuStatus | null {
@@ -240,6 +245,27 @@ export class SettingsService {
     if (!row) return DEFAULT_HOME_LAYOUT;
     const v = row.value.replace(/"/g, '');
     return (HOME_LAYOUTS as readonly string[]).includes(v) ? (v as HomeLayout) : DEFAULT_HOME_LAYOUT;
+  }
+
+  private sessionDaysCache: { v: number; at: number } | null = null;
+  /** 로그인 유지 기간(일) — 요청마다 읽히므로 1분 캐시 */
+  async getSessionDays(): Promise<number> {
+    if (this.sessionDaysCache && Date.now() - this.sessionDaysCache.at < 60_000) return this.sessionDaysCache.v;
+    const row = await this.prisma.appSetting.findUnique({ where: { key: SESSION_DAYS_KEY } }).catch(() => null);
+    const n = Number(row?.value);
+    const v = Number.isInteger(n) && n >= SESSION_DAYS_MIN && n <= SESSION_DAYS_MAX ? n : SESSION_DAYS_DEFAULT;
+    this.sessionDaysCache = { v, at: Date.now() };
+    return v;
+  }
+
+  async setSessionDays(days: number, updatedBy: string): Promise<number> {
+    await this.prisma.appSetting.upsert({
+      where: { key: SESSION_DAYS_KEY },
+      create: { key: SESSION_DAYS_KEY, value: String(days), updatedBy },
+      update: { value: String(days), updatedBy },
+    });
+    this.sessionDaysCache = null;
+    return days;
   }
 
   async getStartStyle(): Promise<StartStyle> {

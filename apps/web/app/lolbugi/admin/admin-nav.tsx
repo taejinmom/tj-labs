@@ -16,6 +16,8 @@ export default function AdminNav() {
   const [pendingCount, setPendingCount] = useState(0);
   const isHome = pathname === '/lolbugi/admin';
   const isSuper = me?.role === 'SUPER';
+  // 운영자도 가입 요청은 처리한다 — 관리 메뉴에 「가입 요청」만 (2026-12-23 박태진)
+  const isOps = isSuper || me?.role === 'ADMIN';
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +34,7 @@ export default function AdminNav() {
   }, [pathname]);
 
   useEffect(() => {
-    if (!isSuper) return;
+    if (!isOps) return;
     let cancelled = false;
     fetch('/api/access-requests/count-pending')
       .then((r) => (r.ok ? r.json() : null))
@@ -44,7 +46,7 @@ export default function AdminNav() {
     return () => {
       cancelled = true;
     };
-  }, [isSuper, pathname]);
+  }, [isOps, pathname]);
 
   // 설정에서 비활성화했거나 미리보기 대상이 아닌 메뉴는 여기서도 숨긴다
   const [vis, setVis] = useState<Record<string, string>>({});
@@ -92,9 +94,9 @@ export default function AdminNav() {
         {/* 오른쪽 */}
         <div className="flex items-center justify-end gap-2">
           {/* SUPER 전용 메뉴 — 버튼 다섯 개 대신 「관리」 메뉴 하나로 */}
-          {isSuper && (
+          {isOps && (
             <>
-              <div className="hidden md:block"><OpsMenu pathname={pathname} pendingCount={pendingCount} /></div>
+              <div className="hidden md:block"><OpsMenu superOnly={isSuper} pathname={pathname} pendingCount={pendingCount} /></div>
               <div className="hidden h-5 w-px bg-border md:block" />
             </>
           )}
@@ -139,7 +141,7 @@ export default function AdminNav() {
                 <LogOut className="h-3.5 w-3.5" />
               </button>
               {/* 휴대폰: 나머지는 「더보기」 하나로 */}
-              <div className="md:hidden"><OpsMenu more ops={isSuper} pathname={pathname} pendingCount={pendingCount} onLogout={handleLogout} /></div>
+              <div className="md:hidden"><OpsMenu more ops={isOps} superOnly={isSuper} pathname={pathname} pendingCount={pendingCount} onLogout={handleLogout} /></div>
             </>
           )}
         </div>
@@ -221,10 +223,11 @@ const OPS = [
   { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },
 ];
 
-function OpsMenu({ pathname, pendingCount, more = false, ops = true, onLogout }: { pathname: string; pendingCount: number; more?: boolean; ops?: boolean; onLogout?: () => void }) {
+function OpsMenu({ pathname, pendingCount, more = false, ops = true, superOnly = true, onLogout }: { pathname: string; pendingCount: number; more?: boolean; ops?: boolean; superOnly?: boolean; onLogout?: () => void }) {
+  const items = superOnly ? OPS : OPS.filter((o) => o.href.endsWith('access-requests'));
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const active = OPS.some((o) => pathname.startsWith(o.href));
+  const active = items.some((o) => pathname.startsWith(o.href));
 
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
@@ -261,7 +264,7 @@ function OpsMenu({ pathname, pendingCount, more = false, ops = true, onLogout }:
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-lg border border-border bg-popover py-1 text-popover-foreground shadow-xl">
-          {[...(ops ? OPS : []), ...(more ? [{ href: '/feedback', label: '건의사항', Icon: MessageSquare }, { href: '/lolbugi/admin/my', label: '내 설정', Icon: SlidersHorizontal }] : [])].map((o) => (
+          {[...(ops ? items : []), ...(more ? [{ href: '/feedback', label: '건의사항', Icon: MessageSquare }, { href: '/lolbugi/admin/my', label: '내 설정', Icon: SlidersHorizontal }] : [])].map((o) => (
             <Link
               key={o.href}
               href={o.href}

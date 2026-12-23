@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -18,8 +19,9 @@ import { Roles } from '../auth/roles.decorator';
 import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
 import { ADMIN_ROLES } from '../admins/dto/create-admin.dto';
 
+// 가입 승인은 운영자(ADMIN)도 한다 — 단 일반 사용자로만. 운영자·최고관리자 권한 부여와 기록 삭제는 최고관리자만 (2026-12-23 박태진)
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('SUPER')
+@Roles('SUPER', 'ADMIN')
 @Controller('access-requests')
 export class AccessRequestsController {
   constructor(private readonly svc: AccessRequestsService) {}
@@ -44,6 +46,7 @@ export class AccessRequestsController {
     if (!(ADMIN_ROLES as readonly string[]).includes(role)) {
       throw new BadRequestException(`role 은 ${ADMIN_ROLES.join(', ')} 중 하나여야 합니다.`);
     }
+    if (current.role !== 'SUPER' && role !== 'USER') throw new ForbiddenException('운영자는 일반 사용자로만 승인할 수 있어요');
     return this.svc.approve(id, current.sub, role);
   }
 
@@ -57,6 +60,7 @@ export class AccessRequestsController {
   }
 
   @Delete(':id')
+  @Roles('SUPER')
   @HttpCode(204)
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.svc.remove(id);

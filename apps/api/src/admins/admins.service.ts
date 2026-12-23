@@ -116,6 +116,52 @@ export class AdminsService {
     });
   }
 
+  /**
+   * 계정 합치기 — 같은 사람의 계정 두 개를 하나로 (2026-12-23 박태진)
+   * from 의 구글 이메일·디스코드 ID·회원 연결·사진을 into 가 비어 있을 때 가져오고, 권한은 높은 쪽, 건의글·답변은 into 로 옮긴다.
+   * from 은 「삭제됨」으로 남는다 (로그인 불가).
+   */
+  async merge(intoId: number, fromId: number, requesterId: number) {
+    if (intoId === fromId) throw new ConflictException('같은 계정끼리는 합칠 수 없습니다');
+    if (fromId === requesterId) throw new ConflictException('지금 로그인한 계정은 없어지는 쪽이 될 수 없습니다');
+    const [into, from] = await Promise.all([this.findOne(intoId), this.findOne(fromId)]);
+    const full = await this.prisma.admin.findMany({ where: { id: { in: [intoId, fromId] } } });
+    const I = full.find((a) => a.id === intoId)!;
+    const F = full.find((a) => a.id === fromId)!;
+    const rank: Record<string, number> = { USER: 0, ADMIN: 1, SUPER: 2 };
+    const role = (rank[F.role] ?? 0) > (rank[I.role] ?? 0) ? F.role : I.role;
+    await this.prisma.$transaction(async (tx) => {
+      // 유일해야 하는 칸(이메일·회원 연결)은 먼저 from 에서 비운다
+      await tx.admin.update({ where: { id: fromId }, data: { email: null, memberId: null, deletedAt: new Date(), tokenVersion: { increment: 1 } } });
+      await tx.admin.update({
+        where: { id: intoId },
+        data: {
+          role,
+          email: I.email ?? F.email,
+          memberId: I.memberId ?? F.memberId,
+          discordUserId: I.discordUserId ?? F.discordUserId,
+          avatarUrl: I.avatarUrl ?? F.avatarUrl,
+          name: I.name ?? F.name,
+        },
+      });
+      await tx.feedback.updateMany({ where: { authorId: fromId, deletedAt: undefined }, data: { authorId: intoId } });
+      await tx.feedback.updateMany({ where: { replierId: fromId, deletedAt: undefined }, data: { replierId: intoId } });
+    });
+    return { into: into.username, from: from.username, role };
+  }
+
+  /** 회원 연결 추천 — 회원이 연결 안 된 계정 중 이름이 같은 활동 회원(아직 아무 계정에도 안 붙은)이 있는 것 */
+  async memberSuggestions() {
+    const admins = await this.prisma.admin.findMany({ where: { memberId: null, name: { not: null } }, select: { id: true, username: true, name: true } });
+    const members = await this.prisma.member.findMany({ where: { status: 'ACTIVE', admin: null }, select: { id: true, name: true } });
+    const byName = new Map<string, { id: number; name: string }[]>();
+    for (const m of members) byName.set(m.name.trim(), [...(byName.get(m.name.trim()) ?? []), m]);
+    return admins.flatMap((a) => {
+      const hit = byName.get((a.name ?? '').trim());
+      return hit && hit.length === 1 ? [{ adminId: a.id, username: a.username, name: a.name, memberId: hit[0].id, memberName: hit[0].name }] : [];
+    });
+  }
+
   async remove(id: number, requesterId: number) {
     if (id === requesterId) {
       throw new ConflictException('본인 계정은 삭제할 수 없습니다.');

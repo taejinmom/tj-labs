@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, SlidersHorizontal } from 'lucide-react';
 import { IconsView, ListView, PosterView } from './home-views';
 import { serverFetch } from '@/lib/api';
 import { getMyMenus } from '@/lib/menus-server';
@@ -43,6 +43,9 @@ export default async function RootPage() {
             <Link href="/feedback" className="scrim-ghost relative !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
               <MessageSquare className="h-3.5 w-3.5" />
               <FeedbackBadge />
+            </Link>
+            <Link href="/my" className="scrim-ghost !px-2.5 !py-1.5" title="내 설정" aria-label="내 설정">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
             </Link>
             <HomeLogout />
           </div>

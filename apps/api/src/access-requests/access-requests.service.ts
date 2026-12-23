@@ -2,18 +2,34 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 
+const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };
+
 @Injectable()
-export class AccessRequestsService {
+export class AccessRequestsService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly discord: DiscordService,
   ) {}
+
+  // 디스코드 운영진 채널의 승인·거절 버튼이 이 서비스를 쓰게 한다
+  onModuleInit() {
+    this.discord.setAccessRequestHandler({
+      approve: (id, approverId) => this.approve(id, approverId, 'USER'),
+      reject: (id, approverId, note) => this.reject(id, approverId, note),
+    });
+  }
+
+  private async actorName(id: number) {
+    const a = await this.prisma.admin.findFirst({ where: { id, deletedAt: undefined }, select: { name: true, username: true } });
+    return a?.name || a?.username || '알 수 없음';
+  }
 
   /** 요청 생성 후 호출 — SUPER 들에게 Discord DM */
   private async notifyNewRequest(reqId: number) {
@@ -25,7 +41,9 @@ export class AccessRequestsService {
     const memberName = row.memberId
       ? (await this.prisma.member.findUnique({ where: { id: row.memberId }, select: { name: true } }))?.name ?? null
       : null;
-    this.discord.notifyAccessRequest({ ...row, memberName }).catch(() => undefined);
+    // 회원을 고르지 않았고 같은 이름의 활동 회원도 없으면 「명단에 없음」
+    const notInRoster = !row.memberId && !(row.name && (await this.prisma.member.findFirst({ where: { name: row.name.trim(), status: 'ACTIVE' }, select: { id: true } })));
+    this.discord.notifyAccessRequest({ ...row, memberName, notInRoster }).catch(() => undefined);
   }
 
   async findAll(filter: { status?: string } = {}) {
@@ -125,6 +143,11 @@ export class AccessRequestsService {
       },
     });
 
+    const mapped = admin.memberId ? (await this.prisma.member.findUnique({ where: { id: admin.memberId }, select: { name: true } }))?.name : null;
+    void this.discord
+      .notifyAccessResult(id, `✅ **${req.name ?? admin.username}** 님 가입 완료 — ${ROLE_KR[role] ?? role}${mapped ? ` · 회원 ${mapped} 연결` : ''} · 승인: ${await this.actorName(approverId)}`)
+      .catch(() => undefined);
+
     // passwordHash 등 민감 정보 제외하고 반환
     return {
       admin: {
@@ -147,7 +170,7 @@ export class AccessRequestsService {
         `이미 처리된 요청입니다 (status=${req.status}).`,
       );
     }
-    return this.prisma.accessRequest.update({
+    const updated = await this.prisma.accessRequest.update({
       where: { id },
       data: {
         status: 'REJECTED',
@@ -156,6 +179,10 @@ export class AccessRequestsService {
         note: note ?? null,
       },
     });
+    void this.discord
+      .notifyAccessResult(id, `🚫 **${req.name ?? req.username ?? req.email}** 님 가입 거절 — 처리: ${await this.actorName(approverId)}${note ? ` · 사유: ${note}` : ''}`)
+      .catch(() => undefined);
+    return updated;
   }
 
   async remove(id: number) {
@@ -172,6 +199,11 @@ export class AccessRequestsService {
     }
     if (dto.password.length < 8) {
       throw new ConflictException('비밀번호는 최소 8자');
+    }
+    // 이미 계정이 연결된 회원으로 또 가입하지 못하게 — 한 사람 = 계정 하나 (2026-12-23 박태진)
+    if (dto.memberId) {
+      const owner = await this.prisma.admin.findFirst({ where: { memberId: dto.memberId }, select: { id: true } });
+      if (owner) throw new ConflictException('이 회원은 이미 계정이 있어요. 그 계정으로 로그인해 주세요');
     }
     // username 중복 — Admin, AccessRequest 양쪽
     const takenAdmin = await this.prisma.admin.findFirst({ where: { username, deletedAt: undefined }, select: { id: true } });

@@ -8,6 +8,7 @@ export type AdminJwtPayload = {
   /** 토큰 세대 (없으면 0) */
   tv?: number;
   iat?: number;
+  exp?: number;
 };
 
 export const CurrentAdmin = createParamDecorator(
