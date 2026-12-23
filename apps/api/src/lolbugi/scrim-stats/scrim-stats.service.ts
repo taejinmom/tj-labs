@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DEFAULT_PARAMS, LaneSkill, LOCKED_TIER_WEIGHT, ModelParams } from './lane-skill';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { SettingsService, parseTop10 } from '../../settings/settings.service';
@@ -888,8 +888,15 @@ export class ScrimStatsService {
     memberId: number,
     dto: { internalTier?: string | null; currentTier?: string | null; locked?: boolean },
   ) {
-    const member = await this.prisma.member.findUnique({ where: { id: memberId }, select: { id: true } });
+    const member = await this.prisma.member.findUnique({
+      where: { id: memberId },
+      select: { id: true, lolAccounts: { where: { soloTier: { not: null } }, select: { puuid: true }, take: 1 } },
+    });
     if (!member) throw new Error(`member ${memberId} not found`);
+    // 현재 티어는 매일 솔랭 수집값이 기준 — 솔랭이 잡힌 회원은 손으로 못 바꾼다 (2026-12-23 박태진)
+    if (dto.currentTier !== undefined && member.lolAccounts.length > 0) {
+      throw new BadRequestException('현재 티어는 매일 솔랭 수집값으로 정해져요 — 내부 티어만 바꿀 수 있어요');
+    }
     if (dto.currentTier !== undefined) {
       const v = dto.currentTier?.trim() || null;
       await this.prisma.member.update({ where: { id: memberId }, data: { currentTier: v } });

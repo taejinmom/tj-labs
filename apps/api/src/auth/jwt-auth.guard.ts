@@ -15,6 +15,9 @@ import { AuthService } from './auth.service';
 
 // 쓰는 동안은 로그인 자동 연장 — 토큰을 받은 지 하루가 지났으면 새로 찍어 준다 (2026-12-23 박태진)
 const RENEW_AFTER_SEC = 24 * 60 * 60;
+// 접속자 보기 — 마지막으로 쓴 때를 1분에 한 번만 적는다 (요청마다 쓰면 DB 가 바쁘다)
+const SEEN_EVERY_MS = 60 * 1000;
+const lastSeenWrite = new Map<number, number>();
 
 export const AUTH_COOKIE = 'tj_auth';
 // USER(보기 전용)도 할 수 있는 쓰기 — 로그아웃·내 화면 설정·건의사항 쓰기/내 글 지우기
@@ -60,6 +63,13 @@ export class JwtAuthGuard implements CanActivate {
     // USER 는 보기 전용 — 읽기 말고는 로그아웃·내 화면 설정만 (2026-12-16 박태진)
     if (admin.role === 'USER' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !USER_WRITABLE.some((p) => p.test(`${req.method} ${req.path}`))) {
       throw new ForbiddenException('보기 전용 계정이라 바꿀 수 없어요');
+    }
+
+    const now = Date.now();
+    if (now - (lastSeenWrite.get(admin.id) ?? 0) > SEEN_EVERY_MS) {
+      lastSeenWrite.set(admin.id, now);
+      // updatedAt 이 매분 바뀌지 않게 직접 쓴다
+      void this.prisma.$executeRaw`UPDATE admins SET last_seen_at = ${new Date(now)} WHERE id = ${admin.id}`.catch(() => {});
     }
 
     (req as any).admin = {

@@ -178,4 +178,14 @@ export class AdminsService {
 
     await this.prisma.admin.delete({ where: { id } });
   }
+
+  /** 접속자 목록 — 마지막으로 화면을 쓴 때 순 */
+  async presence() {
+    const rows = await this.prisma.admin.findMany({
+      select: { id: true, username: true, name: true, role: true, lastSeenAt: true, avatarUrl: true, member: { select: { name: true } } },
+    });
+    return rows
+      .map((r) => ({ id: r.id, username: r.username, name: r.name, role: r.role, avatarUrl: r.avatarUrl, memberName: r.member?.name ?? null, lastSeenAt: r.lastSeenAt }))
+      .sort((a, b) => (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0));
+  }
 }

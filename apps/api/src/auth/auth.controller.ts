@@ -81,6 +81,12 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  /** 열어 둔 화면이 1분마다 부른다 — 가드가 「마지막으로 본 때」를 적는다 */
+  @Get('ping')
+  ping() {
+    return { ok: true };
+  }
+
   @Get('me')
   async me(@CurrentAdmin() admin: AdminJwtPayload, @Res({ passthrough: true }) res: Response) {
     // memberId · member 이름은 매핑 다이얼로그·권한 체크에 필요 — DB 에서 매번 조회

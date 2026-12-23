@@ -28,6 +28,7 @@ model Admin {
   discordUserId String?  @map("discord_user_id")
   // 토큰 세대 — 비밀번호 변경·「모든 기기에서 로그아웃」 때 +1 해서 이전 로그인을 모두 끊는다
   tokenVersion  Int      @default(0) @map("token_version")
+  lastSeenAt    DateTime? @map("last_seen_at")
   // 건의사항 역참조
   feedbacks     Feedback[] @relation("FeedbackAuthor")
   repliedFeedbacks Feedback[] @relation("FeedbackReplier")

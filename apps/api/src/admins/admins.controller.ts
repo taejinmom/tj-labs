@@ -37,6 +37,13 @@ export class AdminsController {
   }
 
   /** 회원 연결 추천 (이름이 같은 회원) */
+  /** 접속자 — 최고관리자만 (2026-12-23 박태진) */
+  @Get('presence')
+  @Roles('SUPER')
+  presence() {
+    return this.adminsService.presence();
+  }
+
   @Get('member-suggestions')
   memberSuggestions() {
     return this.adminsService.memberSuggestions();

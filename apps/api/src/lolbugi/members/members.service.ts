@@ -10,7 +10,7 @@ export class MembersService {
   findAll() {
     return this.prisma.member.findMany({
       orderBy: { id: 'asc' },
-      include: { internalTier: true, lolAccounts: { select: { riotName: true, riotTag: true } } },
+      include: { internalTier: true, lolAccounts: { select: { riotName: true, riotTag: true, soloTier: true, soloLp: true, soloTierAt: true } } },
     });
   }
 
