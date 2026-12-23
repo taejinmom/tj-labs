@@ -216,6 +216,10 @@ export class SettingsService {
       this.prisma.admin.findUnique({ where: { id: adminId }, select: { role: true, memberId: true } }),
     ]);
     const role = me?.role ?? 'USER';
+    // 최고관리자는 메뉴 상태(숨김·미리보기)·권한과 상관없이 전부 본다 (2026-12-23 박태진)
+    if (role === 'SUPER') {
+      return { ...Object.fromEntries(MENU_KEYS.map((k) => [k, 'PUBLIC'])), area_admin: 'PUBLIC' } as unknown as MenuVisibility;
+    }
     const out = { ...vis };
     for (const k of MENU_KEYS) {
       if (vis[k] === 'PREVIEW' && !prev[k].includes(adminId)) out[k] = 'HIDDEN';
