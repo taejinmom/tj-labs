@@ -34,6 +34,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   auth: '로그인',
   setting: '설정',
   'scrim-stat': '내전 통계',
+  trash: '삭제된 항목',
 };
 
 const ACTION_META: Record<AuditRow['action'], { label: string; Icon: typeof Plus; color: string }> = {

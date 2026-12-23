@@ -11,6 +11,7 @@ import { LogsModule } from './logs/logs.module';
 import { SettingsModule } from './settings/settings.module';
 import { PreferencesModule } from './preferences/preferences.module';
 import { AuditModule } from './audit/audit.module';
+import { TrashModule } from './trash/trash.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -33,6 +34,7 @@ import { RolesGuard } from './auth/roles.guard';
     AdminsModule,
     AccessRequestsModule,
     FeedbackModule,
+    TrashModule,
     LolbugiModule,
   ],
   providers: [

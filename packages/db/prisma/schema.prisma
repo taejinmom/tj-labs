@@ -153,6 +153,7 @@ model Member {
   lolAccounts   LolAccount[]
   admin         Admin?   // 이 회원과 매핑된 가입 계정 (1:1)
 
+  deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("members")
 }
 

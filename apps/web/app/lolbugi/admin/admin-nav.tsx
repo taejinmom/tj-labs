@@ -5,7 +5,7 @@ import { FeedbackBadge } from '@/components/feedback-badge';
 import { AreaTabs, forgetTabs } from '@/components/area-tabs';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal, MessageSquare } from 'lucide-react';
+import { LayoutDashboard, Shield, Inbox, LogOut, ScrollText, Settings as SettingsIcon, ClipboardList, Trash2, ChevronDown, Wrench, MoreHorizontal, Users, Wallet, CalendarDays, BookOpen, SlidersHorizontal, MessageSquare } from 'lucide-react';
 
 type Me = { username: string; name: string | null; role: string } | null;
 
@@ -191,6 +191,7 @@ function Crumb({ pathname }: { pathname: string }) {
     ledger: '장부',
     admins: '계정',
     'access-requests': '가입 요청',
+    trash: '삭제된 항목',
     logs: '실시간 로그',
     settings: '설정',
     audit: '활동 기록',
@@ -219,6 +220,7 @@ const OPS = [
   { href: '/lolbugi/admin/access-requests', label: '가입 요청', Icon: Inbox },
   { href: '/lolbugi/admin/admins', label: '계정 · 권한', Icon: Shield }, // 관리자뿐 아니라 일반 사용자(USER)까지 — 2026-12-22 박태진
   { href: '/lolbugi/admin/audit', label: '활동 기록', Icon: ClipboardList },
+  { href: '/lolbugi/admin/trash', label: '삭제된 항목', Icon: Trash2 },
   { href: '/lolbugi/admin/logs', label: '실시간 로그', Icon: ScrollText },
   { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },
 ];

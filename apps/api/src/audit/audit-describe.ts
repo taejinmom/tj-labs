@@ -1,4 +1,5 @@
 import { PrismaService } from '../common/prisma/prisma.service';
+import { TrashService } from '../trash/trash.service';
 
 // 활동기록의 「무엇을」을 사람이 읽는 문장으로 — 「회원 삭제 32번」 대신 「남자남자 회원 삭제」 (2026-12-23 박태진)
 // 대상 이름은 요청을 처리하기 **전에** 읽는다 (지운 뒤엔 이름을 못 찾으므로)
@@ -29,6 +30,7 @@ export async function targetLabel(prisma: PrismaService, path: string): Promise<
   const p = clean(path);
   let m: RegExpMatchArray | null;
   try {
+    if ((m = p.match(/^\/trash\/(\w+)\/(\d+)\/restore$/))) return await new TrashService(prisma).label(m[1], +m[2]);
     if ((m = p.match(/^\/members\/(\d+)/))) return (await prisma.member.findUnique({ where: { id: +m[1] }, select: { name: true } }))?.name ?? null;
     if ((m = p.match(/^\/fees\/(\d+)/))) {
       const f = await prisma.fee.findUnique({ where: { id: +m[1] }, select: { year: true, quarter: true, status: true, amount: true, member: { select: { name: true } } } });
@@ -87,6 +89,7 @@ export async function describe(prisma: PrismaService, method: string, path: stri
     // 로그인
     if (p === '/auth/login') return '로그인';
     if (p === '/auth/logout') return '로그아웃';
+    if (/^\/trash\/\w+\/\d+\/restore$/.test(p)) return `되살리기: ${who}`;
     if (p === '/auth/logout-all') return '모든 기기에서 로그아웃';
     if (p === '/auth/me/member') return `내 계정에 회원 연결${typeof body.memberId === 'number' ? `: ${(await memberName(prisma, body.memberId)) ?? ''}` : ' 해제'}`;
 

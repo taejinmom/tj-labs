@@ -72,6 +72,7 @@ function extractResource(path: string): string | null {
     auth: 'auth',
     feedback: 'feedback',
     leagues: 'league',
+    trash: 'trash',
   };
   return map[raw] ?? raw;
 }
@@ -79,6 +80,7 @@ function extractResource(path: string): string | null {
 function actionFor(method: string, path: string): AuditEntry['action'] {
   if (method === 'DELETE') return 'DELETE';
   if (/\/(change|undo)$/.test(path.replace(/\?.*$/, ''))) return 'UPDATE'; // 회비 상태 바꾸기
+  if (/\/restore$/.test(path.replace(/\?.*$/, ''))) return 'UPDATE'; // 삭제된 항목 되살리기
   if (method === 'POST') return 'CREATE';
   if (method === 'PATCH' || method === 'PUT') return 'UPDATE';
   // GET

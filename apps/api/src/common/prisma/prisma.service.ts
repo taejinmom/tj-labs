@@ -4,7 +4,7 @@ import { PrismaClient } from '@tj-labs/db';
 // 삭제는 실제로 지우지 않고 deletedAt 표시만 한다 — 이 표들의 delete 는 표시로 바뀌고, 조회는 표시된 것을 뺀다 (2026-12-23 박태진)
 // 삭제된 것까지 보려면 where 에 deletedAt 키를 직접 넣는다 (예: { username, deletedAt: undefined })
 // 주의: include 로 딸려 오는 관계 목록은 여기서 걸러지지 않는다 → 그 자리에서 where: { deletedAt: null } 을 넣는다
-export const SOFT_DELETE_MODELS = new Set(['Admin', 'AccessRequest', 'Feedback', 'Event', 'EventParticipation', 'Fee', 'Transaction', 'League']);
+export const SOFT_DELETE_MODELS = new Set(['Member', 'Admin', 'AccessRequest', 'Feedback', 'Event', 'EventParticipation', 'Fee', 'Transaction', 'League']);
 const FILTERED = new Set(['findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy', 'updateMany']);
 
 @Injectable()
