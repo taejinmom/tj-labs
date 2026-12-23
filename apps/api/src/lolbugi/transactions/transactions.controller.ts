@@ -13,7 +13,9 @@ import {
 import { TransactionsService } from './transactions.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 
+@MenuAccess('ledger')
 @Controller('lolbugi/transactions')
 export class TransactionsController {
   constructor(private readonly svc: TransactionsService) {}

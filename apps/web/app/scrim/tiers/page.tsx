@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { serverFetch } from '@/lib/api';
 import TiersClient, { type MemberRow, type TopPlayer } from './tiers-client';
+import { TierChangeLog } from '@/components/tier-change-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,9 @@ export default async function TiersPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-6">
       <TiersClient members={members} top={top} granted={des.members.map((m) => m.name)} from={des.from} until={des.until} canWrite={access.tiers === 'WRITE'} />
+      <div className="mt-6 text-white/90 [&_section]:border-white/10 [&_section]:bg-white/[0.03]">
+        <TierChangeLog />
+      </div>
     </main>
   );
 }

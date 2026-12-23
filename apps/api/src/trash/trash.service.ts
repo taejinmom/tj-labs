@@ -130,12 +130,14 @@ export class TrashService {
     switch (t) {
       case 'member': await p.member.update({ where: { id }, data: live }); break;
       case 'admin': {
-        const a = await p.admin.findFirst({ where: { id, deletedAt: undefined }, select: { email: true } });
+        const a = await p.admin.findFirst({ where: { id, deletedAt: undefined }, select: { email: true, prevMemberId: true } });
         if (a?.email && (await p.admin.findFirst({ where: { email: a.email, id: { not: id } } }))) {
           throw new ConflictException('같은 구글 계정을 쓰는 다른 계정이 있어 되살릴 수 없습니다');
         }
         // 지울 때 끊긴 로그인은 그대로 끊긴 채로 — 다시 로그인해야 한다
-        await p.admin.update({ where: { id }, data: { ...live, tokenVersion: { increment: 1 } } });
+        // 지울 때 풀었던 회원 연결은 그 회원이 아직 비어 있으면 다시 잇는다 (2026-12-23 박태진)
+        const relink = a?.prevMemberId && !(await p.admin.findFirst({ where: { memberId: a.prevMemberId } })) ? { memberId: a.prevMemberId } : {};
+        await p.admin.update({ where: { id }, data: { ...live, ...relink, prevMemberId: null, tokenVersion: { increment: 1 } } });
         break;
       }
       case 'accessRequest': await p.accessRequest.update({ where: { id }, data: live }); break;

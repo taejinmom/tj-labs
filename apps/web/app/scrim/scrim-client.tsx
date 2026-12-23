@@ -297,14 +297,17 @@ export default function ScrimClient({ members }: { members: ScrimMember[] }) {
             </div>
             <RosterStrip selected={selected} byId={byId} played={played} onSwap={swapOrder} onRemove={toggle} />
             <RulesBox selected={selected} byId={byId} rules={s.rules} onChange={(rules) => patch({ rules })} />
-            <button type="button" onClick={generate} disabled={!canRun} className="scrim-btn sticky bottom-3 z-10 mt-4 w-full !py-3 !text-base sm:static">
-              <Shuffle className="h-4 w-4" /> {variants.length > 0 ? '팀 새로 짜기' : '팀 짜기'}
-            </button>
+            {/* 휴대폰: 아래 붙는 버튼이 명단 마지막 줄을 가리지 않게 바탕을 깔고 홈 표시줄만큼 띄운다 (2026-12-23 박태진) */}
+            <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-gradient-to-t from-[#07080d] via-[#07080d]/90 to-transparent px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:static sm:mx-0 sm:bg-none sm:p-0">
+              <button type="button" onClick={generate} disabled={!canRun} className="scrim-btn w-full !py-3 !text-base">
+                <Shuffle className="h-4 w-4" /> {variants.length > 0 ? '팀 새로 짜기' : '팀 짜기'}
+              </button>
+            </div>
           </>
         )}
       </section>
 
-      <section ref={result} className="scroll-mt-28 md:scroll-mt-16">
+      <section ref={result} className="scroll-mt-28 xl:scroll-mt-16">
         {variants.length === 0 ? (
           <div className="scrim-panel flex flex-col items-center justify-center gap-3 py-14 text-center">
             <div className="flex items-center gap-3 text-3xl font-black tracking-tight">

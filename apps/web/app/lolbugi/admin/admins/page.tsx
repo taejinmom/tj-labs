@@ -7,7 +7,7 @@ export default async function AdminsPage() {
   // SUPER 아니면 홈으로 리다이렉트
   const meRes = await serverFetch('/api/auth/me');
   const me: { id: number; role: string } | null = meRes.ok ? (await meRes.json()).user : null;
-  if (!me || me.role !== 'SUPER') redirect('/lolbugi/admin');
+  if (!me || me.role !== 'SUPER') redirect('/lolbugi/admin?denied=super');
 
   const res = await serverFetch('/api/admins').catch(() => null);
   const admins: Admin[] | null = res?.ok ? await res.json() : null;

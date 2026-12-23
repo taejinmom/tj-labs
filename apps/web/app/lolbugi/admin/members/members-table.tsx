@@ -12,6 +12,7 @@ import {
   Empty, PageHeader, Tabs, Tag, listCls, smBtn, tableBox, tableCls, useUrlState,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { ReadOnlyBadge, useCanWrite } from '@/components/perm-context';
 import { tierRank, laneRank, laneLabel, normalizeTier } from '@/lib/lol';
 import { fmtDate } from '@/lib/periods';
 
@@ -41,6 +42,7 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
   const router = useRouter();
   const currentUrl = useCurrentUrl();
   const { ask, askUi } = useAsk();
+  const canWrite = useCanWrite(); // 읽기 권한이면 추가·수정 버튼을 숨긴다 (2026-12-23 박태진)
   const [show, setShow] = useUrlState('show', 'ACTIVE', 'm');
   const leftCount = members.filter((m) => m.status === 'LEFT').length;
 
@@ -86,14 +88,15 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
   );
   const actions = (m: Row) => (
     <div className="flex justify-end gap-1.5">
-      <a href={editHref(m)} className={smBtn}>수정</a>
+      <a href={editHref(m)} className={smBtn}>{canWrite ? '수정' : '보기'}</a>
     </div>
   );
 
   return (
     <>
       <PageHeader title="회원" sub={`활동 ${members.length - leftCount}명${leftCount ? ` · 탈퇴 ${leftCount}명` : ''}`}>
-        <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 회원 추가</a>
+        <ReadOnlyBadge />
+        {canWrite && <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 회원 추가</a>}
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -114,7 +117,7 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
         <Empty text={t.query ? '검색 결과가 없습니다' : show === 'LEFT' ? '탈퇴한 회원이 없습니다' : '회원이 없습니다'}>
           {t.query || show !== 'ACTIVE'
             ? <button type="button" className="btn-ghost min-h-10" onClick={() => { t.setQuery(''); setShow('ACTIVE'); }}>활동 회원 보기</button>
-            : <a href={newHref} className="btn-primary min-h-10">회원 추가</a>}
+            : canWrite && <a href={newHref} className="btn-primary min-h-10">회원 추가</a>}
         </Empty>
       ) : (
         <>
@@ -149,7 +152,7 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
                       {mismatch && (
                         <a
                           href={editHref(m)}
-                          title={`실제로 많이 선 라인: ${laneLabel(actualTop[0])} (${actualTop[1].games}판) · 눌러서 선언 수정`}
+                          title={`실제로 많이 선 라인: ${laneLabel(actualTop[0])} (${actualTop[1].games}판)${canWrite ? ' · 눌러서 선언 수정' : ''}`}
                           className="ml-1.5 inline-flex items-center rounded border border-amber-400/50 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-400/20"
                         >
                           실제: {laneLabel(actualTop[0])}

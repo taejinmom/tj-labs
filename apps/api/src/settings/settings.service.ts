@@ -233,7 +233,9 @@ export class SettingsService {
     if (await this.prisma.appSetting.findUnique({ where: { key: MENU_GRANTS_KEY } })) return;
     grantsInit ??= (async () => {
       try {
-        const p = this.prisma;
+        // 옮기기는 한 번에 — 중간에 실패하면 아무것도 안 바뀐 채로 다음 접속 때 다시 한다 (2026-12-23 박태진)
+        await this.prisma.$transaction(async (p) => {
+        if (await p.appSetting.findUnique({ where: { key: MENU_GRANTS_KEY } })) return;
         const sys: Record<string, number> = {};
         for (const g of SYSTEM_GROUPS) {
           const found = await p.permissionGroup.findFirst({ where: { kind: g.kind } });
@@ -267,8 +269,9 @@ export class SettingsService {
           if (roles[k].includes('ADMIN')) grants[sys.ADMIN][k] = 'WRITE';
           if (roles[k].includes('USER')) grants[sys.USER][k] = 'READ';
         }
-        await p.appSetting.upsert({ where: { key: MENU_VIS_KEY }, create: { key: MENU_VIS_KEY, value: JSON.stringify(vis), updatedBy: 'system' }, update: { value: JSON.stringify(vis) } });
         await p.appSetting.create({ data: { key: MENU_GRANTS_KEY, value: JSON.stringify(grants), updatedBy: 'system' } });
+        await p.appSetting.upsert({ where: { key: MENU_VIS_KEY }, create: { key: MENU_VIS_KEY, value: JSON.stringify(vis), updatedBy: 'system' }, update: { value: JSON.stringify(vis) } });
+        }, { timeout: 20000 });
       } finally { grantsInit = null; }
     })();
     await grantsInit;
@@ -317,8 +320,13 @@ export class SettingsService {
   /** 권한 화면 저장 — 한 번에. 새 권한은 음수 id 로 오고, 목록에서 빠진 직접 만든 권한은 삭제(삭제됨 표시) */
   async savePermissions(body: { vis?: unknown; groups?: unknown; grants?: unknown }, updatedBy: string) {
     await this.ensureGrants();
-    const p = this.prisma;
-    const inGroups = Array.isArray(body.groups) ? (body.groups as Record<string, unknown>[]) : [];
+    // 권한 목록·메뉴 권한이 함께 와야 한다 — 일부만 오면 나머지가 지워지므로 거절 (2026-12-23 박태진)
+    if (!Array.isArray(body.groups) || !body.grants || typeof body.grants !== 'object') {
+      throw new BadRequestException('권한 목록과 메뉴 권한을 함께 보내 주세요');
+    }
+    const prev = await this.getMenuGrants();
+    const inGroups = body.groups as Record<string, unknown>[];
+    await this.prisma.$transaction(async (p) => {
     const existing = await p.permissionGroup.findMany({ select: { id: true, kind: true } });
     const adminIds = new Set((await p.admin.findMany({ select: { id: true } })).map((a) => a.id));
     const idMap = new Map<number, number>();
@@ -346,7 +354,6 @@ export class SettingsService {
     for (const ex of existing) if (ex.kind === 'CUSTOM' && !keep.has(ex.id)) await p.permissionGroup.delete({ where: { id: ex.id } });
 
     // 메뉴 권한 — 삭제된 권한의 값은 남겨 둔다 (되살리면 그대로)
-    const prev = await this.getMenuGrants();
     const next: MenuGrants = Object.fromEntries(Object.entries(prev).filter(([gid]) => !keep.has(Number(gid)) && !existing.some((x) => x.kind !== 'CUSTOM' && x.id === Number(gid))));
     const inGrants = (body.grants && typeof body.grants === 'object' ? body.grants : {}) as Record<string, Record<string, unknown>>;
     for (const [gid, m] of Object.entries(inGrants)) {
@@ -356,6 +363,7 @@ export class SettingsService {
       for (const k of MENU_KEYS) if (m?.[k] === 'READ' || m?.[k] === 'WRITE') next[real][k] = m[k] as GrantLevel;
     }
     await p.appSetting.update({ where: { key: MENU_GRANTS_KEY }, data: { value: JSON.stringify(next), updatedBy } });
+    }, { timeout: 20000 });
     if (body.vis && typeof body.vis === 'object') {
       const v = body.vis as Record<string, unknown>;
       const patch: Partial<MenuVisibility> = {};

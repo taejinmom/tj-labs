@@ -14,6 +14,7 @@ import {
   Empty, MoreMenu, PageHeader, Stat, Tag, api, listCls, smBtn, tableBox, tableCls, useUrlState,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { ReadOnlyBadge, useCanWrite } from '@/components/perm-context';
 
 type Status = 'PAID' | 'UNPAID' | 'EXEMPT' | 'LEFT' | 'NONE'; // NONE = 기록 없는 미납
 type Action = 'PAY' | 'AMOUNT' | 'UNPAID' | 'EXEMPT' | 'LEFT' | 'DELETE';
@@ -60,6 +61,7 @@ export default function FeesClient({ data }: { data: FeesData }) {
   const { ask, askUi } = useAsk();
   const { period, rows, summary } = data;
   const [busy, setBusy] = useState(false);
+  const canWrite = useCanWrite(); // 읽기 권한이면 납부·수정·고르기를 숨긴다 (2026-12-23 박태진)
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [filter, setFilterUrl] = useUrlState('status', 'ALL', 'f');
   // 방금 처리한 사람은 처리 전 상태로 자리를 지킨다 — 줄이 사라져 다음 사람 버튼을 잘못 누르지 않게
@@ -151,7 +153,7 @@ export default function FeesClient({ data }: { data: FeesData }) {
   useEffect(() => { setPicked(new Set()); }, [t.query]);
 
   // 한 번에 납부 — 기준 금액이 있는 미납자만 고를 수 있다
-  const canPick = (r: Row) => isUnpaid(r.status) && r.suggested > 0;
+  const canPick = (r: Row) => canWrite && isUnpaid(r.status) && r.suggested > 0;
   const pickedRows = rows.filter((r) => picked.has(r.memberId) && canPick(r));
   const pagePickable = t.data.filter(canPick);
   const allPicked = pagePickable.length > 0 && pagePickable.every((r) => picked.has(r.memberId));
@@ -195,7 +197,7 @@ export default function FeesClient({ data }: { data: FeesData }) {
       onChange={(e) => toggle([r.memberId], e.target.checked)}
     />
   );
-  const actions = (r: Row) => (
+  const actions = (r: Row) => canWrite && (
     <div className="flex justify-end gap-1.5">
       {isUnpaid(r.status) && (
         <button type="button" disabled={busy} onClick={() => pay(r)} className={`${smBtn} border-foreground/60 font-semibold`}>
@@ -223,6 +225,7 @@ export default function FeesClient({ data }: { data: FeesData }) {
   return (
     <main className="mx-auto max-w-5xl">
       <PageHeader title="회비" sub={`분기 ${won(summary.quarterFee)} · 중간 가입 월 ${won(summary.monthlyRate)}`}>
+        <ReadOnlyBadge />
         <button type="button" onClick={copyUnpaid} disabled={unpaidRows.length === 0} className="btn-ghost min-h-10 disabled:opacity-40">
           <Copy className="h-4 w-4" /> 미납자 명단 복사
         </button>
@@ -271,7 +274,7 @@ export default function FeesClient({ data }: { data: FeesData }) {
       {t.totalItems === 0 ? (
         <Empty text={t.query ? '검색 결과가 없습니다' : rows.length === 0 ? '회원이 없습니다' : '해당하는 회원이 없습니다'}>
           {rows.length === 0
-            ? <Link href="/lolbugi/admin/members/new" className="btn-primary min-h-10">회원 추가</Link>
+            ? canWrite && <Link href="/lolbugi/admin/members/new" className="btn-primary min-h-10">회원 추가</Link>
             : <button type="button" className="btn-ghost min-h-10" onClick={() => { t.setQuery(''); setFilter('ALL'); }}>전체 보기</button>}
         </Empty>
       ) : (

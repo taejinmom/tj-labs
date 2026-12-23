@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { SessionWatch } from '@/components/session-watch';
 import { PresenceDock } from '@/components/presence-dock';
+import { PermDeniedToast } from '@/components/perm-denied-toast';
 
 export const metadata: Metadata = {
   title: 'tj-labs',
@@ -28,6 +29,7 @@ export default function RootLayout({
         >
           {children}
           <Toaster richColors />
+          <PermDeniedToast />
           <SessionWatch />
           <PresenceDock />
         </ThemeProvider>

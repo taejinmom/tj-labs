@@ -29,12 +29,21 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
+  // 넣은 이름으로 회원 명단에서 찾는다 — 로그인 전이라 전체 명단은 받지 않는다 (2026-12-23 박태진)
   useEffect(() => {
-    fetch('/api/access-requests/member-names')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((xs: MemberOpt[]) => setMembers(xs))
-      .catch(() => {});
-  }, []);
+    const q = name.trim();
+    if (q.length < 2) { setMembers([]); setMemberId(''); return; }
+    const t = setTimeout(() => {
+      fetch(`/api/access-requests/member-names?q=${encodeURIComponent(q)}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((xs: MemberOpt[]) => {
+          setMembers(xs);
+          setMemberId((cur) => (xs.some((x) => String(x.id) === cur) ? cur : xs.length === 1 && xs[0].name === q ? String(xs[0].id) : ''));
+        })
+        .catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
+  }, [name]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,19 +116,26 @@ export default function SignupPage() {
               <Input id="password2" type="password" autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value)} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="member">내 롤부기 회원 (선택)</Label>
-              <select
-                id="member"
-                value={memberId}
-                onChange={(e) => setMemberId(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              >
-                <option value="">— 매핑 안 함 (나중에 설정) —</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-              <p className="text-xs text-muted-foreground">이미 매핑된 회원은 리스트에 없어요</p>
+              <Label>내 롤부기 회원 (선택)</Label>
+              {members.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {name.trim().length < 2 ? '위에 이름을 넣으면 회원 명단에서 찾아 드려요' : '명단에서 못 찾았어요 — 가입 뒤 연결하거나 운영진에게 알려 주세요'}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {members.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setMemberId((cur) => (cur === String(m.id) ? '' : String(m.id)))}
+                      className={`rounded-md border px-3 py-1.5 text-sm ${memberId === String(m.id) ? 'border-primary bg-primary text-primary-foreground' : 'border-input'}`}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">이미 다른 계정과 연결된 회원은 안 나와요</p>
             </div>
           </CardContent>
           <CardFooter className="flex items-center justify-between">

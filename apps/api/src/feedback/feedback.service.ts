@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 // 처리 흐름: 접수(OPEN) → 검토중(REVIEWING) → 반영완료(DONE) / 반려(REJECTED, 사유 필수) — 2026-12-22 박태진
 export const FEEDBACK_STATUSES = ['OPEN', 'REVIEWING', 'DONE', 'REJECTED'] as const;
@@ -18,7 +19,7 @@ const privileged = (role: string) => role === 'SUPER' || role === 'ADMIN';
 @Injectable()
 export class FeedbackService {
   private readonly logger = new Logger(FeedbackService.name);
-  constructor(private readonly prisma: PrismaService, private readonly discord: DiscordService) {}
+  constructor(private readonly prisma: PrismaService, private readonly discord: DiscordService, private readonly notify: NotificationsService) {}
 
   /**
    * 볼 수 있는 글 — SUPER 는 전부, ADMIN 은 USER 가 쓴 글과 내 글, USER 는 내 글만
@@ -58,6 +59,7 @@ export class FeedbackService {
       id: row.id, title: row.title, body: row.body, author: row.author.name || row.author.username,
       roles, exceptId: authorId,
     }).catch((e) => this.logger.warn(`건의 알림 실패: ${(e as Error).message}`));
+    void this.notify.sendToRoles(roles, { kind: 'FEEDBACK_NEW', title: `새 건의: ${row.title || row.body.slice(0, 30)}`, body: `${row.author.name || row.author.username} 님이 남겼어요`, link: '/feedback' }, authorId);
     return row;
   }
 
@@ -83,6 +85,7 @@ export class FeedbackService {
       id, title: row.title, body: row.body, status: STATUS_KR[dto.status], reply: reply ?? null,
       by: actor.name, to: row.author.discordUserId,
     }).catch((e) => this.logger.warn(`답변 알림 실패: ${(e as Error).message}`));
+    void this.notify.send([row.authorId], { kind: 'FEEDBACK_ANSWER', title: `건의가 「${STATUS_KR[dto.status]}」 처리됐어요`, body: reply ?? row.title ?? row.body.slice(0, 40), link: '/feedback' });
     return updated;
   }
 

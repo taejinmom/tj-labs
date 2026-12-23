@@ -83,7 +83,8 @@ export function MemberPicker({ members, selected, onToggle }: { members: Scored[
         <Users className="h-4 w-4 text-white/60" /> 회원에서 고르기
       </h3>
       <SearchBox variant="dark" value={q} onChange={setQ} placeholder="이름·롤 아이디 검색 · 초성도 됨" count={list.length} className="mb-2" />
-      <div className="-mx-1 max-h-[320px] overflow-y-auto p-1">
+      {/* 휴대폰: 아래 붙는 「팀 짜기」 버튼 높이만큼 끝에 여백 — 마지막 줄까지 올려 볼 수 있게 (2026-12-23 박태진) */}
+      <div className="-mx-1 max-h-[320px] overflow-y-auto p-1 pb-20 sm:pb-1">
         {list.length === 0 ? (
           <div className="py-10 text-center text-sm text-white/60">검색 결과 없음</div>
         ) : (

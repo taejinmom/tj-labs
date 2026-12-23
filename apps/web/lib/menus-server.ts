@@ -26,8 +26,11 @@ export async function requireMenu(id: SectionId, key: string): Promise<MyMenus> 
   const m = await getMyMenus();
   const sec = SECTIONS.find((x) => x.id === id)!;
   if (visible(m, sec.area) && visible(m, key)) return m;
-  redirect(firstOf(m, id) ?? homeOf(m));
+  // 왜 옮겨졌는지 알 수 있게 막힌 메뉴를 붙여 보낸다 — 안내는 PermDeniedToast (2026-12-23 박태진)
+  redirect(withDenied(firstOf(m, id) ?? homeOf(m), visible(m, sec.area) ? key : sec.area));
 }
+
+const withDenied = (to: string, key: string) => `${to}${to.includes('?') ? '&' : '?'}denied=${encodeURIComponent(key)}`;
 
 /** 예전 이름 — 내전 화면들이 쓴다 */
 export async function requireScrimMenu(key: string): Promise<void> {
@@ -37,6 +40,6 @@ export async function requireScrimMenu(key: string): Promise<void> {
 /** 운영 구역 진입 확인 — USER 가 운영 메뉴를 하나도 못 받았으면 볼 수 있는 곳으로 */
 export async function requireAdminArea(): Promise<MyMenus> {
   const m = await getMyMenus();
-  if (!visible(m, 'area_admin')) redirect(homeOf(m));
+  if (!visible(m, 'area_admin')) redirect(withDenied(homeOf(m), 'admin'));
   return m;
 }

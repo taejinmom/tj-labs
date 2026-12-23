@@ -8,6 +8,7 @@ import { SearchBox } from '@/components/search-box';
 import { Empty, PageHeader, listCls, smBtn, tableBox, tableCls } from '@/components/ui/admin-kit';
 import { fmtDate, won } from '@/lib/periods';
 import { typeLabel } from './event-form';
+import { ReadOnlyBadge, useCanWrite } from '@/components/perm-context';
 
 export type EventListItem = {
   id: number;
@@ -23,6 +24,7 @@ type Row = EventListItem & { _people: number; _paid: number; _got: number; _spen
 
 export default function EventsTable({ events }: { events: EventListItem[] }) {
   const currentUrl = useCurrentUrl();
+  const canWrite = useCanWrite(); // 읽기 권한이면 행사 추가를 숨긴다 (2026-12-23 박태진)
   const rows: Row[] = events.map((e) => {
     const paid = e.participations.filter((p) => p.status === 'PAID');
     return {
@@ -46,7 +48,8 @@ export default function EventsTable({ events }: { events: EventListItem[] }) {
   return (
     <>
       <PageHeader title="행사" sub={`${events.length}건`}>
-        <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 행사 추가</a>
+        <ReadOnlyBadge />
+        {canWrite && <a href={newHref} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 행사 추가</a>}
       </PageHeader>
       <SearchBox value={t.query} onChange={t.setQuery} count={t.totalItems} className="w-full sm:w-72" />
 
@@ -54,7 +57,7 @@ export default function EventsTable({ events }: { events: EventListItem[] }) {
         <Empty text={t.query ? '검색 결과가 없습니다' : '행사가 없습니다'}>
           {t.query
             ? <button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button>
-            : <a href={newHref} className="btn-primary min-h-10">행사 추가</a>}
+            : canWrite && <a href={newHref} className="btn-primary min-h-10">행사 추가</a>}
         </Empty>
       ) : (
         <>

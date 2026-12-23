@@ -1,13 +1,10 @@
-import Link from 'next/link';
-import { UserChip } from '@/components/user-chip';
 import { redirect } from 'next/navigation';
-import { MessageSquare, SlidersHorizontal } from 'lucide-react';
 import { IconsView, ListView, PosterView } from './home-views';
 import { serverFetch } from '@/lib/api';
 import { getMyMenus } from '@/lib/menus-server';
 import { SECTIONS, visible } from '@/lib/menus';
-import HomeLogout from './home-logout';
-import { FeedbackBadge } from '@/components/feedback-badge';
+import { LayoutTopbar } from '@/components/layout-topbar';
+import { HomeMyScrim, type MyScrim } from '@/components/home-my-scrim';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: '롤부기' };
@@ -32,26 +29,20 @@ export default async function RootPage() {
   const st = await serverFetch('/api/settings/start-style');
   const style = st.ok ? ((await st.json()) as { style?: string }).style : 'poster';
   const View = style === 'icons' ? IconsView : style === 'list' ? ListView : PosterView;
+  // 내전 구역을 볼 수 있는 사람에게만 「내 내전」 요약 (2026-12-23 박태진)
+  const scrimSec = sections.find((s) => s.id === 'scrim');
+  const mine = scrimSec ? await serverFetch('/api/lolbugi/scrim-stats/me').then((r) => (r.ok ? (r.json() as Promise<MyScrim>) : null)).catch(() => null) : null;
+  const statsHref = scrimSec?.items.find((m) => m.key === 'stats')?.href ?? null;
   return (
-    <div className="scrim-theme min-h-screen">
-      <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-10 sm:px-6">
-        <header className="mb-10 flex items-center justify-between">
-          <div>
-            <p className="text-sm text-white/50">{me.name || me.username} 님</p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-white">어디로 갈까요?</h1>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <UserChip dark />
-            <Link href="/feedback" className="scrim-ghost relative !px-2.5 !py-1.5" title="건의사항" aria-label="건의사항">
-              <MessageSquare className="h-3.5 w-3.5" />
-              <FeedbackBadge />
-            </Link>
-            <Link href="/my" className="scrim-ghost !px-2.5 !py-1.5" title="내 설정" aria-label="내 설정">
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-            </Link>
-            <HomeLogout />
-          </div>
+    <div className="scrim-theme flex min-h-screen flex-col">
+      {/* 머리말은 모든 구역 공통 (2026-12-23 박태진) */}
+      <LayoutTopbar menus={menus} />
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
+        <header className="mb-8">
+          <p className="text-sm text-white/50">{me.name || me.username} 님</p>
+          <h1 className="mt-1 text-2xl font-black tracking-tight text-white">어디로 갈까요?</h1>
         </header>
+        {mine && <HomeMyScrim data={mine} statsHref={statsHref} />}
         <div className="md:hidden"><IconsView sections={sections} /></div>
         <div className="hidden flex-1 flex-col md:flex"><View sections={sections} /></div>
       </div>

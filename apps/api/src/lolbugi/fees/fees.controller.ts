@@ -16,7 +16,9 @@ import { UpsertFeeDto } from './dto/upsert-fee.dto';
 import { UpdateFeeDto } from './dto/update-fee.dto';
 import { ChangeFeeDto, UndoFeeDto } from './dto/change-fee.dto';
 import { getCurrentPeriod } from '../common/periods';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 
+@MenuAccess('fees')
 @Controller('lolbugi/fees')
 export class FeesController {
   constructor(private readonly feesService: FeesService) {}
@@ -49,6 +51,8 @@ export class FeesController {
   }
 
   // 회원 한 명의 최근 분기 회비
+  // 회원 상세 화면도 회비 내역을 보여 준다
+  @MenuAccess(['fees', 'members'], 'READ')
   @Get('member/:memberId')
   byMember(@Param('memberId', ParseIntPipe) memberId: number) {
     return this.feesService.getByMember(memberId);

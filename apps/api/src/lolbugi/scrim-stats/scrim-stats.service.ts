@@ -5,6 +5,7 @@ import { SettingsService, parseTop10, tierGrantRange } from '../../settings/sett
 import { tierName, tierScore } from './tier';
 import { MIN_GROUP_PLAYERS } from './deeplol.client';
 import { syncMemberProfile } from './member-profile';
+import { NotificationsService } from '../../notifications/notifications.service';
 
 /**
  * 내전 통계 계산. 경기 수가 많아야 수천 판이라 DB 에서 한 번에 읽어 메모리에서 집계한다.
@@ -91,7 +92,54 @@ export class ScrimStatsService {
   private readonly logger = new Logger(ScrimStatsService.name);
   private champCache: { at: number; data: unknown } | null = null;
 
-  constructor(private readonly prisma: PrismaService, private readonly settings: SettingsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly notify: NotificationsService,
+  ) {}
+
+  /** 내부 티어 변경 기록 — 같은 값이면 남기지 않는다 (2026-12-23 박태진) */
+  async logTierChange(memberId: number, before: string | null | undefined, after: string | null | undefined, kind: 'MANUAL' | 'AUTO' | 'SUGGEST', actor?: { id?: number | null; name?: string | null }) {
+    if ((before ?? null) === (after ?? null)) return;
+    await this.prisma.tierChange.create({ data: { memberId, before: before ?? null, after: after ?? null, kind, actorId: actor?.id ?? null, actorName: actor?.name ?? null } });
+  }
+
+  /** 첫 화면 「내 내전」 — 연결된 회원의 최근 전적·티어, 이번 주 모임 내전 수 (2026-12-23 박태진) */
+  async mySummary(adminId: number) {
+    const me = await this.prisma.admin.findUnique({ where: { id: adminId }, select: { memberId: true } });
+    const data = await this.load();
+    // 이번 주 = 한국시간 월요일 0시부터
+    const kst = new Date(Date.now() + 9 * 3600_000);
+    const monday = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() - ((kst.getUTCDay() + 6) % 7)) - 9 * 3600_000);
+    const week = data.matches.filter((m) => m.playedAt >= monday);
+    const base = { weekGames: week.length, lastPlayedAt: data.matches.at(-1)?.playedAt.toISOString() ?? null };
+    if (!me?.memberId) return { linked: false as const, ...base };
+    const key = `m:${me.memberId}`;
+    const myWeek = week.filter((m) => m.players.some((p) => data.keyOf(p.puuid) === key)).length;
+    const s = await this.compute(data);
+    const p = s.players.find((x) => x.key === key);
+    const last = await this.prisma.tierChange.findFirst({ where: { memberId: me.memberId }, orderBy: { id: 'desc' } });
+    return {
+      linked: true as const, ...base, myWeekGames: myWeek,
+      name: p?.name ?? null, games: p?.games ?? 0, wins: p?.wins ?? 0, winRate: p?.winRate ?? null,
+      recentForm: p?.recentForm ?? '', streak: p?.streak ?? 0, games30d: p?.games30d ?? 0,
+      internalTier: p?.internalTier ?? null, suggestedTier: p?.suggestedTier ?? null, soloTier: p?.soloTier ?? null,
+      lastTierChange: last ? { before: last.before, after: last.after, at: last.createdAt.toISOString() } : null,
+    };
+  }
+
+  /** 티어 변경 기록 — 회원 하나 또는 최근 전체 */
+  async tierHistory(memberId?: number, limit = 50) {
+    const rows = await this.prisma.tierChange.findMany({
+      where: memberId ? { memberId } : {},
+      orderBy: { id: 'desc' },
+      take: Math.min(Math.max(limit, 1), 200),
+    });
+    const names = new Map(
+      (await this.prisma.member.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.memberId))] } }, select: { id: true, name: true } })).map((m) => [m.id, m.name]),
+    );
+    return rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? null }));
+  }
 
   async model(): Promise<ModelState> {
     const row = await this.prisma.appSetting.findUnique({ where: { key: MODEL_KEY } });
@@ -770,12 +818,13 @@ export class ScrimStatsService {
         create: { memberId: p.memberId!, internalTier: p.suggestedTier!, updatedBy: '자동', locked: false },
         update: { internalTier: p.suggestedTier!, updatedBy: '자동' },
       });
+      await this.logTierChange(p.memberId!, p.internalTier, p.suggestedTier, 'AUTO', { name: '자동' });
     }
     return targets.map((p) => ({ name: p.name, from: p.internalTier, to: p.suggestedTier }));
   }
 
   /** 추천 내부티어를 회원의 내부티어로 저장. memberIds 없으면 5판 이상 + 값이 다른 회원 전체 */
-  async applySuggestedTiers(memberIds: number[] | undefined, adminName: string) {
+  async applySuggestedTiers(memberIds: number[] | undefined, adminName: string, adminId?: number) {
     const s = await this.summary();
     const targets = s.players.filter(
       (p) => p.memberId && p.suggestedTier && p.suggestedTier !== p.internalTier &&
@@ -784,9 +833,11 @@ export class ScrimStatsService {
     for (const p of targets) {
       await this.prisma.internalTier.upsert({
         where: { memberId: p.memberId! },
-        create: { memberId: p.memberId!, internalTier: p.suggestedTier!, updatedBy: adminName },
-        update: { internalTier: p.suggestedTier!, updatedBy: adminName },
+        // 운영진이 적용한 값도 손으로 정한 것과 같이 출발점이 된다 (2026-12-23 박태진)
+        create: { memberId: p.memberId!, internalTier: p.suggestedTier!, baseTier: p.suggestedTier!, baseAt: new Date(), updatedBy: adminName },
+        update: { internalTier: p.suggestedTier!, baseTier: p.suggestedTier!, baseAt: new Date(), updatedBy: adminName },
       });
+      await this.logTierChange(p.memberId!, p.internalTier, p.suggestedTier, 'SUGGEST', { id: adminId ?? null, name: adminName });
     }
     return {
       applied: targets.map((p) => ({ memberId: p.memberId, name: p.name, from: p.internalTier, to: p.suggestedTier })),
@@ -893,11 +944,18 @@ export class ScrimStatsService {
     const ids = uniq.filter((id) => valid.includes(id));
     const range = ids.length ? tierGrantRange(await this.settings.getTierGrantPeriod()) : { from: null, until: null };
     const value = JSON.stringify({ ids, ...range });
+    const prevIds = new Set(parseTop10((await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } }))?.value).saved);
     await this.prisma.appSetting.upsert({
       where: { key: 'top10.members' },
       create: { key: 'top10.members', value, updatedBy },
       update: { value, updatedBy },
     });
+    // 새로 뽑힌 사람에게 알림 (2026-12-23 박태진)
+    const fresh = ids.filter((id) => !prevIds.has(id));
+    if (fresh.length && range.from && range.until) {
+      const d = (x: string) => new Date(new Date(x).getTime() + 9 * 3600_000).toISOString().slice(5, 10).replace('-', '/');
+      void this.notify.sendToMembers(fresh, { kind: 'TIER_GRANT', title: '티어 지정 권한을 받았어요', body: `${d(range.from)} ~ ${d(range.until)} 동안 라인별 내부 티어를 지정할 수 있어요`, link: '/scrim/tiers' });
+    }
     return this.getDesignated();
   }
 
@@ -905,7 +963,9 @@ export class ScrimStatsService {
   async setInternalTier(
     memberId: number,
     dto: { internalTier?: string | null; currentTier?: string | null; locked?: boolean },
+    actor?: { id: number; name: string },
   ) {
+    const before = (await this.prisma.internalTier.findUnique({ where: { memberId }, select: { internalTier: true } }))?.internalTier ?? null;
     const member = await this.prisma.member.findUnique({
       where: { id: memberId },
       select: { id: true, lolAccounts: { where: { soloTier: { not: null } }, select: { puuid: true }, take: 1 } },
@@ -914,6 +974,10 @@ export class ScrimStatsService {
     // 현재 티어는 매일 솔랭 수집값이 기준 — 솔랭이 잡힌 회원은 손으로 못 바꾼다 (2026-12-23 박태진)
     if (dto.currentTier !== undefined && member.lolAccounts.length > 0) {
       throw new BadRequestException('현재 티어는 매일 솔랭 수집값으로 정해져요 — 내부 티어만 바꿀 수 있어요');
+    }
+    // 오타가 들어가면 티어 계산이 깨지므로 읽을 수 있는 값만 받는다 (2026-12-23 박태진)
+    for (const t of [dto.internalTier, dto.currentTier]) {
+      if (t && t.trim() && tierScore(t.trim()) == null) throw new BadRequestException(`티어 표기를 읽을 수 없어요: ${t}`);
     }
     if (dto.currentTier !== undefined) {
       const v = dto.currentTier?.trim() || null;
@@ -934,6 +998,13 @@ export class ScrimStatsService {
       }
     } else if (dto.locked !== undefined) {
       await this.prisma.internalTier.updateMany({ where: { memberId }, data: { locked: dto.locked } });
+    }
+    if (dto.internalTier !== undefined) {
+      const after = (dto.internalTier ?? '').trim() || null;
+      await this.logTierChange(memberId, before, after, 'MANUAL', actor);
+      if (before !== after) {
+        void this.notify.sendToMembers([memberId], { kind: 'TIER_CHANGED', title: `내부 티어가 ${before ?? '없음'} → ${after ?? '없음'} 으로 바뀌었어요`, body: actor?.name ? `${actor.name} 님이 바꿨어요` : null, link: '/scrim/tiers' });
+      }
     }
     return this.prisma.member.findUnique({
       where: { id: memberId },

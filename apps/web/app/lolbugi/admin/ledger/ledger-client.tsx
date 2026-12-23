@@ -14,6 +14,7 @@ import {
   Empty, MoreMenu, PageHeader, Stat, api, listCls, smBtn, tableBox, tableCls, useUrlState,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { ReadOnlyBadge, useCanWrite } from '@/components/perm-context';
 import TxForm, { CATEGORY_LABELS, type TxDraft } from './tx-form';
 
 export type Tx = {
@@ -48,6 +49,7 @@ export default function LedgerClient({ balance, txs, members, events }: {
   const router = useRouter();
   const { ask, askUi } = useAsk();
   const [draft, setDraft] = useState<TxDraft | null>(null);
+  const canWrite = useCanWrite(); // 읽기 권한이면 추가·수정·삭제를 숨긴다 (2026-12-23 박태진)
   const formBox = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useUrlState('kind', 'ALL', 'l');
   const [month, setMonth] = useUrlState('month', '', 'l');
@@ -104,11 +106,11 @@ export default function LedgerClient({ balance, txs, members, events }: {
   const origin = (r: Row) => {
     if (r.source === 'fee' && r.period) {
       const q = new URLSearchParams({ year: String(r.period.year), quarter: String(r.period.quarter), f_q: r.member?.name ?? '' });
-      return { href: `/lolbugi/admin/fees?${q}`, label: '회비에서 수정' };
+      return { href: `/lolbugi/admin/fees?${q}`, label: canWrite ? '회비에서 수정' : '회비에서 보기' };
     }
-    return { href: `/lolbugi/admin/events/${r.event?.id ?? ''}`, label: '행사에서 수정' };
+    return { href: `/lolbugi/admin/events/${r.event?.id ?? ''}`, label: canWrite ? '행사에서 수정' : '행사에서 보기' };
   };
-  const actions = (r: Row) => (r.txId !== null ? (
+  const actions = (r: Row) => (r.txId !== null ? canWrite && (
     <div className="flex justify-end gap-1.5">
       <button type="button" onClick={() => edit(r)} className={smBtn}>수정</button>
       <MoreMenu label={r.description ?? '거래'} items={[{ label: '삭제', onClick: () => void remove(r), danger: true }]} />
@@ -120,8 +122,13 @@ export default function LedgerClient({ balance, txs, members, events }: {
   return (
     <main className="mx-auto max-w-5xl">
       <PageHeader title="장부">
-        <button type="button" onClick={() => setDraft({ type: 'INCOME' })} className="btn-ghost min-h-10"><Plus className="h-4 w-4" /> 수입 추가</button>
-        <button type="button" onClick={() => setDraft({ type: 'EXPENSE' })} className="btn-primary min-h-10"><Minus className="h-4 w-4" /> 지출 추가</button>
+        <ReadOnlyBadge />
+        {canWrite && (
+          <>
+            <button type="button" onClick={() => setDraft({ type: 'INCOME' })} className="btn-ghost min-h-10"><Plus className="h-4 w-4" /> 수입 추가</button>
+            <button type="button" onClick={() => setDraft({ type: 'EXPENSE' })} className="btn-primary min-h-10"><Minus className="h-4 w-4" /> 지출 추가</button>
+          </>
+        )}
       </PageHeader>
 
       <div className="rounded-md border border-border bg-card p-4">
@@ -168,7 +175,7 @@ export default function LedgerClient({ balance, txs, members, events }: {
       )}
 
       <div ref={formBox}>
-        {draft && (
+        {draft && canWrite && (
           <TxForm
             key={`${draft.id ?? 'new'}-${draft.type}`}
             draft={draft}
@@ -184,7 +191,7 @@ export default function LedgerClient({ balance, txs, members, events }: {
       {t.totalItems === 0 ? (
         <Empty text={t.query ? '검색 결과가 없습니다' : '거래가 없습니다'}>
           {txs.length === 0
-            ? <button type="button" className="btn-primary min-h-10" onClick={() => setDraft({ type: 'EXPENSE' })}>지출 추가</button>
+            ? canWrite && <button type="button" className="btn-primary min-h-10" onClick={() => setDraft({ type: 'EXPENSE' })}>지출 추가</button>
             : <button type="button" className="btn-ghost min-h-10" onClick={() => { t.setQuery(''); setFilter('ALL'); setMonth(''); }}>전체 보기</button>}
         </Empty>
       ) : (

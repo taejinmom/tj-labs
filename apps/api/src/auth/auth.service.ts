@@ -13,6 +13,7 @@ import { LoginDto } from './dto/login.dto';
 import { AdminJwtPayload } from './current-admin.decorator';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 import { SettingsService } from '../settings/settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export type GoogleProfile = {
   email: string;
@@ -29,6 +30,7 @@ export class AuthService implements OnApplicationBootstrap {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly discord: DiscordService,
+    private readonly notify: NotificationsService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -44,6 +46,7 @@ export class AuthService implements OnApplicationBootstrap {
       : null;
     const notInRoster = !row.memberId && !(row.name && (await this.prisma.member.findFirst({ where: { name: row.name.trim(), status: 'ACTIVE' }, select: { id: true } })));
     await this.discord.notifyAccessRequest({ ...row, memberName, notInRoster }).catch(() => undefined);
+    void this.notify.sendToRoles(['SUPER', 'ADMIN'], { kind: 'ACCESS_REQUEST', title: `가입 요청: ${row.name ?? row.username ?? row.email ?? ''}`, body: memberName ? `회원 ${memberName} 으로 연결 요청` : '회원 연결 없음', link: '/lolbugi/admin/access-requests' });
   }
 
   async onApplicationBootstrap() {

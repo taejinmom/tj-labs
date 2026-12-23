@@ -78,8 +78,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       duration={5000}
       position={scrim ? "top-center" : "bottom-center"}
       // 내전 화면은 위쪽 메뉴·탭 줄 아래에 띄운다 (넓은 화면 한 줄 ≈ 56px, 휴대폰 두 줄 ≈ 104px)
-      offset={scrim ? 64 : 76}
-      mobileOffset={scrim ? 112 : 76}
+      // 숫자 하나는 네 방향 모두에 붙어 휴대폰에서 알림이 좁아진다 — 위·아래만 띄운다 (2026-12-23 박태진)
+      offset={scrim ? { top: 64 } : { bottom: 76 }}
+      mobileOffset={scrim ? { top: 112, left: 12, right: 12 } : { bottom: 76, left: 12, right: 12 }}
       toastOptions={{
         style: { fontSize: 14 },
         classNames: {

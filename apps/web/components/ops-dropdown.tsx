@@ -15,19 +15,38 @@ export const OPS = [
   { href: '/lolbugi/admin/settings', label: '설정', Icon: SettingsIcon },
 ];
 
+/** 그 계정이 볼 관리 메뉴 — 운영자는 가입 요청만 */
+export const opsItemsOf = (role: string | null | undefined) =>
+  role === 'SUPER' ? OPS : role === 'ADMIN' ? OPS.filter((o) => o.href.endsWith('access-requests')) : [];
+
+// 관리 메뉴와 휴대폰 「더보기」가 같은 화면에서 가입 요청 수를 한 번만 묻게 (2026-12-23 박태진)
+let pendingReq: { key: string; at: number; p: Promise<number | null> } | null = null;
+export function usePendingCount(enabled: boolean): number {
+  const pathname = usePathname() ?? '';
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    if (!pendingReq || pendingReq.key !== pathname || Date.now() - pendingReq.at > 3000) {
+      const p = fetch('/api/access-requests/count-pending').then((r) => (r.ok ? r.json() : null))
+        .then((d) => (typeof d?.count === 'number' ? d.count : null)).catch(() => null);
+      pendingReq = { key: pathname, at: Date.now(), p };
+    }
+    pendingReq.p.then((c) => { if (alive && c != null) setN(c); });
+    return () => { alive = false; };
+  }, [enabled, pathname]);
+  return n;
+}
+
 /** 운영자(가입 요청만)·최고관리자(전부)에게만 보인다 */
-export function OpsDropdown({ role, dark = false, align = 'right' }: { role: string; dark?: boolean; align?: 'left' | 'right' }) {
+export function OpsDropdown({ role, dark = false, align = 'right', className = '' }: { role: string; dark?: boolean; align?: 'left' | 'right'; className?: string }) {
   const pathname = usePathname() ?? '';
   const isSuper = role === 'SUPER';
   const items = isSuper ? OPS : OPS.filter((o) => o.href.endsWith('access-requests'));
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(0);
+  const pending = usePendingCount(true);
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    fetch('/api/access-requests/count-pending').then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (typeof d?.count === 'number') setPending(d.count); }).catch(() => {});
-  }, [pathname]);
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -40,7 +59,7 @@ export function OpsDropdown({ role, dark = false, align = 'right' }: { role: str
 
   const active = items.some((o) => pathname.startsWith(o.href));
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className={`relative ${className}`}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="관리 메뉴"
         className={dark
           ? `scrim-ghost relative !gap-1 !px-2 !py-1.5 text-xs ${active || open ? '!text-white' : ''}`

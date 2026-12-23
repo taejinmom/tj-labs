@@ -24,7 +24,13 @@ export class PrismaService
       if (params.action === 'delete') {
         params.action = 'update';
         // 지운 계정은 회원 연결을 풀어 그 회원을 다른 계정이 쓸 수 있게 한다
-        args.data = params.model === 'Admin' ? { deletedAt: now, memberId: null } : { deletedAt: now };
+        if (params.model === 'Admin') {
+          // 풀었던 회원 연결은 기억해 두고 되살릴 때 다시 잇는다 (2026-12-23 박태진)
+          const cur = await this.admin.findFirst({ where: { ...(args.where ?? {}), deletedAt: undefined }, select: { memberId: true } });
+          args.data = { deletedAt: now, memberId: null, prevMemberId: cur?.memberId ?? null };
+        } else {
+          args.data = { deletedAt: now };
+        }
         return next(params);
       }
       if (params.action === 'deleteMany') {

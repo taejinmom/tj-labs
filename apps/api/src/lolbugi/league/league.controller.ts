@@ -1,6 +1,7 @@
 import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { SettingsService } from '../../settings/settings.service';
 import { LeagueService } from './league.service';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 import { CreateLeagueDto, UpdateLeagueDto } from './dto/league.dto';
 
 /** 리그 탭이 이 계정에게 보일 때만 (설정 → 메뉴: 활성화 또는 미리보기 대상) */
@@ -30,17 +31,21 @@ export class LeagueController {
     return this.svc.findOne(id);
   }
 
+  @MenuAccess('league_home', 'WRITE')
   @Post()
   create(@Body() dto: CreateLeagueDto) {
     return this.svc.create(dto);
   }
 
   // 화면이 조작할 때마다 저장한다 (활동 기록에서는 뺀다 — audit.interceptor)
+  // 경매·드래프트·대진표 화면이 이 주소로 저장한다 — 그 메뉴들의 쓰기 권한도 인정 (2026-12-23 박태진)
+  @MenuAccess(['league_home', 'league_auction', 'league_draft', 'league_bracket'], 'WRITE')
   @Put(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateLeagueDto) {
     return this.svc.update(id, dto);
   }
 
+  @MenuAccess('league_home', 'WRITE')
   @Delete(':id')
   @HttpCode(204)
   remove(@Param('id', ParseIntPipe) id: number) {

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Field, api, cardBox } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { useCanWrite } from '@/components/perm-context';
 import { TIER_EXAMPLE, isReadableTier, laneLabel, normalizeTier } from '@/lib/lol';
 import { dateInput, today } from '@/lib/periods';
 import { parseBirthYear } from './birth-year';
@@ -131,6 +132,7 @@ export default function MemberForm({ member, form, setForm, returnUrl }: {
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const isNew = !member;
+  const canWrite = useCanWrite(); // 읽기 권한이면 칸을 잠그고 저장·삭제를 숨긴다 (2026-12-23 박태진)
 
   const set = <K extends keyof MemberFormState>(k: K, v: MemberFormState[K]) => {
     setForm((p) => ({ ...p, [k]: v }));
@@ -164,6 +166,7 @@ export default function MemberForm({ member, form, setForm, returnUrl }: {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     const { errors: errs, payload } = build(form, toForm(member), isNew);
     setErrors(errs);
     const first = Object.values(errs).find(Boolean);
@@ -196,6 +199,7 @@ export default function MemberForm({ member, form, setForm, returnUrl }: {
 
   return (
     <form onSubmit={submit} noValidate className={`mt-4 ${cardBox}`}>
+      <fieldset disabled={!canWrite} className="contents">
       <h2 className="text-sm font-semibold">회원 정보</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {text('name', '이름 *')}
@@ -258,11 +262,12 @@ export default function MemberForm({ member, form, setForm, returnUrl }: {
           </label>
         ))}
       </div>
+      </fieldset>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : isNew ? '회원 추가' : '저장'}</button>
-        <a href={returnUrl} className="btn-ghost min-h-10">취소</a>
-        {!isNew && <button type="button" onClick={remove} disabled={busy} className="btn-danger ml-auto min-h-10">회원 삭제</button>}
+        {canWrite && <button type="submit" disabled={busy} className="btn-primary min-h-10">{busy ? '저장 중...' : isNew ? '회원 추가' : '저장'}</button>}
+        <a href={returnUrl} className="btn-ghost min-h-10">{canWrite ? '취소' : '목록으로'}</a>
+        {!isNew && canWrite && <button type="button" onClick={remove} disabled={busy} className="btn-danger ml-auto min-h-10">회원 삭제</button>}
       </div>
       {askUi}
     </form>

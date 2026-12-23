@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { UserChip } from '@/components/user-chip';
-import { MessageSquare, CheckCircle2, Clock, Send, Home, Trash2, ChevronDown, PenLine, Search, XCircle } from 'lucide-react';
+import { MessageSquare, CheckCircle2, Clock, Send, Trash2, ChevronDown, PenLine, Search, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, cardBox, Empty, Field, PageHeader } from '@/components/ui/admin-kit';
 import { fmtDateTime } from '@/lib/periods';
@@ -140,13 +138,6 @@ export default function FeedbackClient({ role, meId }: { role: string; meId: num
 
   return (
     <>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Link href="/" className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-          <Home className="h-4 w-4" /> 홈으로
-        </Link>
-        <UserChip />
-      </div>
-
       <PageHeader title="건의사항" sub={summary}>
         <div className="flex flex-wrap gap-2">
           {privileged && (

@@ -21,6 +21,44 @@ function ago(iso: string | null, now: number) {
   return d < 30 ? `${d}일 전` : new Date(iso).toLocaleDateString('ko-KR');
 }
 
+// 떠 있는 손잡이가 목록 버튼·금액을 가려 머리말 버튼으로 옮김 — 머리말과 서랍이 이 값을 같이 본다 (2026-12-23 박태진)
+// online: 최고관리자가 아니면 null(버튼 숨김)
+type Shared = { online: number | null; open: boolean };
+let shared: Shared = { online: null, open: false };
+const subs = new Set<() => void>();
+function setShared(v: Partial<Shared>) {
+  shared = { ...shared, ...v };
+  subs.forEach((f) => f());
+}
+export function openPresence() { setShared({ open: true }); }
+function usePresenceShared(): Shared {
+  const [v, setV] = useState(shared);
+  useEffect(() => {
+    const f = () => setV(shared);
+    subs.add(f);
+    f();
+    return () => { subs.delete(f); };
+  }, []);
+  return v;
+}
+/** 머리말에서 접속자 수 보기 — 최고관리자가 아니면 null */
+export function usePresenceCount(): number | null {
+  return usePresenceShared().online;
+}
+
+/** 머리말 오른쪽의 접속자 버튼 — 최고관리자만 보인다 */
+export function PresenceButton({ className = '' }: { className?: string }) {
+  const n = usePresenceCount();
+  if (n == null) return null;
+  return (
+    <button type="button" onClick={openPresence} title="접속자" aria-label={`접속자 보기 · 온라인 ${n}명`}
+      className={`scrim-ghost !gap-1 !px-2 !py-1.5 text-xs ${className}`}>
+      <Users className="h-3.5 w-3.5" />
+      <span className="flex items-center gap-1 tabular-nums"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{n}</span>
+    </button>
+  );
+}
+
 /** 프로필 사진 — 못 불러오면 이름 첫 글자 */
 function Avatar({ src, text }: { src: string | null; text: string }) {
   const [bad, setBad] = useState(false);
@@ -35,7 +73,8 @@ export function PresenceDock() {
   const path = usePathname();
   const open = OPEN_PAGES.some((p) => path?.startsWith(p));
   const [role, setRole] = useState<string | null>(null);
-  const [show, setShow] = useState(false);
+  const show = usePresenceShared().open;
+  const setShow = (v: boolean) => setShared({ open: v });
   const [rows, setRows] = useState<Row[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -64,7 +103,13 @@ export function PresenceDock() {
     return () => clearInterval(t);
   }, [open, role, show]);
 
-  if (open || role !== 'SUPER') return null;
+  const visibleDock = !open && role === 'SUPER';
+  const onlineCount = rows.filter((r) => r.lastSeenAt && now - new Date(r.lastSeenAt).getTime() < ONLINE_MS).length;
+  useEffect(() => {
+    setShared(visibleDock ? { online: onlineCount } : { online: null, open: false });
+  }, [visibleDock, onlineCount]);
+
+  if (!visibleDock) return null;
   const online = rows.filter((r) => r.lastSeenAt && now - new Date(r.lastSeenAt).getTime() < ONLINE_MS);
   const offline = rows.filter((r) => !online.includes(r));
 
@@ -86,14 +131,6 @@ export function PresenceDock() {
 
   return (
     <>
-      {/* 접힌 상태 — 오른쪽 가장자리 손잡이 */}
-      {!show && (
-        <button type="button" onClick={() => setShow(true)} aria-label={`접속자 보기 · 온라인 ${online.length}명`}
-          className="fixed bottom-20 right-0 z-40 flex items-center gap-1.5 rounded-l-xl bg-[#111318]/95 py-2 pl-2.5 pr-2 text-xs text-white/80 shadow-lg ring-1 ring-white/10 backdrop-blur hover:text-white">
-          <Users className="h-4 w-4" />
-          <span className="flex items-center gap-1 tabular-nums"><span className="h-2 w-2 rounded-full bg-emerald-400" />{online.length}</span>
-        </button>
-      )}
       {show && (
         <>
           <div className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setShow(false)} />

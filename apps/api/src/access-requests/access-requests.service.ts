@@ -8,6 +8,7 @@ import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반 사용자' };
 
@@ -16,6 +17,7 @@ export class AccessRequestsService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly discord: DiscordService,
+    private readonly notify: NotificationsService,
   ) {}
 
   // 디스코드 운영진 채널의 승인·거절 버튼이 이 서비스를 쓰게 한다
@@ -44,6 +46,7 @@ export class AccessRequestsService implements OnModuleInit {
     // 회원을 고르지 않았고 같은 이름의 활동 회원도 없으면 「명단에 없음」
     const notInRoster = !row.memberId && !(row.name && (await this.prisma.member.findFirst({ where: { name: row.name.trim(), status: 'ACTIVE' }, select: { id: true } })));
     this.discord.notifyAccessRequest({ ...row, memberName, notInRoster }).catch(() => undefined);
+    void this.notify.sendToRoles(['SUPER', 'ADMIN'], { kind: 'ACCESS_REQUEST', title: `가입 요청: ${row.name ?? row.username ?? row.email ?? ''}`, body: memberName ? `회원 ${memberName} 으로 연결 요청` : '회원 연결 없음', link: '/lolbugi/admin/access-requests' });
   }
 
   async findAll(filter: { status?: string } = {}) {
@@ -239,12 +242,14 @@ export class AccessRequestsService implements OnModuleInit {
   }
 
   /** 가입 폼에서 "내 회원 선택" 드롭다운에 쓸 명단 — 이미 다른 Admin 에 매핑된 회원은 제외 */
-  async memberNames() {
-    const members = await this.prisma.member.findMany({
-      where: { status: 'ACTIVE', admin: null },
+  async memberNames(q: string) {
+    const term = q.trim().slice(0, 20);
+    if (term.length < 2) return [];
+    return this.prisma.member.findMany({
+      where: { status: 'ACTIVE', admin: null, name: { contains: term } },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
+      take: 5,
     });
-    return members;
   }
 }

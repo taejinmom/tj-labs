@@ -13,6 +13,7 @@ import {
   AmountInput, Empty, MoreMenu, PageHeader, Stat, api, listCls, smBtn, tableBox, tableCls,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { ReadOnlyBadge, useCanWrite } from '@/components/perm-context';
 import EventForm, { typeLabel } from '../event-form';
 import TxForm, { type TxDraft } from '../../ledger/tx-form';
 import AddParticipants from './add-participants';
@@ -51,6 +52,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
   const router = useRouter();
   const { ask, askUi } = useAsk();
   const [open, setOpen] = useState<Open>(null); // 펼친 입력 화면
+  const canWrite = useCanWrite(); // 읽기 권한이면 칸은 글자로만, 수정·삭제·납부 버튼은 숨긴다 (2026-12-23 박태진)
   const base = `/api/lolbugi/events/${event.id}`;
 
   const rows: Row[] = useMemo(
@@ -119,7 +121,11 @@ export default function EventDetailClient({ event, members, returnUrl }: {
     }
   };
 
-  const payBtn = (p: Participation) => (
+  const payBtn = (p: Participation) => (!canWrite ? (
+    p.status === 'PAID'
+      ? <span className="text-sm text-emerald-700 dark:text-emerald-400">납부</span>
+      : <span className="text-sm text-destructive">미납</span>
+  ) : (
     <button
       type="button"
       onClick={() => togglePaid(p)}
@@ -130,11 +136,11 @@ export default function EventDetailClient({ event, members, returnUrl }: {
     >
       {p.status === 'PAID' ? '납부' : '미납'}
     </button>
-  );
-  const more = (p: Participation) => (
+  ));
+  const more = (p: Participation) => canWrite && (
     <MoreMenu label={p.member.name} items={[{ label: '참석자에서 빼기', onClick: () => void removeParticipant(p), danger: true }]} />
   );
-  const teamInput = (p: Participation) => (
+  const teamInput = (p: Participation) => (!canWrite ? <span className="text-sm">{p.team ?? '-'}</span> : (
     <input
       key={`t${p.team}`}
       defaultValue={p.team ?? ''}
@@ -143,10 +149,10 @@ export default function EventDetailClient({ event, members, returnUrl }: {
       onBlur={(e) => { const v = e.target.value.trim(); if (v !== (p.team ?? '')) void patch(p, { team: v || null }); }}
       className="h-10 w-full min-w-0 rounded border border-border bg-background px-2 text-sm md:h-8 md:w-28"
     />
-  );
-  const amountInput = (p: Participation) => (
+  ));
+  const amountInput = (p: Participation) => (!canWrite ? <span className="text-sm tabular-nums">{won(p.amount)}</span> : (
     <RowAmount key={`a${p.amount}`} label={`${p.member.name} 금액`} amount={p.amount} onSave={(n) => patch(p, { amount: n })} />
-  );
+  ));
 
   return (
     <>
@@ -154,13 +160,18 @@ export default function EventDetailClient({ event, members, returnUrl }: {
         title={event.name}
         sub={[typeLabel(event.type), fmtDate(event.heldAt), event.feePerPerson != null && `1인당 ${won(event.feePerPerson)}`].filter(Boolean).join(' · ')}
       >
-        <button type="button" onClick={() => setOpen(open === 'edit' ? null : 'edit')} className="btn-ghost min-h-10">행사 수정</button>
-        <button type="button" onClick={() => setOpen(open === 'add' ? null : 'add')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 참석자 추가</button>
-        <MoreMenu label="행사" items={[{ label: '행사 삭제', onClick: () => void removeEvent(), danger: true }]} />
+        <ReadOnlyBadge />
+        {canWrite && (
+          <>
+            <button type="button" onClick={() => setOpen(open === 'edit' ? null : 'edit')} className="btn-ghost min-h-10">행사 수정</button>
+            <button type="button" onClick={() => setOpen(open === 'add' ? null : 'add')} className="btn-primary min-h-10"><Plus className="h-4 w-4" /> 참석자 추가</button>
+            <MoreMenu label="행사" items={[{ label: '행사 삭제', onClick: () => void removeEvent(), danger: true }]} />
+          </>
+        )}
       </PageHeader>
       {event.description && <p className="-mt-2 mb-4 whitespace-pre-line text-sm">{event.description}</p>}
 
-      {open === 'edit' && (
+      {open === 'edit' && canWrite && (
         <div className="mb-4">
           <EventForm
             event={event}
@@ -170,7 +181,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
           />
         </div>
       )}
-      {open === 'add' && (
+      {open === 'add' && canWrite && (
         <AddParticipants
           eventId={event.id}
           fee={event.feePerPerson}
@@ -195,7 +206,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
           <Empty text={t.query ? '검색 결과가 없습니다' : '참석자가 없습니다'}>
             {t.query
               ? <button type="button" className="btn-ghost min-h-10" onClick={() => t.setQuery('')}>전체 보기</button>
-              : <button type="button" className="btn-primary min-h-10" onClick={() => setOpen('add')}>참석자 추가</button>}
+              : canWrite && <button type="button" className="btn-primary min-h-10" onClick={() => setOpen('add')}>참석자 추가</button>}
           </Empty>
         ) : (
           <>
@@ -246,9 +257,9 @@ export default function EventDetailClient({ event, members, returnUrl }: {
       <section className="mt-6">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">쓴 돈</h2>
-          <button type="button" onClick={() => setOpen({ type: 'EXPENSE', eventId: event.id })} className={smBtn}><Plus className="h-4 w-4" /> 지출 추가</button>
+          {canWrite && <button type="button" onClick={() => setOpen({ type: 'EXPENSE', eventId: event.id })} className={smBtn}><Plus className="h-4 w-4" /> 지출 추가</button>}
         </div>
-        {open && typeof open === 'object' && (
+        {open && typeof open === 'object' && canWrite && (
           <TxForm
             key={open.id ?? 'new'}
             draft={open}
@@ -267,6 +278,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
                   <span className="text-xs tabular-nums text-muted-foreground">{fmtDate(x.occurredAt)}</span>
                 </span>
                 <span className="tabular-nums">{won(x.amount)}</span>
+                {canWrite && (<>
                 <button
                   type="button"
                   className={smBtn}
@@ -278,6 +290,7 @@ export default function EventDetailClient({ event, members, returnUrl }: {
                   수정
                 </button>
                 <MoreMenu label={x.description ?? '지출'} items={[{ label: '삭제', onClick: () => void removeExpense(x), danger: true }]} />
+                </>)}
               </li>
             ))}
           </ul>

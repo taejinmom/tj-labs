@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { House } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { SECTIONS, visible, type MyMenus } from '@/lib/menus';
 
@@ -54,13 +54,14 @@ export function forgetTabs() {
   document.cookie = 'lolbugi_area=; path=/; max-age=0';
 }
 
-/** menus 를 안 주면 스스로 확인한다 */
-export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }) {
+/** menus 를 안 주면 스스로 확인한다 · area 가 없으면(홈·건의사항·내 설정) 고른 탭 없이 보인다 */
+export function AreaTabs({ area, menus: given }: { area?: Area; menus?: MyMenus }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [pending, start] = useTransition();
   const [target, setTarget] = useState<Area | null>(null);
   // 다음에 접속하면 마지막에 쓰던 탭부터
-  useEffect(() => { document.cookie = `lolbugi_area=${area}; path=/; max-age=31536000; samesite=lax`; }, [area]);
+  useEffect(() => { if (area) document.cookie = `lolbugi_area=${area}; path=/; max-age=31536000; samesite=lax`; }, [area]);
   const shown = pending && target ? target : area; // 누르는 즉시 옮겨 보인다
   const menus = useMyMenus(given);
   // 확인 전에는 숨겨 둔다 (안 보일 탭이 잠깐 나왔다 사라지지 않게)
@@ -74,9 +75,10 @@ export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }
   const areas = AREAS.filter((a) => a.id === area || open(a.id, a.menu));
 
   return (
-    <nav aria-label="화면 전환" className="flex rounded-xl bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10">
+    <nav aria-label="화면 전환" className="flex shrink-0 rounded-xl bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10">
       {/* 홈 — 볼 수 있는 구역을 골라 들어가는 첫 화면 */}
-      <Link href="/" prefetch={false} title="홈" aria-label="홈" className="flex h-9 w-9 items-center justify-center rounded-lg text-white/65 hover:text-white">
+      <Link href="/" prefetch={false} title="홈" aria-label="홈" aria-current={pathname === '/' ? 'page' : undefined}
+        className={`flex h-9 w-9 items-center justify-center rounded-lg ${pathname === '/' ? 'bg-white text-black' : 'text-white/65 hover:text-white'}`}>
         <House className="h-4 w-4" />
       </Link>
       {areas.map((a) => {
@@ -97,11 +99,12 @@ export function AreaTabs({ area, menus: given }: { area: Area; menus?: MyMenus }
             onClick={(e) => {
               if (a.id === area || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
-              try { sessionStorage.setItem(keyOf(area), window.location.pathname + window.location.search); } catch { /* 처음 화면으로 간다 */ }
+              if (area) try { sessionStorage.setItem(keyOf(area), window.location.pathname + window.location.search); } catch { /* 처음 화면으로 간다 */ }
               setTarget(a.id);
               start(() => router.push(lastOf(a.id, a.home)));
             }}
-            className={`flex h-9 min-w-[4rem] items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors sm:min-w-[5rem] ${
+            // 휴대폰에서는 탭을 좁혀 오른쪽 이름 칸과 겹치지 않게 (2026-12-23 박태진)
+            className={`flex h-9 min-w-[3rem] items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold transition-colors sm:min-w-[5rem] sm:px-3 ${
               on ? 'bg-white text-black' : 'text-white/65 hover:text-white'} ${pending && on ? 'animate-pulse' : ''}`}
           >
             {a.label}

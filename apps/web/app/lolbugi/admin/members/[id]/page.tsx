@@ -5,7 +5,9 @@ import { BackLink, PageHeader, Tag } from '@/components/ui/admin-kit';
 import { safeReturn } from '@/components/ui/safe-return';
 import { fmtDate, periodLabel, won } from '@/lib/periods';
 import EditForm from './edit-form';
+import { ReadOnlyBadge } from '@/components/perm-context';
 import type { Member } from '../member-form';
+import { TierChangeLog } from '@/components/tier-change-log';
 
 type Detail = Member & {
   eventParticipations: {
@@ -46,7 +48,9 @@ export default async function MemberDetailPage({
       <PageHeader
         title={member.name}
         sub={`가입 ${fmtDate(member.joinedAt)}${member.leftAt ? ` · 탈퇴 ${fmtDate(member.leftAt)}` : ''}`}
-      />
+      >
+        <ReadOnlyBadge />
+      </PageHeader>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="rounded-md border border-border bg-card p-4">
@@ -79,6 +83,10 @@ export default async function MemberDetailPage({
             ))}
           </ul>
         </section>
+      </div>
+
+      <div className="mt-3">
+        <TierChangeLog memberId={member.id} limit={10} title="내부 티어 변경 기록" />
       </div>
 
       <EditForm member={member} returnUrl={returnUrl} />

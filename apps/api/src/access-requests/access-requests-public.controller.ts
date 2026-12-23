@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { Public } from '../auth/public.decorator';
 import { AccessRequestsService } from './access-requests.service';
@@ -21,8 +21,9 @@ export class AccessRequestsPublicController {
     return this.svc.signup(dto);
   }
 
+  // 로그인 전 화면이라 전체 명단은 주지 않는다 — 이름을 두 글자 이상 넣으면 맞는 사람만 (2026-12-23 박태진)
   @Get('member-names')
-  memberNames() {
-    return this.svc.memberNames();
+  memberNames(@Query('q') q?: string) {
+    return this.svc.memberNames(q ?? '');
   }
 }

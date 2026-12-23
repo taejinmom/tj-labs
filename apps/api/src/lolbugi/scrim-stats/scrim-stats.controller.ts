@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Query, ForbiddenException } from '@nestjs/common';
 import { IsArray, IsBoolean, IsInt, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -7,6 +7,7 @@ import { ScrimScorecardService } from './scrim-scorecard.service';
 import { ScrimSyncService } from './scrim-sync.service';
 import { AdminJwtPayload, CurrentAdmin } from '../../auth/current-admin.decorator';
 import { Roles } from '../../auth/roles.decorator';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 
 class TeamSlotDto {
   @IsInt() memberId!: number;
@@ -70,16 +71,32 @@ export class ScrimStatsController {
     return this.score.scorecard();
   }
 
+  @MenuAccess(['scrim', 'captain'], 'READ')
   @Post('predict')
   @HttpCode(200)
   predict(@Body() dto: PredictDto) {
     return this.stats.predict(dto.teamA, dto.teamB);
   }
 
+  @MenuAccess('tiers', 'WRITE')
   @Post('apply-tiers')
   @HttpCode(200)
   applyTiers(@Body() dto: ApplyTiersDto, @CurrentAdmin() admin: AdminJwtPayload) {
-    return this.stats.applySuggestedTiers(dto.memberIds, admin.name ?? admin.username);
+    return this.stats.applySuggestedTiers(dto.memberIds, admin.name ?? admin.username, admin.sub);
+  }
+
+  /** 첫 화면 「내 내전」 — 내 것만이라 로그인만 되면 본다 */
+  @Get('me')
+  mine(@CurrentAdmin() admin: AdminJwtPayload) {
+    return this.stats.mySummary(admin.sub);
+  }
+
+  /** 내부 티어 변경 기록 — 「티어 지정」을 볼 수 있으면 (2026-12-23 박태진) */
+  @MenuAccess('tiers', 'READ')
+  @Get('tier-history')
+  tierHistory(@Query('memberId') memberId?: string, @Query('limit') limit?: string) {
+    const id = memberId ? Number(memberId) : undefined;
+    return this.stats.tierHistory(Number.isFinite(id) ? id : undefined, Number(limit) || 50);
   }
 
   @Get('champions')
@@ -104,6 +121,7 @@ export class ScrimStatsController {
     return this.stats.getDesignated().then((d) => ({ memberIds: d.ids, savedIds: d.saved, members: d.members, from: d.from, until: d.until }));
   }
 
+  @MenuAccess('pinball', 'WRITE')
   @Patch('top-players/designated')
   @Roles('SUPER', 'ADMIN')
   async setDesignatedTop10(@Body() dto: SetTop10Dto, @CurrentAdmin() admin: AdminJwtPayload) {
@@ -112,6 +130,7 @@ export class ScrimStatsController {
   }
 
   /** 내부티어 수정 — 「티어 지정」 쓰기 권한 */
+  @MenuAccess('tiers', 'WRITE')
   @Patch('internal-tier/:memberId')
   async setInternalTier(
     @Param('memberId') memberIdStr: string,
@@ -120,26 +139,36 @@ export class ScrimStatsController {
   ) {
     const memberId = Number(memberIdStr);
     if (!Number.isFinite(memberId)) throw new BadRequestException('memberId');
-    // 누가 바꿀 수 있는지는 「티어 지정」 메뉴의 쓰기 권한 — 인증 가드가 확인한다
-    return this.stats.setInternalTier(memberId, dto);
+    // 누가 바꿀 수 있는지는 「티어 지정」 메뉴의 쓰기 권한 — 인증 가드가 확인한다.
+    // 운영진이 아니면 자기 티어는 못 바꾸고, 자동 갱신 잠금도 못 건드린다 (2026-12-23 박태진)
+    if (admin.role === 'USER') {
+      const me = await this.prisma.admin.findUnique({ where: { id: admin.sub }, select: { memberId: true } });
+      if (me?.memberId === memberId) throw new ForbiddenException('자기 티어는 바꿀 수 없어요');
+      if (dto.locked !== undefined) throw new ForbiddenException('자동 갱신 잠금은 운영진만 바꿀 수 있어요');
+    }
+    return this.stats.setInternalTier(memberId, dto, { id: admin.sub, name: admin.name ?? admin.username });
   }
 
+  @MenuAccess('stats', 'WRITE')
   @Patch('accounts/:puuid')
   link(@Param('puuid') puuid: string, @Body() dto: LinkDto) {
     return this.stats.linkAccount(puuid, dto.memberId ?? null);
   }
 
+  @MenuAccess('stats', 'WRITE')
   @Patch('accounts/:puuid/departed')
   departed(@Param('puuid') puuid: string, @Body() dto: DepartedDto) {
     return this.stats.setDeparted(puuid, dto.departed);
   }
 
+  @MenuAccess('stats', 'WRITE')
   @Post('accounts/auto-link')
   @HttpCode(200)
   async autoLink() {
     return { linked: await this.sync.autoLinkMembers() };
   }
 
+  @MenuAccess('stats', 'WRITE')
   @Post('sync')
   @HttpCode(202)
   @Roles('SUPER', 'ADMIN')

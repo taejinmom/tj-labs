@@ -67,7 +67,7 @@ export class MembersService {
     if (internalTier && internalTier.trim() !== '') {
       await this.prisma.internalTier.create({
         // 등록 때 직접 넣은 값은 고정. 자동 갱신을 켜고 등록하면 내전 10판부터 매일 맞춰진다
-        data: { memberId: member.id, internalTier: internalTier.trim(), locked: internalTierAuto !== true },
+        data: { memberId: member.id, internalTier: internalTier.trim(), baseTier: internalTier.trim(), baseAt: new Date(), locked: internalTierAuto !== true },
       });
     }
     return this.findOne(member.id);
@@ -89,10 +89,16 @@ export class MembersService {
         await this.prisma.internalTier.deleteMany({ where: { memberId: id } });
       } else {
         const lock = internalTierAuto === undefined ? {} : { locked: !internalTierAuto };
+        // 값이 바뀌면 그 값·시각을 출발점으로 — 다음 날 자동 갱신에 덮어써지지 않게 (2026-12-23 박태진)
+        const cur = await this.prisma.internalTier.findUnique({ where: { memberId: id }, select: { internalTier: true } });
+        const base = cur?.internalTier === trimmed ? {} : { baseTier: trimmed, baseAt: new Date() };
+        if (cur?.internalTier !== trimmed) {
+          await this.prisma.tierChange.create({ data: { memberId: id, before: cur?.internalTier ?? null, after: trimmed, kind: 'MANUAL', actorName: '회원 정보 수정' } });
+        }
         await this.prisma.internalTier.upsert({
           where: { memberId: id },
-          create: { memberId: id, internalTier: trimmed, ...lock },
-          update: { internalTier: trimmed, ...lock },
+          create: { memberId: id, internalTier: trimmed, baseTier: trimmed, baseAt: new Date(), ...lock },
+          update: { internalTier: trimmed, ...base, ...lock },
         });
       }
     }

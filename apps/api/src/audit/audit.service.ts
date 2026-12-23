@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { describe, targetLabel } from './audit-describe';
 
 export type AuditEntry = {
   actorId: number | null;
@@ -89,6 +90,18 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.auditLog.count({ where }),
     ]);
+    // 예전 기록은 「무엇을」이 비어 있다 — 볼 때 문장을 만들어 채워 둔다 (2026-12-23 박태진)
+    for (const r of rows) {
+      if (r.summary) continue;
+      let body: Record<string, unknown> = {};
+      try { body = JSON.parse(r.body ?? '{}') ?? {}; } catch { /* 잘린 내용 */ }
+      const label = await targetLabel(this.prisma, r.path).catch(() => null);
+      const text = await describe(this.prisma, r.method, r.path, body, label).catch(() => null);
+      if (text) {
+        r.summary = text;
+        await this.prisma.auditLog.update({ where: { id: r.id }, data: { summary: text } }).catch(() => undefined);
+      }
+    }
     return { rows, total };
   }
 }

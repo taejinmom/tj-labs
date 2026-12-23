@@ -63,8 +63,8 @@ class StartStyleDto {
 export class SettingsController {
   constructor(private readonly svc: SettingsService) {}
 
+  // 로그인 전에는 쓰는 곳이 없어 공개하지 않는다 (2026-12-23 박태진)
   @Get('menu-visibility')
-  @Public()
   getMenuVisibility() {
     return this.svc.getMenuVisibility();
   }

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTable } from '@/lib/use-table';
 import { fmtDateTime } from '@/lib/periods';
@@ -13,6 +13,7 @@ import {
   Empty, Field, MoreMenu, PageHeader, api, cardBox, listCls, smBtn, tableBox, tableCls,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
+import { PermAccountPanel } from '@/components/perm-account-panel';
 
 export type Admin = {
   id: number;
@@ -168,8 +169,17 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
     }
   };
 
+  // 계정별 권한 펼치기 — 어느 권한에 들어 있고 메뉴마다 무엇을 할 수 있는지 (2026-12-23 박태진)
+  const [permOpen, setPermOpen] = useState<number | null>(null);
+  const permBtn = (a: Admin) => (
+    <button type="button" onClick={() => setPermOpen(permOpen === a.id ? null : a.id)} aria-expanded={permOpen === a.id} className={smBtn}>
+      권한<ChevronDown className={`h-3.5 w-3.5 transition-transform ${permOpen === a.id ? 'rotate-180' : ''}`} />
+    </button>
+  );
+
   const actions = (a: Admin) => (
     <div className="flex justify-end gap-1.5">
+      {permBtn(a)}
       <button type="button" onClick={() => open(a)} className={smBtn}>수정</button>
       <MoreMenu label={a.username} items={[{ label: '다른 계정을 여기로 합치기', onClick: () => { setMergeInto(a); setMergeFrom(''); } }, { label: '모든 기기에서 로그아웃', onClick: () => void logoutAll(a) }, ...(a.id !== meId ? [{ label: '삭제', onClick: () => void remove(a), danger: true }] : [])]} />
     </div>
@@ -285,22 +295,30 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
               </thead>
               <tbody>
                 {t.data.map((a) => (
-                  <tr key={a.id}>
+                  <Fragment key={a.id}>
+                  <tr>
                     <td className="font-medium">{name(a)}</td>
                     <td>{a.name || '-'}</td>
                     <td className="text-muted-foreground">{a.email || '-'}</td>
                     <td><RoleTag role={a.role} /></td>
                     <td className="text-muted-foreground">{a.member?.name ?? '-'}</td>
                     <td className="tabular-nums text-muted-foreground">{fmtDateTime(a.lastLoginAt)}</td>
-                    <td className="w-32">{actions(a)}</td>
+                    <td className="w-48">{actions(a)}</td>
                   </tr>
+                  {permOpen === a.id && (
+                    <tr className="hover:!bg-transparent">
+                      <td colSpan={7}><PermAccountPanel adminId={a.id} role={a.role} /></td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
           <ul className={listCls}>
             {t.data.map((a) => (
-              <li key={a.id} className="flex items-center gap-2 px-3 py-2.5">
+              <li key={a.id} className="px-3 py-2.5">
+                <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate font-medium">{name(a)}</span><RoleTag role={a.role} />
@@ -309,6 +327,8 @@ export default function AdminsClient({ admins, meId }: { admins: Admin[]; meId: 
                   <div className="text-xs tabular-nums text-muted-foreground">로그인 {fmtDateTime(a.lastLoginAt)}</div>
                 </div>
                 {actions(a)}
+                </div>
+                {permOpen === a.id && <div className="mt-2"><PermAccountPanel adminId={a.id} role={a.role} /></div>}
               </li>
             ))}
           </ul>

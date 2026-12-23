@@ -15,6 +15,7 @@ import { TrashModule } from './trash/trash.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { RolesGuard } from './auth/roles.guard';
     AuditModule,
     PreferencesModule,
     PrismaModule,
+    NotificationsModule,
     AuthModule,
     AdminsModule,
     AccessRequestsModule,

@@ -181,7 +181,8 @@ export async function describe(prisma: PrismaService, method: string, path: stri
         : s[1] === 'tier-grant-period' && typeof body.period === 'string' ? ` → ${body.period === 'nextMonth' ? '다음 달 1일~말일' : '이번 달 말일까지'}`
         : s[1] === 'start-style' && typeof body.style === 'string' ? ` → ${({ poster: '포스터', icons: '앱 아이콘', list: '큰 글씨 목록' } as Record<string, string>)[body.style] ?? body.style}`
         : '';
-      return `설정 변경: ${SETTING[s[1]] ?? s[1]}${v}`;
+      const g = s[1] === 'permissions' && Array.isArray(body.groups) ? ` (권한 ${(body.groups as unknown[]).length}개 저장)` : '';
+      return `설정 변경: ${SETTING[s[1]] ?? s[1]}${v}${g}`;
     }
     if (p === '/discord/config') return `설정 변경: 디스코드${body.enabled !== undefined ? (body.enabled ? ' 켜기' : ' 끄기') : ''}${body.channelId !== undefined ? ' 알림 채널' : ''}${body.opsChannelId !== undefined ? ' 운영진 채널' : ''}`;
     if (p === '/discord/teams') return '디스코드에 팀 올리기';

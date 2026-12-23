@@ -5,5 +5,5 @@ import { serverFetch } from '@/lib/api';
 export async function requireSuper(): Promise<void> {
   const res = await serverFetch('/api/auth/me');
   const me = res.ok ? (await res.json())?.user : null;
-  if (!me || me.role !== 'SUPER') redirect('/lolbugi/admin');
+  if (!me || me.role !== 'SUPER') redirect('/lolbugi/admin?denied=super');
 }

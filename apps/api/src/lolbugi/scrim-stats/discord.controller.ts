@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpException, HttpStatus, Patch, Post } from '@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { Roles } from '../../auth/roles.decorator';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 import { DiscordService } from './discord.service';
 
 class TeamMemberDto {
@@ -43,6 +44,8 @@ export class DiscordController {
     return this.discord.updateConfig(dto);
   }
 
+  // 팀 짜기·팀장 뽑기 결과를 디스코드로 — 그 메뉴를 볼 수 있으면 보낼 수 있다
+  @MenuAccess(['scrim', 'captain'], 'READ')
   @Post('teams')
   async teams(@Body() dto: TeamPostDto) {
     if (!(await this.discord.postTeams(dto))) throw new HttpException('디스코드 봇이 꺼져 있습니다', HttpStatus.SERVICE_UNAVAILABLE);

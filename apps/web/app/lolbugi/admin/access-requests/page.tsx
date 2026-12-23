@@ -6,7 +6,7 @@ import AccessRequestsClient, { type AccessRequest } from './access-requests-clie
 export default async function AccessRequestsPage() {
   const meRes = await serverFetch('/api/auth/me');
   const me: { role: string } | null = meRes.ok ? (await meRes.json()).user : null;
-  if (!me || (me.role !== 'SUPER' && me.role !== 'ADMIN')) redirect('/lolbugi/admin');
+  if (!me || (me.role !== 'SUPER' && me.role !== 'ADMIN')) redirect('/lolbugi/admin?denied=super');
 
   const res = await serverFetch('/api/access-requests').catch(() => null);
   const requests: AccessRequest[] | null = res?.ok ? await res.json() : null;

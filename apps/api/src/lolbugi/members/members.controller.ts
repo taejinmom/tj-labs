@@ -10,21 +10,38 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { MembersService } from './members.service';
+import { MenuAccess } from '../../auth/menu-access.decorator';
+import { CurrentAdmin, AdminJwtPayload } from '../../auth/current-admin.decorator';
+import { SettingsService } from '../../settings/settings.service';
+
+// 회원 명단은 내전·리그·운영 여러 화면이 쓴다 — 「회원」 읽기가 없으면 이름·티어 같은 공개 항목만 (주소·생년·MBTI 등은 빼고) (2026-12-23 박태진)
+const ROSTER_MENUS = ['members', 'fees', 'events', 'ledger', 'area_scrim', 'scrim', 'stats', 'tiers', 'captain', 'pinball', 'ladder', 'area_league', 'league_home', 'league_auction', 'league_draft', 'league_bracket'] as const;
+const PUBLIC_FIELDS = ['id', 'name', 'lolId', 'mainLane', 'subLane', 'currentTier', 'status', 'internalTier', 'lolAccounts'] as const;
+const pick = (m: Record<string, unknown>) => Object.fromEntries(PUBLIC_FIELDS.filter((k) => k in m).map((k) => [k, m[k]]));
 import { CreateMemberDto } from './dto/create-member.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
 
+@MenuAccess('members')
 @Controller('lolbugi/members')
 export class MembersController {
-  constructor(private readonly membersService: MembersService) {}
+  constructor(private readonly membersService: MembersService, private readonly settings: SettingsService) {}
+
+  private async full(admin: AdminJwtPayload) {
+    return admin.role === 'SUPER' || (await this.settings.getMyAccess(admin.sub)).members !== 'NONE';
+  }
 
   @Get()
-  findAll() {
-    return this.membersService.findAll();
+  @MenuAccess([...ROSTER_MENUS], 'READ')
+  async findAll(@CurrentAdmin() admin: AdminJwtPayload) {
+    const list = await this.membersService.findAll();
+    return (await this.full(admin)) ? list : list.map((m) => pick(m as unknown as Record<string, unknown>));
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.membersService.findOne(id);
+  @MenuAccess([...ROSTER_MENUS], 'READ')
+  async findOne(@Param('id', ParseIntPipe) id: number, @CurrentAdmin() admin: AdminJwtPayload) {
+    const m = await this.membersService.findOne(id);
+    return (await this.full(admin)) ? m : pick(m as unknown as Record<string, unknown>);
   }
 
   @Post()

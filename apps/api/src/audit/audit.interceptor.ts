@@ -11,6 +11,7 @@ const SENSITIVE_KEYS = ['password', 'passwordHash', 'token', 'refreshToken', 'ac
 const EXCLUDE_PATHS = [
   '/api/auth/me',
   '/api/auth/refresh',
+  '/api/notifications',                       // 알림 읽음 표시 — 기록할 일이 아님
   '/api/logs',
   '/api/audit',
   '/api/lolbugi/scrim-stats/sync',             // 상태 폴링 POST 중복 방지는 dedupe에서 처리

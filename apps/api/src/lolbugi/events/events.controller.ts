@@ -17,7 +17,9 @@ import {
   UpsertParticipationDto,
   UpdateParticipationDto,
 } from './dto/upsert-participation.dto';
+import { MenuAccess } from '../../auth/menu-access.decorator';
 
+@MenuAccess('events')
 @Controller('lolbugi/events')
 export class EventsController {
   constructor(private readonly eventsService: EventsService) {}
