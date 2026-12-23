@@ -110,7 +110,7 @@ export class ScrimStatsService {
       }),
       this.prisma.lolAccount.findMany(),
       this.prisma.member.findMany({
-        select: { id: true, name: true, status: true, mainLane: true, currentTier: true, internalTier: { select: { internalTier: true } } },
+        select: { id: true, name: true, status: true, mainLane: true, currentTier: true, internalTier: { select: { internalTier: true, baseTier: true, baseAt: true } } },
       }),
     ]);
     const memberById = new Map(members.map((m) => [m.id, m]));
@@ -140,7 +140,13 @@ export class ScrimStatsService {
     // 같은 계정으로 다른 모임 내전에 나간 판은 뺀다 — 딥롤 내전이라는 것만으로는 우리 모임 판인지 알 수 없다
     const ours = new Set(accounts.filter((a) => a.inGroup || a.memberId || a.departed).map((a) => a.puuid));
     const own = matches.filter((m) => m.players.filter((p) => ours.has(p.puuid)).length >= MIN_GROUP_PLAYERS);
-    return { matches: own, players, members, keyOf };
+    // 손으로 정한 내부 티어 — 그 시각부터 이 티어에서 다시 출발한다
+    const anchors = new Map<string, { score: number; at: number }>();
+    for (const m of members) {
+      const sc = tierScore(m.internalTier?.baseTier);
+      if (sc != null && m.internalTier?.baseAt) anchors.set(`m:${m.id}`, { score: sc, at: m.internalTier.baseAt.getTime() });
+    }
+    return { matches: own, players, members, keyOf, anchors };
   }
 
   /** 화면용 통계 (내부 계산 객체는 빼고 내보낸다) */
@@ -203,8 +209,9 @@ export class ScrimStatsService {
     };
   }
 
-  private async compute(data?: Awaited<ReturnType<ScrimStatsService['load']>>) {
-    const { matches, players, members, keyOf } = data ?? (await this.load());
+  /** asOf = 언제 기준 레이팅인지 — 지난 판 예측(성적표)은 그 판 시각, 나머지는 지금 */
+  private async compute(data?: Awaited<ReturnType<ScrimStatsService['load']>>, asOf = Date.now()) {
+    const { matches, players, members, keyOf, anchors } = data ?? (await this.load());
     const now = Date.now();
 
     // 경기별 행으로 펼치기
@@ -238,7 +245,8 @@ export class ScrimStatsService {
       const sc = tierScore(p.tier);
       if (sc != null) lastRowTier.set(keyOf(p.puuid), sc);
     }
-    const baseScore = (k: string) =>
+    // 손으로 정한 내부 티어가 있으면 그게 출발점 (2026-12-23 박태진)
+    const baseScore = (k: string) => anchors.get(k)?.score ??
       players.get(k)?.soloScore ?? players.get(k)?.memberScore ?? lastRowTier.get(k) ?? DEFAULT_TIER_SCORE;
 
     // 레이팅 (경기 순서대로)
@@ -282,7 +290,13 @@ export class ScrimStatsService {
       return x.laneAiScore > y.laneAiScore ? 1 : 0;
     };
 
+    const anchored = new Set<string>();
+    const applyAnchors = (t: number) => {
+      for (const [k, a] of anchors) if (!anchored.has(k) && a.at <= t) { rating.set(k, toRating(a.score)); anchored.add(k); }
+    };
     for (const g of games) {
+      // 손으로 정한 시각을 지나면 그 티어로 다시 맞추고, 그 뒤 승패만 쌓는다
+      applyAnchors(g.playedAt.getTime());
       const blue = g.rows.filter((r) => r.side === 'BLUE');
       const red = g.rows.filter((r) => r.side === 'RED');
 
@@ -403,6 +417,8 @@ export class ScrimStatsService {
       }
     }
 
+    // 정한 뒤로 내전이 없으면 정한 티어 그대로
+    applyAnchors(asOf);
 
     const memberById = new Map(members.map((m) => [m.id, m]));
     const playerList = [...per.entries()].map(([key, v]) => {
@@ -620,7 +636,7 @@ export class ScrimStatsService {
 
   /** data.matches[i] 를 '그 판 직전까지의 기록'만으로 예측 — 비중 후보별 블루 승률 (성적표·비중 시험용) */
   async predictPast(data: Awaited<ReturnType<ScrimStatsService['load']>>, i: number, params: ModelParams[]): Promise<number[]> {
-    const s = await this.compute({ ...data, matches: data.matches.slice(0, i) });
+    const s = await this.compute({ ...data, matches: data.matches.slice(0, i) }, data.matches[i].playedAt.getTime());
     const members = await this.memberRows();
     const byKey = new Map(s.players.map((p) => [p.key, p]));
     return params.map((q) => {
@@ -908,11 +924,12 @@ export class ScrimStatsService {
       if (v === '') {
         await this.prisma.internalTier.deleteMany({ where: { memberId } });
       } else {
-        const lock = dto.locked === undefined ? {} : { locked: dto.locked };
+        // 손으로 정하면 그 값·그 시각이 출발점 — 다음 날부터 그 뒤 내전 승패만큼 오르내린다 (2026-12-23 박태진)
+        const base = { internalTier: v, baseTier: v, baseAt: new Date() };
         await this.prisma.internalTier.upsert({
           where: { memberId },
-          create: { memberId, internalTier: v, locked: dto.locked ?? true },
-          update: { internalTier: v, ...lock },
+          create: { memberId, ...base, locked: dto.locked ?? false },
+          update: { ...base, ...(dto.locked === undefined ? {} : { locked: dto.locked }) },
         });
       }
     } else if (dto.locked !== undefined) {

@@ -189,6 +189,9 @@ model InternalTier {
   internalTier    String   @map("internal_tier") // 소모임 내부 평가 티어
   mainLaneSkill   String?  @map("main_lane_skill") // JSON string: {"TOP": "실버 상", ...}
   locked          Boolean  @default(false) // 운영진이 직접 정한 값 — 매일 자동 갱신에서 건드리지 않는다
+  // 손으로 정한 티어와 그 시각 — 매일 자동 갱신은 여기서 출발해 그 뒤 내전 승패만큼 오르내린다 (2026-12-23 박태진)
+  baseTier        String?  @map("base_tier")
+  baseAt          DateTime? @map("base_at")
 
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")
