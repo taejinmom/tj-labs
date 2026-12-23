@@ -42,14 +42,14 @@ export default function SettingsClient({
   initialLayout,
   initialStartStyle,
   initialSessionDays,
-  initialTierDays,
+  initialTierPeriod,
   menuSummary,
   initialDiscord,
 }: {
   initialLayout: string;
   initialStartStyle: string;
   initialSessionDays: number;
-  initialTierDays: number;
+  initialTierPeriod: string;
   menuSummary: { pub: number; preview: number; hidden: number };
   initialDiscord: DiscordConfig | null;
 }) {
@@ -60,7 +60,7 @@ export default function SettingsClient({
   const baseLayout = (LAYOUT_OPTIONS.find((o) => o.key === initialLayout)?.key ?? 'sidebar') as HomeLayoutKey;
   const makeBase = () => ({
     layout: baseLayout,
-    tierDays: initialTierDays,
+    tierPeriod: initialTierPeriod,
     start: initialStartStyle,
     sessionDays: initialSessionDays,
     discordEnabled: initialDiscord?.enabled ?? true,
@@ -74,7 +74,7 @@ export default function SettingsClient({
   const [saving, setSaving] = useState(false);
 
   const changed = {
-    tier: draft.tierDays !== base.tierDays,
+    tier: draft.tierPeriod !== base.tierPeriod,
     layout: draft.layout !== base.layout,
     start: draft.start !== base.start,
     session: draft.sessionDays !== base.sessionDays,
@@ -115,7 +115,7 @@ export default function SettingsClient({
   const saveAll = async () => {
     setSaving(true);
     try {
-      if (changed.tier) await patch('/api/settings/tier-grant-days', { days: draft.tierDays });
+      if (changed.tier) await patch('/api/settings/tier-grant-period', { period: draft.tierPeriod });
       if (changed.layout) await patch('/api/settings/home-layout', { layout: draft.layout });
       if (changed.start) await patch('/api/settings/start-style', { style: draft.start });
       if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
@@ -252,20 +252,15 @@ export default function SettingsClient({
       {/* 티어 지정 권한 기간 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 flex items-center text-sm font-semibold"><Medal className="mr-1.5 h-4 w-4" />티어 지정 권한 기간<Changed on={changed.tier} /></h2>
-        <p className="mb-3 text-xs text-muted-foreground">핀볼로 뽑힌 10명이 내부 티어를 정할 수 있는 기간 · 「권한 주기」를 누른 날부터</p>
+        <p className="mb-3 text-xs text-muted-foreground">핀볼로 뽑힌 10명이 내부 티어를 정할 수 있는 기간 · 달력 기준 (한국시간)</p>
         <div className="flex flex-wrap items-center gap-1.5">
-          {[7, 14, 30, 60].map((d) => (
-            <button key={d} type="button" onClick={() => set('tierDays', d)} aria-pressed={draft.tierDays === d} className={toggleBtn(draft.tierDays === d)}>{d}일</button>
+          {([['thisMonth', '이번 달', '권한 준 날 ~ 그달 말일'], ['nextMonth', '다음 달', '다음 달 1일 ~ 말일']] as const).map(([v, label, hint]) => (
+            <button key={v} type="button" onClick={() => set('tierPeriod', v)} aria-pressed={draft.tierPeriod === v} className={toggleBtn(draft.tierPeriod === v)}>
+              {label} <span className="ml-1 text-[11px] opacity-70">{hint}</span>
+            </button>
           ))}
-          <label className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
-            직접
-            <input type="number" min={1} max={365} value={draft.tierDays}
-              onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 365) set('tierDays', n); }}
-              className="w-16 rounded border border-border bg-background px-2 py-1 text-sm" />
-            일
-          </label>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">바꾸면 다음에 권한을 줄 때부터 적용됩니다.</p>
+        <p className="mt-2 text-xs text-muted-foreground">예: 12월에 권한을 주면 「이번 달」은 12월 31일까지, 「다음 달」은 1월 1일부터 1월 31일까지. 바꾸면 다음에 권한을 줄 때부터 적용됩니다.</p>
       </section>
       {/* 저장 — 화면 아래에 늘 붙어 있다 */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur">

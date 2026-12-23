@@ -45,7 +45,7 @@ const LANES = [
 // 참고용 — 자유 입력이지만 자주 쓰는 티어 플레이스홀더
 const TIER_PLACEHOLDER = '예: GOLD 1, PLAT 3';
 
-export default function TiersClient({ members, granted, until }: { members: MemberRow[]; top?: TopPlayer[]; granted: string[]; until: string | null }) {
+export default function TiersClient({ members, granted, from, until }: { members: MemberRow[]; top?: TopPlayer[]; granted: string[]; from?: string | null; until: string | null }) {
   const router = useRouter();
   const [lane, setLane] = useState('');
   const [query, setQuery] = useState('');
@@ -99,7 +99,7 @@ export default function TiersClient({ members, granted, until }: { members: Memb
         </div>
         <p className="text-xs text-white/60">
           핀볼로 뽑힌 사람과 운영진이 라인별로 내부 티어를 지정합니다. 현재 티어는 매일 새벽 솔랭 수집값이며, 롤 계정이 연결 안 된 회원만 손으로 넣습니다.
-          권한: {granted.join(', ') || '아직 없음'}{until ? ` · ${new Date(until).getMonth() + 1}월 ${new Date(until).getDate()}일까지` : ''}
+          권한: {granted.join(', ') || '아직 없음'}{until ? (from && new Date(from).getTime() > Date.now() ? ` · ${new Date(from).getMonth() + 1}월 ${new Date(from).getDate()}일부터 ${new Date(until).getMonth() + 1}월 ${new Date(until).getDate()}일까지` : ` · ${new Date(until).getMonth() + 1}월 ${new Date(until).getDate()}일까지`) : ''}
         </p>
       </header>
 

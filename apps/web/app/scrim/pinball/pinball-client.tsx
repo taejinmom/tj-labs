@@ -29,6 +29,9 @@ type StatPlayer = { key: string; name: string; memberId: number | null; games: n
 type Row = { key: string; name: string; games: number; wins: number; left: boolean; manual: boolean; base: number; memberId: number | null };
 
 const fmtDay = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+/** 권한 기간 글자 — 시작이 미래면 「1월 1일~1월 31일」, 아니면 「12월 31일까지」 */
+const rangeText = (from: string | null | undefined, until: string | null | undefined) =>
+  !until ? '' : from && new Date(from).getTime() > Date.now() ? `${fmtDay(from)}~${fmtDay(until)}` : `${fmtDay(until)}까지`;
 
 /** 글을 클립보드로 — http 로 열었거나 막혀 있으면 예전 방식으로 한 번 더 */
 async function copy(text: string): Promise<boolean> {
@@ -104,7 +107,16 @@ export default function PinballClient({ members }: { members: PinballMember[] })
   const [canAdmin, setCanAdmin] = useState(false);
   const [designated, setDesignated] = useState<number[]>([]);
   const [until, setUntil] = useState<string | null>(null);
-  const [grantDays, setGrantDays] = useState(30);
+  const [from, setFrom] = useState<string | null>(null);
+  const [desigNames, setDesigNames] = useState<Record<number, string>>({});
+  const [grantRange, setGrantRange] = useState<{ from: string; until: string; period: string } | null>(null);
+  const applyDesignated = (d: { savedIds?: number[]; members?: { id: number; name: string }[]; from?: string | null; until?: string | null } | null) => {
+    if (!d) return;
+    setDesignated(d.savedIds ?? []);
+    setDesigNames((m) => ({ ...m, ...Object.fromEntries((d.members ?? []).map((x) => [x.id, x.name])) }));
+    setFrom(d.from ?? null);
+    setUntil(d.until ?? null);
+  };
   const [autoTop, setAutoTop] = useState<{ memberId: number; name: string; games: number }[]>([]);
   const [desigSaving, setDesigSaving] = useState(false);
   useEffect(() => {
@@ -112,8 +124,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       const role = d?.user?.role;
       if (role === 'SUPER' || role === 'ADMIN') setCanAdmin(true);
     }).catch(() => {});
-    fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d?.memberIds)) setDesignated(d.memberIds); setUntil(d?.until ?? null); }).catch(() => {});
-    fetch('/api/settings/tier-grant-days').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.days) setGrantDays(d.days); }).catch(() => {});
+    fetch('/api/lolbugi/scrim-stats/top-players/designated').then((r) => (r.ok ? r.json() : null)).then(applyDesignated).catch(() => {});
+    fetch('/api/settings/tier-grant-period').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.until) setGrantRange(d); }).catch(() => {});
     fetch('/api/lolbugi/scrim-stats/top-players').then((r) => (r.ok ? r.json() : null)).then((d) => { if (Array.isArray(d)) setAutoTop(d); }).catch(() => {});
   }, []);
   const toggleDesignated = (id: number) => {
@@ -128,9 +140,8 @@ export default function PinballClient({ members }: { members: PinballMember[] })
       });
       if (!r.ok) throw new Error(`${r.status}`);
       const d = await r.json();
-      setDesignated(d.memberIds ?? []);
-      setUntil(d.until ?? null);
-      toast.success(`티어 지정 권한 저장 · ${d.memberIds?.length ?? 0}명`, { description: d.until ? `${fmtDay(d.until)}까지` : undefined });
+      applyDesignated(d);
+      toast.success(`티어 지정 권한 저장 · ${d.savedIds?.length ?? 0}명`, { description: rangeText(d.from, d.until) || undefined });
     } catch (e) {
       toast.error('저장 실패', { description: (e as Error).message });
     } finally { setDesigSaving(false); }
@@ -271,25 +282,38 @@ export default function PinballClient({ members }: { members: PinballMember[] })
           <summary className="flex cursor-pointer list-none items-center gap-2 text-amber-200 [&::-webkit-details-marker]:hidden">
             <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" />
             <b className="shrink-0 whitespace-nowrap">티어 지정 권한 (운영진)</b>
-            <span className="truncate text-amber-200/70">· 지금 {designated.length}명{until && designated.length ? ` · ${fmtDay(until)}까지` : ''}</span>
+            <span className="truncate text-amber-200/70">· {designated.length}명{designated.length ? ` · ${rangeText(from, until)}` : ''}</span>
           </summary>
           <div className="mt-3 space-y-2 text-xs text-white/80">
-            <div className="text-white/60">보통은 핀볼로 뽑은 뒤 「권한 주기」를 누르면 됩니다. 여기서는 손으로 고칠 때만 (최대 10명 · 저장하면 기간이 새로 시작)</div>
-            <div className="max-h-56 overflow-y-auto divide-y divide-white/[0.06]">
-              {autoTop.length === 0 ? (
-                <div className="py-3 text-center text-white/40">이번 달 자동 집계가 비어 있어요 (내전 데이터 쌓이면 보임)</div>
-              ) : autoTop.map((p, i) => {
-                const picked = designated.includes(p.memberId);
-                return (
-                  <label key={p.memberId} className={`flex items-center gap-2 px-2 py-1.5 ${picked ? 'bg-emerald-500/10' : ''}`}>
-                    <input type="checkbox" checked={picked} onChange={() => toggleDesignated(p.memberId)} className="h-4 w-4" />
-                    <span className="w-6 text-white/50 tabular-nums">{i + 1}.</span>
+            <div className="text-white/60">핀볼로 뽑은 뒤 「권한 주기」를 누르면 여기에 그 명단이 들어옵니다. 손으로 빼거나 더할 수도 있어요 (최대 10명 · 저장하면 설정의 기간으로 새로 시작)</div>
+            {designated.length === 0 ? (
+              <div className="rounded-md bg-white/[0.03] py-3 text-center text-white/40">권한 받은 사람이 없어요</div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {designated.map((id) => (
+                  <span key={id} className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 py-1 pl-2.5 pr-1 font-semibold text-emerald-100 ring-1 ring-inset ring-emerald-400/30">
+                    {desigNames[id] ?? autoTop.find((p) => p.memberId === id)?.name ?? `#${id}`}
+                    <button type="button" aria-label="빼기" onClick={() => toggleDesignated(id)} className="rounded-full px-1 text-emerald-200/70 hover:bg-white/10 hover:text-white">✕</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <details className="rounded-md bg-white/[0.02] px-2 py-1">
+              <summary className="cursor-pointer py-1 text-white/60">다른 사람 더하기 (이번 달 판수 순)</summary>
+              <div className="max-h-48 overflow-y-auto divide-y divide-white/[0.06]">
+                {autoTop.filter((p) => !designated.includes(p.memberId)).length === 0 ? (
+                  <div className="py-3 text-center text-white/40">더할 사람이 없어요</div>
+                ) : autoTop.filter((p) => !designated.includes(p.memberId)).map((p) => (
+                  <button key={p.memberId} type="button" disabled={designated.length >= 10}
+                    onClick={() => { setDesigNames((m) => ({ ...m, [p.memberId]: p.name })); toggleDesignated(p.memberId); }}
+                    className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-white/[0.04] disabled:opacity-40">
+                    <span className="text-emerald-300">＋</span>
                     <span className="flex-1 font-semibold">{p.name}</span>
                     <span className="text-white/50 tabular-nums">{p.games}판</span>
-                  </label>
-                );
-              })}
-            </div>
+                  </button>
+                ))}
+              </div>
+            </details>
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] text-white/40">현재 지정: {designated.length}/10</span>
               <button type="button" onClick={() => void saveDesignated()} disabled={desigSaving}
@@ -443,10 +467,10 @@ export default function PinballClient({ members }: { members: PinballMember[] })
                             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
                             body: JSON.stringify({ memberIds: ids }),
                           }).then((r) => r.ok ? r.json() : Promise.reject(new Error(`${r.status}`)))
-                            .then((d) => { setDesignated(d.memberIds ?? []); setUntil(d.until ?? null); toast.success(`티어 지정 권한 ${d.memberIds?.length ?? 0}명`, { description: d.until ? `${fmtDay(d.until)}까지 · 이전 권한은 없어짐` : undefined }); })
+                            .then((d) => { applyDesignated(d); toast.success(`티어 지정 권한 ${d.savedIds?.length ?? 0}명`, { description: `${rangeText(d.from, d.until)} · 이전 권한은 없어짐` }); })
                             .catch((e) => toast.error('권한을 주지 못했어요', { description: (e as Error).message }));
                         }} className="scrim-btn mt-3 shrink-0 !py-1.5 text-xs">
-                          <Trophy className="h-3.5 w-3.5" /> {topN}명에게 티어 지정 권한 주기 ({grantDays}일)
+                          <Trophy className="h-3.5 w-3.5" /> {topN}명에게 티어 지정 권한 주기{grantRange ? ` (${rangeText(grantRange.period === 'nextMonth' ? grantRange.from : null, grantRange.until)})` : ''}
                         </button>
                       )}
                       <button type="button" onClick={() => setShowWin(false)} className="scrim-ghost mt-2 shrink-0 !py-1.5 text-xs">닫기</button>

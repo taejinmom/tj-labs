@@ -22,9 +22,9 @@ async function getData() {
     serverFetch('/api/lolbugi/discord/config'),
     serverFetch('/api/settings/start-style'),
     serverFetch('/api/settings/session-days'),
-    serverFetch('/api/settings/tier-grant-days'),
+    serverFetch('/api/settings/tier-grant-period'),
   ]);
-  const tierDays: number = tierRes.ok ? ((await tierRes.json()) as { days: number }).days : 30;
+  const tierPeriod: string = tierRes.ok ? ((await tierRes.json()) as { period: string }).period : 'thisMonth';
   const sessionDays: number = sessionRes.ok ? ((await sessionRes.json()) as { days: number }).days : 7;
   const startStyle: string = startRes.ok ? ((await startRes.json()) as { style: string }).style : 'poster';
   const visibility: MenuVisibility = visRes.ok
@@ -36,16 +36,16 @@ async function getData() {
   const keys = ['area_scrim', 'scrim', 'stats', 'tiers', 'captain', 'pinball', 'ladder', 'area_league', 'league_home', 'league_auction', 'league_draft', 'league_bracket', 'members', 'fees', 'events', 'ledger'];
   const st = (k: string) => (visibility as Record<string, string>)[k] ?? 'PUBLIC';
   const menuSummary = { pub: keys.filter((k) => st(k) === 'PUBLIC').length, preview: keys.filter((k) => st(k) === 'PREVIEW').length, hidden: keys.filter((k) => st(k) === 'HIDDEN').length };
-  return { layout, discord, startStyle, sessionDays, tierDays, menuSummary };
+  return { layout, discord, startStyle, sessionDays, tierPeriod, menuSummary };
 }
 
 export default async function SettingsPage() {
   await requireSuper();
-  const { layout, discord, startStyle, sessionDays, tierDays, menuSummary } = await getData();
+  const { layout, discord, startStyle, sessionDays, tierPeriod, menuSummary } = await getData();
   return (
     <main className="mx-auto max-w-3xl">
       <PageHeader title="설정" />
-      <SettingsClient initialLayout={layout} initialStartStyle={startStyle} initialSessionDays={sessionDays} initialTierDays={tierDays} menuSummary={menuSummary} initialDiscord={discord} />
+      <SettingsClient initialLayout={layout} initialStartStyle={startStyle} initialSessionDays={sessionDays} initialTierPeriod={tierPeriod} menuSummary={menuSummary} initialDiscord={discord} />
     </main>
   );
 }

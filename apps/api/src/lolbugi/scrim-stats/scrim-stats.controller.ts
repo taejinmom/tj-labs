@@ -101,14 +101,14 @@ export class ScrimStatsController {
   /** 수동 지정된 Top 10 memberId — 핀볼 공 개수·티어 지정 메뉴 기준 */
   @Get('top-players/designated')
   getDesignatedTop10() {
-    return this.stats.getDesignated().then((d) => ({ memberIds: d.ids, until: d.until }));
+    return this.stats.getDesignated().then((d) => ({ memberIds: d.ids, savedIds: d.saved, members: d.members, from: d.from, until: d.until }));
   }
 
   @Patch('top-players/designated')
   @Roles('SUPER', 'ADMIN')
   async setDesignatedTop10(@Body() dto: SetTop10Dto, @CurrentAdmin() admin: AdminJwtPayload) {
     const d = await this.stats.setDesignatedTop10(dto.memberIds ?? [], admin.name ?? admin.username);
-    return { memberIds: d.ids, until: d.until };
+    return ({ memberIds: d.ids, savedIds: d.saved, members: d.members, from: d.from, until: d.until });
   }
 
   /** 내부티어 수정 — SUPER·ADMIN 은 항상, USER 는 이번 달 Top 10 만 */

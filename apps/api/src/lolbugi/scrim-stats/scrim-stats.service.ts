@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DEFAULT_PARAMS, LaneSkill, LOCKED_TIER_WEIGHT, ModelParams } from './lane-skill';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { SettingsService, parseTop10 } from '../../settings/settings.service';
+import { SettingsService, parseTop10, tierGrantRange } from '../../settings/settings.service';
 import { tierName, tierScore } from './tier';
 import { MIN_GROUP_PLAYERS } from './deeplol.client';
 import { syncMemberProfile } from './member-profile';
@@ -859,28 +859,30 @@ export class ScrimStatsService {
     return (await this.getDesignated()).ids;
   }
 
-  async getDesignated(): Promise<{ ids: number[]; until: string | null }> {
+  async getDesignated() {
     const row = await this.prisma.appSetting.findUnique({ where: { key: 'top10.members' } });
-    return parseTop10(row?.value);
+    const d = parseTop10(row?.value);
+    const ms = d.saved.length ? await this.prisma.member.findMany({ where: { id: { in: d.saved } }, select: { id: true, name: true } }) : [];
+    const members = d.saved.map((id) => ({ id, name: ms.find((m) => m.id === id)?.name ?? `#${id}` }));
+    return { ...d, members };
   }
 
-  /** 권한 저장 — 기한은 지금부터 설정의 「티어 지정 권한 기간」 */
-  async setDesignatedTop10(memberIds: number[], updatedBy: string): Promise<{ ids: number[]; until: string | null }> {
+  /** 권한 저장 — 기간은 설정의 「티어 지정 권한 기간」(이번 달 / 다음 달, 한국시간 달력) */
+  async setDesignatedTop10(memberIds: number[], updatedBy: string) {
     const uniq = [...new Set(memberIds.filter((x) => Number.isInteger(x) && x > 0))].slice(0, 10);
     const existing = uniq.length > 0
       ? await this.prisma.member.findMany({ where: { id: { in: uniq }, status: 'ACTIVE' }, select: { id: true } })
       : [];
     const valid = existing.map((m) => m.id);
     const ids = uniq.filter((id) => valid.includes(id));
-    const days = await this.settings.getTierGrantDays();
-    const until = ids.length ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
-    const value = JSON.stringify({ ids, until });
+    const range = ids.length ? tierGrantRange(await this.settings.getTierGrantPeriod()) : { from: null, until: null };
+    const value = JSON.stringify({ ids, ...range });
     await this.prisma.appSetting.upsert({
       where: { key: 'top10.members' },
       create: { key: 'top10.members', value, updatedBy },
       update: { value, updatedBy },
     });
-    return { ids, until };
+    return this.getDesignated();
   }
 
   /** 라인 지정자가 쓰는 내부티어·현재티어 변경. internalTier='' 는 삭제 */

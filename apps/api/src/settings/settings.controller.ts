@@ -3,7 +3,7 @@ import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
-import { SettingsService } from './settings.service';
+import { SettingsService, TIER_GRANT_PERIODS, TierGrantPeriod, tierGrantRange } from './settings.service';
 
 const STATUSES = ['PUBLIC', 'PREVIEW', 'HIDDEN'] as const;
 
@@ -44,9 +44,9 @@ class HomeLayoutDto {
   layout!: 'sidebar' | 'cards' | 'launcher';
 }
 
-class TierGrantDaysDto {
-  @IsInt() @Min(1) @Max(365)
-  days!: number;
+class TierGrantPeriodDto {
+  @IsIn(TIER_GRANT_PERIODS as unknown as string[])
+  period!: TierGrantPeriod;
 }
 
 class SessionDaysDto {
@@ -144,15 +144,17 @@ export class SettingsController {
   }
 
   /** 핀볼로 뽑힌 사람의 티어 지정 권한 기간 */
-  @Get('tier-grant-days')
-  async getTierGrantDays() {
-    return { days: await this.svc.getTierGrantDays() };
+  @Get('tier-grant-period')
+  async getTierGrantPeriod() {
+    const period = await this.svc.getTierGrantPeriod();
+    return { period, ...tierGrantRange(period) };
   }
 
-  @Patch('tier-grant-days')
+  @Patch('tier-grant-period')
   @Roles('SUPER')
-  async setTierGrantDays(@Body() dto: TierGrantDaysDto, @CurrentAdmin() admin: AdminJwtPayload) {
-    return { days: await this.svc.setTierGrantDays(dto.days, admin.username) };
+  async setTierGrantPeriod(@Body() dto: TierGrantPeriodDto, @CurrentAdmin() admin: AdminJwtPayload) {
+    const period = await this.svc.setTierGrantPeriod(dto.period, admin.username);
+    return { period, ...tierGrantRange(period) };
   }
 
   /** 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 */

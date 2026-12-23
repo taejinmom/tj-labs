@@ -14,7 +14,7 @@ export default async function TiersPage() {
     serverFetch('/api/lolbugi/scrim-stats/top-players/designated'),
   ]);
   const top: TopPlayer[] = topRes.ok ? await topRes.json() : [];
-  const des = (desRes.ok ? await desRes.json() : { memberIds: [], until: null }) as { memberIds: number[]; until: string | null };
+  const des = (desRes.ok ? await desRes.json() : { memberIds: [], members: [], from: null, until: null }) as { memberIds: number[]; members: { id: number; name: string }[]; from: string | null; until: string | null };
   const privileged = me.role === 'SUPER' || me.role === 'ADMIN';
   const isTop10 = me.memberId != null && des.memberIds.includes(me.memberId);
   if (!privileged && !isTop10) {
@@ -29,7 +29,7 @@ export default async function TiersPage() {
   const members: MemberRow[] = memRes.ok ? await memRes.json() : [];
   return (
     <main className="mx-auto max-w-5xl px-4 py-6">
-      <TiersClient members={members} top={top} granted={des.memberIds.map((id) => members.find((m) => m.id === id)?.name).filter((x): x is string => !!x)} until={des.until} />
+      <TiersClient members={members} top={top} granted={des.members.map((m) => m.name)} from={des.from} until={des.until} />
     </main>
   );
 }

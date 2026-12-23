@@ -69,21 +69,38 @@ const START_STYLE_KEY = 'start.style';
 // 로그인 유지 기간 — 마지막으로 쓴 때부터 며칠 (SUPER 설정, 2026-12-23 박태진)
 const SESSION_DAYS_KEY = 'auth.sessionDays';
 // 핀볼로 뽑힌 10명이 티어를 지정할 수 있는 기간(일) — 최고관리자 설정 (2026-12-23 박태진)
-const TIER_GRANT_DAYS_KEY = 'tierGrant.days';
-export const TIER_GRANT_DAYS_DEFAULT = 30;
+const TIER_GRANT_PERIOD_KEY = 'tierGrant.period';
+export const TIER_GRANT_PERIODS = ['thisMonth', 'nextMonth'] as const;
+export type TierGrantPeriod = (typeof TIER_GRANT_PERIODS)[number];
+
+/** 권한 기간 — 한국시간 달력 기준. 이번 달: 지금~이번 달 말일 / 다음 달: 다음 달 1일~말일 (2026-12-23 박태진) */
+export function tierGrantRange(period: TierGrantPeriod, now = Date.now()): { from: string; until: string } {
+  const KST = 9 * 3600_000;
+  const k = new Date(now + KST);
+  const y = k.getUTCFullYear(), m = k.getUTCMonth();
+  const monthStart = (yy: number, mm: number) => Date.UTC(yy, mm, 1) - KST;
+  if (period === 'nextMonth') {
+    return { from: new Date(monthStart(y, m + 1)).toISOString(), until: new Date(monthStart(y, m + 2) - 1).toISOString() };
+  }
+  return { from: new Date(now).toISOString(), until: new Date(monthStart(y, m + 1) - 1).toISOString() };
+}
 
 /** 'top10.members' 값 읽기 — 예전 값은 숫자 배열(기한 없음), 지금은 { ids, until } */
-export function parseTop10(value: string | null | undefined, now = Date.now()): { ids: number[]; until: string | null } {
-  if (!value) return { ids: [], until: null };
+export function parseTop10(value: string | null | undefined, now = Date.now()): { ids: number[]; saved: number[]; from: string | null; until: string | null } {
+  const empty = { ids: [], saved: [], from: null, until: null };
+  if (!value) return empty;
   try {
     const v = JSON.parse(value);
-    if (Array.isArray(v)) return { ids: v.filter((x) => Number.isInteger(x)).slice(0, 10), until: null };
-    const ids = Array.isArray(v?.ids) ? v.ids.filter((x: unknown) => Number.isInteger(x)).slice(0, 10) : [];
+    if (Array.isArray(v)) { const a = v.filter((x) => Number.isInteger(x)).slice(0, 10); return { ids: a, saved: a, from: null, until: null }; }
+    const saved: number[] = Array.isArray(v?.ids) ? v.ids.filter((x: unknown) => Number.isInteger(x)).slice(0, 10) : [];
+    const from = typeof v?.from === 'string' ? v.from : null;
     const until = typeof v?.until === 'string' ? v.until : null;
-    if (until && new Date(until).getTime() < now) return { ids: [], until };
-    return { ids, until };
+    if (until && new Date(until).getTime() < now) return { ids: [], saved: [], from, until };
+    // ids = 지금 권한이 있는 사람 (다음 달부터면 아직 빈 목록), saved = 저장된 명단
+    const active = !from || new Date(from).getTime() <= now;
+    return { ids: active ? saved : [], saved, from, until };
   } catch {
-    return { ids: [], until: null };
+    return empty;
   }
 }
 export const SESSION_DAYS_DEFAULT = 7;
@@ -283,19 +300,18 @@ export class SettingsService {
     return days;
   }
 
-  async getTierGrantDays(): Promise<number> {
-    const row = await this.prisma.appSetting.findUnique({ where: { key: TIER_GRANT_DAYS_KEY } }).catch(() => null);
-    const n = Number(row?.value);
-    return Number.isInteger(n) && n >= 1 && n <= 365 ? n : TIER_GRANT_DAYS_DEFAULT;
+  async getTierGrantPeriod(): Promise<TierGrantPeriod> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: TIER_GRANT_PERIOD_KEY } }).catch(() => null);
+    return (TIER_GRANT_PERIODS as readonly string[]).includes(row?.value ?? '') ? (row!.value as TierGrantPeriod) : 'thisMonth';
   }
 
-  async setTierGrantDays(days: number, updatedBy: string): Promise<number> {
+  async setTierGrantPeriod(period: TierGrantPeriod, updatedBy: string): Promise<TierGrantPeriod> {
     await this.prisma.appSetting.upsert({
-      where: { key: TIER_GRANT_DAYS_KEY },
-      create: { key: TIER_GRANT_DAYS_KEY, value: String(days), updatedBy },
-      update: { value: String(days), updatedBy },
+      where: { key: TIER_GRANT_PERIOD_KEY },
+      create: { key: TIER_GRANT_PERIOD_KEY, value: period, updatedBy },
+      update: { value: period, updatedBy },
     });
-    return days;
+    return period;
   }
 
   async getStartStyle(): Promise<StartStyle> {
