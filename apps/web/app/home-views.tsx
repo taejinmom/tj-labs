@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  Swords, Medal, Settings2, ChevronRight, ArrowUpRight, BarChart3, Crown, CircleDot, GitBranch,
+  Swords, Medal, Settings2, ArrowUpRight, BarChart3, Crown, CircleDot, GitBranch,
   Gavel, ListOrdered, Trophy, Users, Wallet, CalendarDays, BookOpen, Shuffle,
 } from 'lucide-react';
 import type { MenuDef } from '@/lib/menus';
@@ -21,33 +21,93 @@ const MENU_ICON: Record<string, typeof Swords> = {
   members: Users, fees: Wallet, events: CalendarDays, ledger: BookOpen,
 };
 
-/** A. 포스터 — 구역마다 색 있는 큰 판, 안의 메뉴는 바로 들어가는 링크 */
+// 포스터 색 — 내전 하늘·남색, 운영 초록, 리그 금색 (2026-12-23 박태진: 예전 포스터가 밋밋해 벤토 카드로 바꿈)
+const AURORA = {
+  scrim: { a: 'bg-sky-500/45', b: 'bg-indigo-500/35', text: 'text-sky-300', chip: 'hover:ring-sky-300/50 hover:bg-sky-400/10' },
+  admin: { a: 'bg-emerald-500/35', b: 'bg-teal-400/25', text: 'text-emerald-300', chip: 'hover:ring-emerald-300/50 hover:bg-emerald-400/10' },
+  league: { a: 'bg-amber-400/40', b: 'bg-rose-500/25', text: 'text-amber-200', chip: 'hover:ring-amber-300/50 hover:bg-amber-300/10' },
+} as const;
+const MENU_DESC: Record<string, string> = {
+  scrim: '티어로 밸런스 맞추기', stats: '전적 · 체감 티어', tiers: '내부 티어 정하기', captain: '번갈아 데려가기',
+  pinball: '구슬 추첨', ladder: '사다리 타기', league_home: '리그 · 참가자 · 팀', league_auction: '포인트로 선수 사기',
+  league_draft: '순서대로 뽑기', league_bracket: '리그 · 토너먼트', members: '명단 · 티어', fees: '분기 회비',
+  events: '대회 · 참가비', ledger: '수입 · 지출',
+};
+const GRID_BG = {
+  backgroundImage: 'linear-gradient(rgba(255,255,255,.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.5) 1px, transparent 1px)',
+  backgroundSize: '32px 32px',
+  maskImage: 'radial-gradient(ellipse at 85% 0%, black, transparent 65%)',
+  WebkitMaskImage: 'radial-gradient(ellipse at 85% 0%, black, transparent 65%)',
+} as const;
+
+/** A. 포스터 — 벤토 카드. 첫 구역(내전)을 크게, 나머지를 옆에 쌓는다. 카드 전체가 구역으로, 안의 칩은 메뉴로 바로 */
 export function PosterView({ sections }: { sections: HomeSection[] }) {
+  const n = sections.length;
+  const grid = n >= 3 ? 'lg:grid-cols-3 lg:grid-rows-2' : n === 2 ? 'md:grid-cols-5' : '';
+  const span = (i: number) => (n >= 3 ? (i === 0 ? 'lg:col-span-2 lg:row-span-2' : '') : n === 2 ? (i === 0 ? 'md:col-span-3' : 'md:col-span-2') : '');
   return (
-    <div className={`grid gap-4 ${sections.length >= 3 ? 'lg:grid-cols-3' : sections.length === 2 ? 'md:grid-cols-2' : ''}`}>
-      {sections.map((s) => {
-        const Icon = SEC_ICON[s.id], t = SEC_TONE[s.id];
+    <div className={`grid flex-1 auto-rows-fr gap-4 ${grid}`}>
+      {sections.map((s, i) => {
+        const Icon = SEC_ICON[s.id], t = AURORA[s.id];
+        const big = i === 0;
         return (
-          <section key={s.id} className={`relative overflow-hidden rounded-3xl bg-white/[0.03] p-6 ring-1 ring-inset ${t.ring}`}>
-            <div className={`pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-gradient-to-b ${t.glow} to-transparent blur-2xl`} />
-            <Link href={s.href} className="group relative block">
-              <Icon className={`h-8 w-8 ${t.text}`} strokeWidth={1.6} />
-              <div className="mt-6 flex items-end justify-between">
-                <h2 className="text-3xl font-black tracking-tight text-white">{s.label}</h2>
-                <ArrowUpRight className="h-6 w-6 text-white/40 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-white" />
-              </div>
-              <p className="mt-1 text-sm text-white/50">{SEC_DESC[s.id]}</p>
+          <section key={s.id}
+            className={`group/card relative isolate flex flex-col overflow-hidden rounded-[28px] bg-[#0c0e16] p-6 ring-1 ring-inset ring-white/10 transition duration-300 hover:-translate-y-1 hover:ring-white/25 sm:p-7 ${big ? 'min-h-[340px] lg:min-h-[460px]' : 'min-h-[220px]'} ${span(i)}`}>
+            {/* 빛 두 덩이 + 모눈 + 큰 아이콘 (장식) */}
+            <div aria-hidden className={`absolute -right-20 -top-24 -z-10 h-80 w-80 rounded-full ${t.a} opacity-60 blur-3xl transition-opacity duration-500 group-hover/card:opacity-100`} />
+            <div aria-hidden className={`absolute -bottom-28 -left-16 -z-10 h-64 w-64 rounded-full ${t.b} opacity-40 blur-3xl`} />
+            <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.08]" style={GRID_BG} />
+            <Icon aria-hidden className={`absolute -bottom-8 -right-6 -z-10 ${big ? 'h-64 w-64' : 'h-40 w-40'} rotate-[-14deg] text-white/[0.045] transition-transform duration-500 group-hover/card:rotate-[-6deg] group-hover/card:scale-105`} strokeWidth={1} />
+
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 rounded-full bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] tracking-widest text-white/60 ring-1 ring-inset ring-white/10 backdrop-blur">
+                <Icon className={`h-3.5 w-3.5 ${t.text}`} />0{i + 1}
+              </span>
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/15 backdrop-blur transition group-hover/card:bg-white group-hover/card:text-black">
+                <ArrowUpRight className="h-5 w-5 transition-transform group-hover/card:rotate-45" />
+              </span>
+            </div>
+
+            <Link href={s.href} className="mt-6 block after:absolute after:inset-0 after:content-['']">
+              <h2 className={`bg-gradient-to-br from-white via-white to-white/50 bg-clip-text font-black tracking-tighter text-transparent ${big ? 'text-6xl sm:text-7xl' : 'text-5xl'}`}>{s.label}</h2>
+              <p className="mt-2 max-w-sm text-sm text-white/55">{SEC_DESC[s.id]}</p>
             </Link>
-            {s.items.length > 0 && (
-              <ul className="relative mt-6 grid gap-1 border-t border-white/10 pt-4">
-                {s.items.map((m) => (
-                  <li key={m.key}>
-                    <Link href={m.href} className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-white/75 hover:bg-white/[0.06] hover:text-white">
-                      <span className={`h-1.5 w-1.5 rounded-full ${t.dot}`} />{m.label}
-                      <ChevronRight className="ml-auto h-4 w-4 text-white/30" />
-                    </Link>
-                  </li>
-                ))}
+
+            {/* 큰 카드는 메뉴를 타일로 (설명 한 줄), 작은 카드는 칩으로 */}
+            {big && s.items.length > 0 && (
+              <ul className={`relative z-10 mt-auto grid grid-cols-2 gap-2.5 pt-8 ${s.items.length >= 4 ? 'xl:grid-cols-4' : s.items.length === 3 ? 'xl:grid-cols-3' : ''}`}>
+                {s.items.map((m) => {
+                  const MI = MENU_ICON[m.key] ?? Icon;
+                  return (
+                    <li key={m.key}>
+                      <Link href={m.href}
+                        className={`group/tile flex h-full flex-col gap-3 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/10 backdrop-blur transition hover:-translate-y-0.5 ${t.chip}`}>
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] ring-1 ring-inset ring-white/10">
+                          <MI className={`h-[18px] w-[18px] ${t.text}`} strokeWidth={1.8} />
+                        </span>
+                        <span>
+                          <span className="flex items-center gap-1 text-[15px] font-semibold text-white">{m.label}<ArrowUpRight className="h-3.5 w-3.5 text-white/0 transition group-hover/tile:text-white/60" /></span>
+                          <span className="mt-0.5 block text-xs text-white/45">{MENU_DESC[m.key] ?? ''}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {!big && s.items.length > 0 && (
+              <ul className="relative z-10 mt-auto flex flex-wrap gap-2 pt-6">
+                {s.items.map((m) => {
+                  const MI = MENU_ICON[m.key] ?? Icon;
+                  return (
+                    <li key={m.key}>
+                      <Link href={m.href}
+                        className={`flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3.5 py-2 text-sm text-white/80 ring-1 ring-inset ring-white/10 backdrop-blur transition hover:text-white ${t.chip}`}>
+                        <MI className={`h-4 w-4 ${t.text}`} strokeWidth={1.8} />{m.label}
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

@@ -12,7 +12,7 @@ import {
 type HomeLayoutKey = 'sidebar' | 'cards' | 'launcher';
 // 로그인 뒤 첫 화면(구역 고르기) 모양 — app/home-views.tsx
 const START_OPTIONS = [
-  { key: 'poster', label: '포스터', desc: '구역마다 색 있는 큰 카드 · 안에 메뉴 목록', Icon: LayoutGrid },
+  { key: 'poster', label: '포스터', desc: '첫 구역을 크게 · 빛나는 카드 · 메뉴는 칩', Icon: LayoutGrid },
   { key: 'icons', label: '앱 아이콘', desc: '메뉴마다 아이콘 · 휴대폰 홈 화면처럼', Icon: Smartphone },
   { key: 'list', label: '큰 글씨 목록', desc: '구역 이름을 크게 한 줄씩', Icon: Rows3 },
 ] as const;
@@ -202,7 +202,7 @@ export default function SettingsClient({
       {/* 첫 화면 모양 */}
       <section className="mb-4 rounded-md border border-border bg-card p-4">
         <h2 className="mb-1 flex items-center text-sm font-semibold">첫 화면 모양<Changed on={changed.start} /></h2>
-        <p className="mb-3 text-xs text-muted-foreground">로그인하면 나오는 구역 고르기 화면 · 모든 계정에 적용</p>
+        <p className="mb-3 text-xs text-muted-foreground">로그인하면 나오는 구역 고르기 화면 · PC 등 큰 화면에 적용 (휴대폰은 늘 앱 아이콘)</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {START_OPTIONS.map((opt) => {
             const active = draft.start === opt.key;

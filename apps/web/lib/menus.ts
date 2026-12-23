@@ -26,10 +26,11 @@ export const ADMIN_MENUS: readonly MenuDef[] = [
 ];
 
 // 운영 탭은 설정 화면이 있는 곳이라 설정에서 끌 수 없다 — area_admin 은 서버가 USER 에게만 닫는다
+// 순서 = 화면 위 탭 순서(내전 · 운영 · 리그) — 첫 화면도 이 순서로 보인다
 export const SECTIONS = [
   { id: 'scrim', area: 'area_scrim', label: '내전', home: '/scrim', menus: SCRIM_MENUS },
-  { id: 'league', area: 'area_league', label: '리그', home: '/league', menus: LEAGUE_MENUS },
   { id: 'admin', area: 'area_admin', label: '운영', home: '/lolbugi/admin', menus: ADMIN_MENUS }, // area_admin 은 서버가 정함(USER 만 닫힘)
+  { id: 'league', area: 'area_league', label: '리그', home: '/league', menus: LEAGUE_MENUS },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]['id'];
 

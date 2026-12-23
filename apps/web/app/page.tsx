@@ -28,7 +28,7 @@ export default async function RootPage() {
   });
   if (sections.length === 0) redirect('/no-menu');
 
-  // 모양은 SUPER 가 설정 → 「첫 화면 모양」에서 고른다
+  // 휴대폰은 늘 앱 아이콘, 큰 화면은 SUPER 가 설정 → 「첫 화면 모양」에서 고른 모양 (2026-12-23 박태진)
   const st = await serverFetch('/api/settings/start-style');
   const style = st.ok ? ((await st.json()) as { style?: string }).style : 'poster';
   const View = style === 'icons' ? IconsView : style === 'list' ? ListView : PosterView;
@@ -52,7 +52,8 @@ export default async function RootPage() {
             <HomeLogout />
           </div>
         </header>
-        <View sections={sections} />
+        <div className="md:hidden"><IconsView sections={sections} /></div>
+        <div className="hidden flex-1 flex-col md:flex"><View sections={sections} /></div>
       </div>
     </div>
   );
