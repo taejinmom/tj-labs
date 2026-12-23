@@ -92,6 +92,7 @@ export async function describe(prisma: PrismaService, method: string, path: stri
     if (/^\/trash\/\w+\/\d+\/restore$/.test(p)) return `되살리기: ${who}`;
     if (p === '/auth/logout-all') return '모든 기기에서 로그아웃';
     if (p === '/auth/me/member') return `내 계정에 회원 연결${typeof body.memberId === 'number' ? `: ${(await memberName(prisma, body.memberId)) ?? ''}` : ' 해제'}`;
+    if (p === '/auth/me/member/missing') return '회원 명단에 없음 — 운영진에게 알림';
 
     // 회원
     if (p === '/members' && method === 'POST') return `회원 추가: ${str(body.name) ?? ''}`;

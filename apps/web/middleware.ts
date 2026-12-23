@@ -2,22 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const AUTH_COOKIE = 'tj_auth';
 
-function isExpired(token: string): boolean {
+function claims(token: string): { exp?: number; role?: string; mb?: boolean } {
   try {
     const part = token.split('.')[1];
-    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
-    return typeof json.exp === 'number' && json.exp * 1000 < Date.now();
+    return JSON.parse(decodeURIComponent(escape(atob(part.replace(/-/g, '+').replace(/_/g, '/')))));
   } catch {
-    return false;
+    return {};
   }
 }
+
+const isExpired = (c: { exp?: number }) => typeof c.exp === 'number' && c.exp * 1000 < Date.now();
 
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const token = req.cookies.get(AUTH_COOKIE)?.value;
 
   // 로그인 안 돼있거나 토큰 기한이 지났으면 /login 으로 (서명 검사는 API 가 한다 — 여기선 기한만)
-  const expired = !!token && isExpired(token);
+  const c = token ? claims(token) : {};
+  const expired = !!token && isExpired(c);
   if (!token || expired) {
     const url = req.nextUrl.clone();
     url.pathname = '/login';
@@ -29,6 +31,16 @@ export function middleware(req: NextRequest) {
     const out = NextResponse.redirect(url);
     if (expired) out.cookies.delete(AUTH_COOKIE);
     return out;
+  }
+
+  // 운영 회원과 연결 안 된 계정은 연결부터 — 최고관리자는 빼고 (2026-12-23 박태진)
+  // mb 가 없는 예전 토큰은 하루 안에 새로 찍히며 생기므로 그때부터 적용
+  if (c.mb === false && c.role !== 'SUPER' && !pathname.startsWith('/link-member')) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/link-member';
+    url.search = '';
+    if (pathname !== '/') url.searchParams.set('next', pathname + search);
+    return NextResponse.redirect(url);
   }
 
   return NextResponse.next();

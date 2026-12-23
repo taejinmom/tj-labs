@@ -173,10 +173,11 @@ export class AuthService implements OnApplicationBootstrap {
     name: string | null;
     role: string;
   }): Promise<string> {
-    const row = await this.prisma.admin.findUnique({ where: { id: admin.id }, select: { tokenVersion: true } });
+    const row = await this.prisma.admin.findUnique({ where: { id: admin.id }, select: { tokenVersion: true, memberId: true } });
     const payload: AdminJwtPayload = {
       sub: admin.id,
       tv: row?.tokenVersion ?? 0,
+      mb: !!row?.memberId,
       username: admin.username,
       name: admin.name,
       role: admin.role,

@@ -22,6 +22,7 @@ import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
 import { AUTH_COOKIE, JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentAdmin, AdminJwtPayload } from './current-admin.decorator';
+import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 class SetMyMemberDto {
@@ -40,6 +41,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly discord: DiscordService,
   ) {}
 
   @Public()
@@ -80,12 +82,16 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  async me(@CurrentAdmin() admin: AdminJwtPayload) {
+  async me(@CurrentAdmin() admin: AdminJwtPayload, @Res({ passthrough: true }) res: Response) {
     // memberId · member 이름은 매핑 다이얼로그·권한 체크에 필요 — DB 에서 매번 조회
     const row = await this.prisma.admin.findUnique({
       where: { id: admin.sub },
       select: { memberId: true, email: true, member: { select: { id: true, name: true } } },
     });
+    // 다른 사람이 연결해 줬거나 풀었으면 토큰의 「연결됨」 표시를 맞춰 새로 찍는다
+    if (admin.mb !== !!row?.memberId) {
+      await this.authService.issueCookie(res, { id: admin.sub, username: admin.username, name: admin.name, role: admin.role });
+    }
     return {
       user: {
         id: admin.sub,
@@ -102,8 +108,10 @@ export class AuthController {
   /** 내 Admin 계정에 운영-회원 매핑 설정/해제. 이미 다른 Admin 이 선점한 회원이면 거절. */
   @UseGuards(JwtAuthGuard)
   @Patch('me/member')
-  async setMyMember(@CurrentAdmin() admin: AdminJwtPayload, @Body() dto: SetMyMemberDto) {
+  async setMyMember(@CurrentAdmin() admin: AdminJwtPayload, @Body() dto: SetMyMemberDto, @Res({ passthrough: true }) res: Response) {
     const next = dto.memberId ?? null;
+    // 최고관리자 말고는 연결을 스스로 풀 수 없다 — 풀리면 다시 연결 화면으로 막히므로
+    if (next === null && admin.role !== 'SUPER') throw new BadRequestException('회원 연결은 운영진에게 바꿔 달라고 해 주세요');
     if (next !== null) {
       const member = await this.prisma.member.findUnique({ where: { id: next }, select: { id: true, status: true } });
       if (!member) throw new BadRequestException('존재하지 않는 회원입니다');
@@ -112,7 +120,21 @@ export class AuthController {
       if (taken && taken.id !== admin.sub) throw new ConflictException('다른 사용자가 이미 매핑한 회원입니다');
     }
     await this.prisma.admin.update({ where: { id: admin.sub }, data: { memberId: next } });
+    await this.authService.issueCookie(res, { id: admin.sub, username: admin.username, name: admin.name, role: admin.role });
     return { memberId: next };
+  }
+
+  /** 명단에 내 이름이 없을 때 — 운영진 채널에 알린다 (계정마다 10분에 한 번) */
+  private missingAt = new Map<number, number>();
+  @UseGuards(JwtAuthGuard)
+  @Post('me/member/missing')
+  @HttpCode(200)
+  async memberMissing(@CurrentAdmin() admin: AdminJwtPayload) {
+    const last = this.missingAt.get(admin.sub) ?? 0;
+    if (Date.now() - last < 10 * 60_000) return { ok: true, already: true };
+    this.missingAt.set(admin.sub, Date.now());
+    await this.discord.notifyOps(`❓ **${admin.name ?? admin.username}** (${admin.username}) 님이 회원 명단에서 본인을 찾지 못했어요 — 소모임 가입 여부를 확인하고, 회원 추가 후 **계정 · 권한**에서 연결해 주세요.`);
+    return { ok: true };
   }
 
   /** 매핑 다이얼로그용 — 아직 다른 Admin 에게 매핑 안 된 ACTIVE 회원 명단 */

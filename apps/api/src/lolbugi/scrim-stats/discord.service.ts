@@ -585,6 +585,17 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** 승인·거절 결과 — 신청 글의 버튼을 내리고, 그 글에 답글로 결과를 단다 (사이트·디스코드 어디서 처리해도) */
+  /** 운영진 채널에 한 줄 알림 */
+  async notifyOps(text: string) {
+    if (!this.client?.isReady()) return;
+    try {
+      const ch = await this.opsChannel();
+      await ch?.send(text);
+    } catch (e) {
+      this.logger.warn(`운영진 알림 실패: ${(e as Error).message}`);
+    }
+  }
+
   async notifyAccessResult(reqId: number, text: string) {
     if (!this.client?.isReady()) return;
     const key = `discord.reqMsg.${reqId}`;
