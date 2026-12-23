@@ -33,7 +33,7 @@ async function getData() {
   const layoutJson = layoutRes.ok ? await layoutRes.json() : null;
   const layout: string = layoutJson?.layout ?? 'sidebar';
   const discord: DiscordConfig | null = discordRes.ok ? await discordRes.json() : null;
-  const keys = ['area_scrim', 'scrim', 'stats', 'captain', 'pinball', 'ladder', 'area_league', 'league_home', 'league_auction', 'league_draft', 'league_bracket', 'members', 'fees', 'events', 'ledger'];
+  const keys = ['area_scrim', 'scrim', 'stats', 'tiers', 'captain', 'pinball', 'ladder', 'area_league', 'league_home', 'league_auction', 'league_draft', 'league_bracket', 'members', 'fees', 'events', 'ledger'];
   const st = (k: string) => (visibility as Record<string, string>)[k] ?? 'PUBLIC';
   const menuSummary = { pub: keys.filter((k) => st(k) === 'PUBLIC').length, preview: keys.filter((k) => st(k) === 'PREVIEW').length, hidden: keys.filter((k) => st(k) === 'HIDDEN').length };
   return { layout, discord, startStyle, sessionDays, tierDays, menuSummary };

@@ -21,6 +21,7 @@ const MENUS: MenuItem[] = [
   { group: 'scrim', tab: true, key: 'area_scrim', label: '내전 탭 전체', description: '끄면 아래 메뉴도 모두 안 보임', Icon: Swords },
   { group: 'scrim', key: 'scrim', label: '팀 짜기', description: '티어 기반 밸런싱', Icon: Swords },
   { group: 'scrim', key: 'stats', label: '통계', description: '딥롤 수집 · 체감 티어', Icon: BarChart3 },
+  { group: 'scrim', key: 'tiers', label: '티어 지정', description: '최고관리자 · 운영진 + 핀볼로 뽑힌 사람 (권한 기간 안)', Icon: Medal },
   { group: 'scrim', key: 'captain', label: '팀장 뽑기', description: '팀장이 번갈아 데려가기', Icon: Crown },
   { group: 'scrim', key: 'pinball', label: '핀볼', description: '구슬 추첨', Icon: CircleDot },
   { group: 'scrim', key: 'ladder', label: '사다리', description: '사다리 타기', Icon: GitBranch },
@@ -51,7 +52,7 @@ const chip = (on: boolean) => `min-h-8 rounded-full px-2.5 text-xs ring-1 ring-i
 function previewSections(vis: MenuVisibility, roles: Record<string, string[]>, role: 'USER' | 'ADMIN'): HomeSection[] {
   const my: MyMenus = {};
   for (const [k, v] of Object.entries(vis)) my[k] = v === 'PUBLIC' && (roles[k] ?? ['ADMIN']).includes(role) ? 'PUBLIC' : 'HIDDEN';
-  my.tiers = 'HIDDEN';
+  my.tiers = vis.tiers !== 'HIDDEN' && role === 'ADMIN' ? 'PUBLIC' : 'HIDDEN'; // 일반 사용자는 핀볼로 뽑혀야 보인다
   my.area_admin = role !== 'USER' || ['members', 'fees', 'events', 'ledger'].some((k) => my[k] !== 'HIDDEN') ? 'PUBLIC' : 'HIDDEN';
   return SECTIONS.flatMap((sec) => {
     if (!visible(my, sec.area)) return [];
@@ -147,6 +148,7 @@ export default function MenusClient({ initial, initialPreviewers, initialRoles, 
 
   const summary = (k: string) => {
     const st = statusOf(k);
+    if (k === 'tiers') return st === 'HIDDEN' ? '' : '운영진 + 뽑힌 사람';
     if (st === 'PUBLIC') return ['최고관리자', ...rolesOf(k).map((r) => (r === 'ADMIN' ? '운영자' : '일반'))].join(' · ');
     if (st === 'PREVIEW') return `${prevOf(k).length}명`;
     return '';
@@ -193,7 +195,7 @@ export default function MenusClient({ initial, initialPreviewers, initialRoles, 
 
           <h3 className="mt-4 text-xs font-semibold text-muted-foreground">상태</h3>
           <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
-            {STATUSES.map((st) => {
+            {STATUSES.filter((st) => m.key !== 'tiers' || st !== 'PREVIEW').map((st) => {
               const meta = STATUS_META[st];
               const on = cur === st;
               return (
@@ -206,7 +208,12 @@ export default function MenusClient({ initial, initialPreviewers, initialRoles, 
             })}
           </div>
 
-          {cur === 'PUBLIC' && (
+          {m.key === 'tiers' && cur !== 'HIDDEN' && (
+            <p className="mt-5 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+              이 메뉴는 권한을 따로 고르지 않습니다 — 최고관리자 · 운영진은 늘 보고, 일반 사용자는 핀볼에서 「권한 주기」로 뽑힌 사람만 기간 동안 봅니다. 기간은 설정의 「티어 지정 권한 기간」.
+            </p>
+          )}
+          {cur === 'PUBLIC' && m.key !== 'tiers' && (
             <>
               <h3 className="mt-5 text-xs font-semibold text-muted-foreground">볼 수 있는 권한</h3>
               <div className="mt-1.5 flex flex-wrap gap-1.5">

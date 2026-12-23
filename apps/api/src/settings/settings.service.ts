@@ -206,9 +206,9 @@ export class SettingsService {
     }
     // 티어 지정 메뉴는 "이번 달 Top 10 플레이어" 에게만 노출 — SUPER/ADMIN 도 Top10 아니면 메뉴는 숨김
     // (URL 직접 접근은 SUPER/ADMIN 은 여전히 가능 — 서버 API 가드로 처리)
-    // 권한(운영자·일반)·미리보기 설정과 상관없이 「핀볼로 뽑혀 기간 안」 인지만 본다 — 일반 사용자도 뽑히면 보인다
+    // 권한 칩·미리보기와 상관없이 최고관리자·운영진은 늘, 그 외는 「핀볼로 뽑혀 기간 안」 인 사람만 (2026-12-23 박태진)
     if (vis.tiers !== 'HIDDEN') {
-      const isTop = me?.memberId ? await this.isTopPlayerThisMonth(me.memberId) : false;
+      const isTop = role === 'SUPER' || role === 'ADMIN' || (me?.memberId ? await this.isTopPlayerThisMonth(me.memberId) : false);
       out.tiers = isTop ? 'PUBLIC' : 'HIDDEN';
     }
     // 운영 탭은 끌 수 없는 탭이라 키가 없다 — USER 는 운영 메뉴를 하나라도 받았을 때만 운영 탭을 본다

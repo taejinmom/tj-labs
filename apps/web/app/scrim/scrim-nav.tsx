@@ -26,7 +26,7 @@ export default function ScrimNav({ menus }: { menus: MyMenus }) {
     <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07080d]/70 backdrop-blur-xl">
       {/* 넓은 화면: 메뉴 · 탭 · 로그아웃 한 줄 / 휴대폰: 탭 줄 아래에 메뉴 줄 */}
       <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-6 2xl:max-w-[1400px]">
-        <UserChip dark className="!px-0 text-[13px] md:!hidden" />
+        <UserChip dark opsAlign="left" className="!px-0 text-[13px] md:!hidden" />
         <div className="order-last col-span-3 flex items-center md:order-none md:col-span-1">
           {TABS.map((t) => {
             const active = t.href === '/scrim' ? pathname === '/scrim' : pathname.startsWith(t.href);

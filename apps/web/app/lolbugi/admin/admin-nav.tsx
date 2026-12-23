@@ -105,7 +105,7 @@ export default function AdminNav() {
           {/* 사용자 */}
           {me && (
             <>
-              <UserChip />
+              <UserChip ops={false} />
               <Link
                 href="/feedback"
                 className={`relative hidden h-8 items-center rounded-md border px-2.5 transition-colors md:inline-flex hover:bg-accent ${
