@@ -33,6 +33,8 @@ const MBTI_CHOICES = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'I
 const PEAK_TIERS = ['챌린저', '그랜드마스터', '마스터', ...['다이아', '에메랄드', '플래티넘', '골드', '실버', '브론즈', '아이언'].flatMap((b) => [1, 2, 3, 4].map((d) => `${b}${d}`))];
 // 둘 다 설정 화면 스위치 — 기본은 꺼짐 (2026-12-24 박태진)
 const WELCOME_KEY = 'discord.welcomeEnabled', APPLY_KEY = 'memberApply.enabled';
+// 승인되면 주는 디스코드 역할 — 롤부기 서버 「모임원」. 설정 discord.memberRoleId 로 바꿀 수 있다 (2026-12-24 박태진)
+const DEFAULT_MEMBER_ROLE = '1543903552437616680';
 const SITE = 'tj-labs.dev';
 
 /** 승률 막대 ▰▰▰▱▱ (10칸) */
@@ -933,9 +935,44 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** 처리 결과 — 신청 글의 버튼을 내리고 답글로. 디스코드로 신청한 사람에게는 DM 도 */
+  /**
+   * 승인된 사람에게 「모임원」 역할을 준다. 봇에 「역할 관리」 권한이 있고, 봇 역할이 모임원보다 위에 있어야 한다.
+   * 돌려준 글은 운영진 채널 결과에 붙인다
+   */
+  private async grantMemberRole(discordUserId: string): Promise<string> {
+    try {
+      const ch = (await this.welcomeChannel()) ?? (await this.opsChannel());
+      if (!ch || !('guild' in ch)) return '⚠️ 모임원 역할: 서버를 찾지 못했어요';
+      const guild = ch.guild;
+      const roleId = (await this.prisma.appSetting.findUnique({ where: { key: 'discord.memberRoleId' } }).catch(() => null))?.value || DEFAULT_MEMBER_ROLE;
+      const role = guild.roles.cache.get(roleId) ?? guild.roles.cache.find((r) => r.name === '모임원');
+      if (!role) return '⚠️ 모임원 역할을 찾지 못했어요';
+      const m = await guild.members.fetch(discordUserId).catch(() => null);
+      if (!m) return '⚠️ 모임원 역할: 이 사람이 서버에 없어요';
+      if (m.roles.cache.has(role.id)) return `🏷️ 이미 ${role.name} 역할이 있어요`;
+      const me = await guild.members.fetchMe();
+      if (!me.permissions.has('ManageRoles') || me.roles.highest.position <= role.position) {
+        return `⚠️ ${role.name} 역할을 주지 못했어요 — 봇에 「역할 관리」 권한을 주고, 서버 설정 → 역할에서 봇 역할을 ${role.name} 보다 위로 올려 주세요`;
+      }
+      await m.roles.add(role, '롤부기 회원 등록 승인');
+      return `🏷️ ${role.name} 역할을 줬어요`;
+    } catch (e) {
+      this.logger.warn(`모임원 역할 부여 실패: ${(e as Error).message}`);
+      return `⚠️ 모임원 역할을 주지 못했어요 — ${(e as Error).message}`;
+    }
+  }
+
+  /** 처리 결과 — 신청 글의 버튼을 내리고 답글로. 디스코드로 신청한 사람에게는 DM · 모임원 역할, 승인은 환영 채널에 공개 환영 */
   async notifyApplicationResult(a: { opsMessage: string | null; discordUserId: string | null; name: string }, text: string, approved: boolean) {
     if (!this.client?.isReady()) return;
+    if (approved && a.discordUserId) text += `\n${await this.grantMemberRole(a.discordUserId)}`;
+    if (approved && (await this.flag(WELCOME_KEY))) {
+      const wc = await this.welcomeChannel();
+      await wc?.send({
+        content: `🎉 ${a.discordUserId ? `<@${a.discordUserId}>` : `**${a.name}**`} 님이 롤부기 회원이 됐어요! 환영해요 🐢`,
+        allowedMentions: { users: a.discordUserId ? [a.discordUserId] : [] },
+      }).catch((e) => this.logger.warn(`공개 환영 실패: ${(e as Error).message}`));
+    }
     let done = false;
     if (a.opsMessage) {
       const [channelId, messageId] = a.opsMessage.split(':');
