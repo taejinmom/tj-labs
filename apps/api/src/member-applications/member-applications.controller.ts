@@ -22,6 +22,17 @@ class EnabledDto {
   @IsBoolean() enabled!: boolean;
 }
 
+// 입력 중 조회는 자주 불린다 — 같은 곳에서 10분에 40번까지
+const checks = new Map<string, number[]>();
+function limitCheck(ip: string) {
+  const now = Date.now();
+  const list = (checks.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 40) throw new HttpException('잠시 뒤 다시 시도해 주세요', HttpStatus.TOO_MANY_REQUESTS);
+  list.push(now);
+  checks.set(ip, list);
+  if (checks.size > 5000) checks.clear();
+}
+
 // 공개 신청은 아무나 부를 수 있다 — 같은 곳에서 10분에 8번까지 (장난 신청·딥롤 과호출 막기)
 const hits = new Map<string, number[]>();
 function limit(ip: string) {
@@ -43,6 +54,14 @@ export class MemberApplicationsPublicController {
   @Get('status')
   async status() {
     return { enabled: await this.svc.isEnabled() };
+  }
+
+  /** /join 롤 아이디 칸을 벗어날 때 바로 조회 */
+  @Get('check')
+  async check(@Query('riotId') riotId: string, @Ip() ip: string, @Headers('x-forwarded-for') xff?: string) {
+    if (!(await this.svc.isEnabled())) return { found: false, closed: true };
+    limitCheck(xff?.split(',')[0]?.trim() || ip);
+    return (await this.svc.check(riotId ?? '')) ?? { found: false, pending: true };
   }
 
   @Post()

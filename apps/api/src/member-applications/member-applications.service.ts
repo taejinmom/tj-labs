@@ -3,7 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 import { DeeplolClient } from '../lolbugi/scrim-stats/deeplol.client';
 import { syncMemberProfile } from '../lolbugi/scrim-stats/member-profile';
-import { tierScore } from '../lolbugi/scrim-stats/tier';
+import { tierName, tierScore } from '../lolbugi/scrim-stats/tier';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // 롤부기 회원 등록 신청 — 본인이 공개 링크(/join)나 디스코드 버튼으로 넣고, 운영진이 사이트·디스코드에서 승인한다 (2026-12-24 박태진)
@@ -46,6 +46,7 @@ export class MemberApplicationsService implements OnModuleInit {
   onModuleInit() {
     this.discord.setApplicationHandler({
       enabled: () => this.isEnabled(),
+      check: (riotId) => this.check(riotId),
       apply: (input, who) => this.apply(input, 'DISCORD', who),
       full: (input, who) => this.fullFromDiscord(input, who),
       approve: (id, actorId) => this.approve(id, actorId),
@@ -142,6 +143,33 @@ export class MemberApplicationsService implements OnModuleInit {
     }
     const ignored = [input.name?.trim() && input.name.trim() !== member.name ? '이름' : null, input.riotId?.trim() ? '롤 아이디' : null].filter(Boolean);
     return { mode: 'updated' as const, name: member.name, changes, ignored };
+  }
+
+  // 입력하는 동안 조회 (디스코드 자동완성 · /join) — 같은 아이디는 10분 동안 다시 묻지 않는다
+  private checkCache = new Map<string, { at: number; v: { found: boolean; riotId?: string; tier?: string | null } }>();
+
+  /** 바로 조회 — 못 찾으면 found:false, 딥롤이 느리면(2초) null. 오류를 던지지 않는다 */
+  async check(riotId: string): Promise<{ found: boolean; riotId?: string; tier?: string | null } | null> {
+    const [n, t] = (riotId ?? '').split('#').map((x) => (x ?? '').trim());
+    if (!n || !t || t.length < 2) return null;
+    const key = `${n}#${t}`.replace(/\s+/g, '').toLowerCase();
+    const hit = this.checkCache.get(key);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+    const work = (async () => {
+      const acc = await this.deeplol.findByRiotId(n, t);
+      if (!acc) return { found: false };
+      const rank = await this.deeplol.soloRank(acc.puuid).catch(() => null);
+      const score = rank ? tierScore(`${rank.tier} ${ROMAN[rank.division] ?? 'IV'}`, rank.lp) : null;
+      return { found: true, riotId: `${acc.riotName}#${acc.riotTag}`, tier: score != null ? tierName(score) : null };
+    })().catch(() => null);
+    const v = await Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    if (v) {
+      this.checkCache.set(key, { at: Date.now(), v });
+      if (this.checkCache.size > 2000) this.checkCache.clear();
+    } else {
+      void work.then((late) => { if (late) this.checkCache.set(key, { at: Date.now(), v: late }); }); // 늦게 온 답은 다음 입력 때 쓰도록 담아 둔다
+    }
+    return v;
   }
 
   /** 롤 아이디 확인 — 딥롤에서 찾고 솔랭 티어까지 */

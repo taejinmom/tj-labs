@@ -51,6 +51,22 @@ export default function JoinPage() {
   const [address, setAddress] = useState('');
   const [mbti, setMbti] = useState('');
   const [open, setOpen] = useState<boolean | null>(null);
+  // 롤 아이디 칸을 벗어나면 바로 조회 — 대소문자를 딥롤 표기로 맞추고 솔랭 티어를 보여 준다
+  const [chk, setChk] = useState<{ state: 'idle' | 'loading' | 'ok' | 'bad' | 'slow'; text?: string }>({ state: 'idle' });
+  const check = async () => {
+    const v = riotId.trim();
+    const [n, t] = v.split('#');
+    if (!n?.trim() || !t || t.trim().length < 2) { setChk(v ? { state: 'bad', text: '「이름#태그」 형식으로 넣어 주세요 (예: 홍길동#KR1)' } : { state: 'idle' }); return; }
+    setChk({ state: 'loading' });
+    try {
+      const r = await fetch(`/api/member-applications/public/check?riotId=${encodeURIComponent(v)}`).then((x) => x.json());
+      if (r.found) { setRiotId(r.riotId); setChk({ state: 'ok', text: `${r.riotId} · ${r.tier ?? '솔랭 기록 없음'}` }); }
+      else if (r.pending) setChk({ state: 'slow', text: '확인이 늦어요. 신청하면 다시 확인해요' });
+      else setChk({ state: 'bad', text: '찾을 수 없어요. 이름과 #태그를 확인해 주세요' });
+    } catch {
+      setChk({ state: 'slow', text: '지금 확인할 수 없어요. 신청하면 다시 확인해요' });
+    }
+  };
   useEffect(() => {
     fetch('/api/member-applications/public/status').then((r) => (r.ok ? r.json() : { enabled: false })).then((x) => setOpen(!!x.enabled)).catch(() => setOpen(false));
   }, []);
@@ -128,8 +144,13 @@ export default function JoinPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="riot">롤 아이디</Label>
-              <Input id="riot" placeholder="이름#태그 (예: 홍길동#KR1)" maxLength={40} value={riotId} onChange={(e) => setRiotId(e.target.value)} required />
-              <p className="text-xs text-muted-foreground">롤 클라이언트 오른쪽 위 내 이름에 마우스를 올리면 #태그까지 보여요</p>
+              <Input id="riot" placeholder="이름#태그 (예: 홍길동#KR1)" maxLength={40} value={riotId}
+                onChange={(e) => { setRiotId(e.target.value); if (chk.state !== 'idle') setChk({ state: 'idle' }); }}
+                onBlur={() => void check()} aria-describedby="riot-help" required />
+              <p id="riot-help" aria-live="polite" className={`text-xs ${chk.state === 'ok' ? 'text-emerald-500' : chk.state === 'bad' ? 'text-destructive' : 'text-muted-foreground'}`}>
+                {chk.state === 'loading' ? '확인 중…' : chk.state === 'ok' ? `✅ ${chk.text}` : chk.state === 'bad' ? `❌ ${chk.text}` : chk.state === 'slow' ? `⏳ ${chk.text}`
+                  : '롤 클라이언트 오른쪽 위 내 이름에 마우스를 올리면 #태그까지 보여요'}
+              </p>
             </div>
             <LanePick label="주 라인 (선택)" value={mainLane} onChange={(v) => { setMainLane(v); if (v && v === subLane) setSubLane(''); }} />
             {mainLane && <LanePick label="부 라인 (선택)" value={subLane} onChange={setSubLane} exclude={mainLane} />}

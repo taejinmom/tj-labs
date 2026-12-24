@@ -26,7 +26,7 @@ const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase();
 const DEFAULT_OPS_CHANNEL = '1585072175080284272';
 // 새로 들어온 사람에게 회원 등록 버튼을 띄울 환영 채널 — 설정에서 바꿀 수 있다 (2026-12-24 박태진, 우선 테스트 채널)
 const DEFAULT_WELCOME_CHANNEL = '1585518154170372195';
-const APPLY_BUTTON = 'apply', APPLY_MODAL = 'apply-modal';
+const APPLY_BUTTON = 'apply', APPLY_MODAL = 'apply-modal', APPLY_RETRY = 'apply-retry';
 const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 const LANE_CHOICES = Object.entries(LANE_KR).map(([value, name]) => ({ name, value }));
 const MBTI_CHOICES = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'INTP', 'ESTP', 'ESFP', 'ENFP', 'ENTP', 'ESTJ', 'ESFJ', 'ENFJ', 'ENTJ'].map((v) => ({ name: v, value: v }));
@@ -67,7 +67,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         type: ApplicationCommandOptionType.Subcommand, name: '간편', description: '이름 · 롤 아이디 · 라인만 (현재 티어는 자동)',
         options: [
           { type: ApplicationCommandOptionType.String, name: '이름', description: '소모임에서 쓰는 이름', required: true, max_length: 20 },
-          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 (예: 홍길동#KR1)', required: true, max_length: 40 },
+          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 (예: 홍길동#KR1) — #태그까지 치면 바로 확인', required: true, max_length: 40, autocomplete: true },
           { type: ApplicationCommandOptionType.String, name: '주라인', description: '주 라인', choices: LANE_CHOICES },
           { type: ApplicationCommandOptionType.String, name: '부라인', description: '부 라인', choices: LANE_CHOICES },
         ],
@@ -76,7 +76,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         type: ApplicationCommandOptionType.Subcommand, name: '정식', description: '회원 정보 전부 — 이미 회원이면 내 정보를 채워요',
         options: [
           { type: ApplicationCommandOptionType.String, name: '이름', description: '처음 등록할 때 필요 (회원은 비워도 돼요)', max_length: 20 },
-          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 — 처음 등록할 때 필요', max_length: 40 },
+          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 — 처음 등록할 때 필요 (#태그까지 치면 바로 확인)', max_length: 40, autocomplete: true },
           { type: ApplicationCommandOptionType.String, name: '주라인', description: '주 라인', choices: LANE_CHOICES },
           { type: ApplicationCommandOptionType.String, name: '부라인', description: '부 라인', choices: LANE_CHOICES },
           { type: ApplicationCommandOptionType.Integer, name: '출생연도', description: '예: 1995', min_value: 1950, max_value: 2020 },
@@ -220,6 +220,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       else if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
       else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch((e) => this.logger.warn(`계정연결 입력창 실패: ${(e as Error).message}`));
       else if (i.isChatInputCommand() && i.commandName === '회원등록') void this.registerCommand(i);
+      else if (i.isButton() && i.customId === APPLY_RETRY) void i.showModal(this.applyModal(this.lastApply.get(i.user.id))).catch((e) => this.logger.warn(`다시 입력 실패: ${(e as Error).message}`));
       else if (i.isButton() && i.customId.startsWith(`${APPLY_BUTTON}:`)) void this.applyButton(i).catch((e) => this.logger.warn(`회원 등록 버튼 실패: ${(e as Error).message}`));
       else if (i.isButton() && i.customId.startsWith('app:')) void this.handleApplicationButton(i).catch((e) => this.logger.warn(`신청 승인 버튼 실패: ${(e as Error).message}`));
       else if (i.isModalSubmit() && i.customId === APPLY_MODAL) void this.applySubmit(i);
@@ -739,6 +740,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
 
   private appHandler: {
     enabled: () => Promise<boolean>;
+    check: (riotId: string) => Promise<{ found: boolean; riotId?: string; tier?: string | null } | null>;
     full: (input: Record<string, string | number | null | undefined>, who: { id: string; name: string }) => Promise<
       | { mode: 'applied'; name: string; riotId: string; soloTier: string | null }
       | { mode: 'updated'; name: string; changes: string[]; ignored: (string | null)[] }
@@ -818,13 +820,20 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.discordJoin.updateMany({ where: { guildId: m.guild.id, userId: m.id }, data: { leftAt: new Date() } });
   }
 
-  private applyModal() {
+  // 입력창은 칠 때 조회할 수 없다 — 못 찾으면 「다시 입력하기」로 방금 쓴 내용을 채워 다시 연다 (10분 보관)
+  private lastApply = new Map<string, { name: string; riot: string; lanes: string; at: number }>();
+
+  private applyModal(prefill?: { name: string; riot: string; lanes: string; at: number }) {
+    const pre = prefill && Date.now() - prefill.at < 10 * 60_000 ? prefill : undefined;
     const name = new TextInputBuilder().setCustomId('name').setLabel('이름 (소모임에서 쓰는 이름)').setPlaceholder('예: 홍길동')
       .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20);
     const riot = new TextInputBuilder().setCustomId('riot').setLabel('롤 아이디 (이름#태그)').setPlaceholder('예: 홍길동#KR1')
       .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(40);
     const lanes = new TextInputBuilder().setCustomId('lanes').setLabel('주 라인 / 부 라인 (선택)').setPlaceholder('예: 미드 / 탑  (탑·정글·미드·원딜·서폿)')
       .setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(20);
+    if (pre?.name) name.setValue(pre.name.slice(0, 20));
+    if (pre?.riot) riot.setValue(pre.riot.slice(0, 40));
+    if (pre?.lanes) lanes.setValue(pre.lanes.slice(0, 20));
     return new ModalBuilder().setCustomId(APPLY_MODAL).setTitle('롤부기 회원 등록').addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(name),
       new ActionRowBuilder<TextInputBuilder>().addComponents(riot),
@@ -841,9 +850,26 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     await i.showModal(this.applyModal());
   }
 
+  /** /회원등록 자동완성 — 최고티어는 목록, 롤아이디는 #태그까지 치면 딥롤에서 바로 확인 (3초 안에 답해야 해서 2초까지만 기다림) */
   private async peakAutocomplete(i: AutocompleteInteraction) {
-    const q = i.options.getFocused().trim();
-    await i.respond(PEAK_TIERS.filter((t) => !q || t.includes(q)).slice(0, 25).map((t) => ({ name: t, value: t })));
+    const f = i.options.getFocused(true);
+    const q = String(f.value ?? '').trim();
+    if (f.name !== '롤아이디') {
+      return void (await i.respond(PEAK_TIERS.filter((t) => !q || t.includes(q)).slice(0, 25).map((t) => ({ name: t, value: t }))));
+    }
+    const typed = q.slice(0, 100);
+    const [n, t] = q.split('#');
+    if (!q) return void (await i.respond([]));
+    if (!n?.trim() || !t || t.trim().length < 2 || !this.appHandler) {
+      return void (await i.respond([{ name: `${typed} — #태그까지 넣으면 바로 확인해요 (예: 홍길동#KR1)`.slice(0, 100), value: typed }]));
+    }
+    const r = await this.appHandler.check(q);
+    const choice = !r
+      ? { name: `⏳ ${typed} — 확인이 늦어요. 그대로 내면 다시 확인해요`, value: typed }
+      : r.found
+        ? { name: `✅ ${r.riotId}${r.tier ? ` · ${r.tier}` : ' · 솔랭 기록 없음'}`, value: r.riotId! }
+        : { name: `❌ ${typed} — 찾을 수 없어요. 이름과 #태그를 확인해 주세요`, value: typed };
+    await i.respond([{ name: choice.name.slice(0, 100), value: choice.value.slice(0, 100) }]);
   }
 
   /** /회원등록 간편 · 정식 — 대답은 본인에게만 */
@@ -885,7 +911,8 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     await i.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => undefined);
     const say = (content: string) => i.editReply({ content }).catch(() => undefined);
     if (!this.appHandler) return void say('잠시 뒤 다시 시도해 주세요.');
-    const [mainLane, subLane] = (i.fields.getTextInputValue('lanes') || '').split(/[\/,\s]+/).filter(Boolean);
+    const raw = { name: i.fields.getTextInputValue('name'), riot: i.fields.getTextInputValue('riot'), lanes: i.fields.getTextInputValue('lanes') || '', at: Date.now() };
+    const [mainLane, subLane] = raw.lanes.split(/[\/,\s]+/).filter(Boolean);
     try {
       const r = await this.appHandler.apply(
         { name: i.fields.getTextInputValue('name'), riotId: i.fields.getTextInputValue('riot'), mainLane, subLane },
@@ -895,7 +922,14 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       const res = (e as { response?: { message?: string | string[] } }).response;
       const msg = Array.isArray(res?.message) ? res!.message[0] : res?.message ?? (e as Error).message;
-      await say(`등록하지 못했어요 — ${msg}`);
+      this.lastApply.set(i.user.id, raw);
+      if (this.lastApply.size > 1000) this.lastApply.clear();
+      await i.editReply({
+        content: `등록하지 못했어요 — ${msg}`,
+        components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId(APPLY_RETRY).setLabel('다시 입력하기').setStyle(ButtonStyle.Primary).setEmoji('✏️'),
+        )],
+      }).catch(() => undefined);
     }
   }
 
