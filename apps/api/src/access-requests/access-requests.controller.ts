@@ -33,7 +33,7 @@ export class AccessRequestsController {
 
   @Get('count-pending')
   countPending() {
-    return this.svc.countPending().then((count) => ({ count }));
+    return this.svc.countPending();
   }
 
   @Post(':id/approve')

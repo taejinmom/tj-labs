@@ -9,7 +9,7 @@ import { SortableHeader } from '@/components/sortable-header';
 import { DataTableFooter } from '@/components/data-table-footer';
 import { SearchBox } from '@/components/search-box';
 import {
-  Empty, MoreMenu, PageHeader, Tabs, Tag, api, listCls, smBtn, tableBox, tableCls, useUrlState,
+  Empty, MoreMenu, Tabs, Tag, api, listCls, smBtn, tableBox, tableCls, useUrlState,
 } from '@/components/ui/admin-kit';
 import { useAsk } from '@/components/ui/ask-dialog';
 
@@ -97,7 +97,6 @@ export default function AccessRequestsClient({ requests, isSuper }: { requests: 
 
   return (
     <>
-      <PageHeader title="가입 요청" sub={`대기 ${count('PENDING')}건`} />
       <div className="flex flex-wrap items-center gap-2">
         <Tabs
           label="요청 상태"

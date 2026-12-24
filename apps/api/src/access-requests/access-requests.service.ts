@@ -65,8 +65,13 @@ export class AccessRequestsService implements OnModuleInit {
     return rows.map((r) => ({ ...r, memberName: r.memberId ? nameOf.get(r.memberId) ?? null : null }));
   }
 
-  countPending() {
-    return this.prisma.accessRequest.count({ where: { status: 'PENDING' } });
+  /** 관리 메뉴 숫자 — 사이트 계정 신청 + 회원 등록 신청 (2026-12-24) */
+  async countPending() {
+    const [accounts, members] = await Promise.all([
+      this.prisma.accessRequest.count({ where: { status: 'PENDING' } }),
+      this.prisma.memberApplication.count({ where: { status: 'PENDING' } }),
+    ]);
+    return { accounts, members, count: accounts + members };
   }
 
   async approve(id: number, approverId: number, role: string = 'USER') {

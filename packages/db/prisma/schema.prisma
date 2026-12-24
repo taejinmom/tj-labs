@@ -158,6 +158,7 @@ model Member {
   eventParticipations EventParticipation[]
   lolAccounts   LolAccount[]
   admin         Admin?   // 이 회원과 매핑된 가입 계정 (1:1)
+  discordUserId String?  @map("discord_user_id") // 디스코드 회원 등록으로 들어온 사람의 디스코드 ID
 
   deletedAt DateTime? @map("deleted_at") // 삭제됨 표시 — 실제로 지우지 않는다
   @@map("members")
@@ -453,4 +454,46 @@ model Notification {
 
   @@index([adminId, createdAt])
   @@map("notifications")
+}
+
+/// 롤부기 회원 등록 신청 — 공개 링크(/join)·디스코드 버튼에서 본인이 넣고, 운영진이 승인하면 회원이 된다 (2026-12-24 박태진)
+model MemberApplication {
+  id            Int       @id @default(autoincrement())
+  name          String
+  riotName      String    @map("riot_name")       // 딥롤에서 확인한 대로 (대소문자 맞춤)
+  riotTag       String    @map("riot_tag")
+  puuid         String?
+  soloTier      String?   @map("solo_tier")       // 신청 때 확인한 솔랭 (예: GOLD II)
+  soloLp        Int?      @map("solo_lp")
+  mainLane      String?   @map("main_lane")
+  subLane       String?   @map("sub_lane")
+  source        String    @default("WEB")         // WEB | DISCORD
+  discordUserId String?   @map("discord_user_id")
+  discordName   String?   @map("discord_name")
+  status        String    @default("PENDING")     // PENDING | APPROVED | REJECTED
+  note          String?
+  memberId      Int?      @map("member_id")       // 승인으로 만든 회원
+  opsMessage    String?   @map("ops_message")     // 운영진 채널 알림 글 (채널ID:메시지ID)
+  requestedAt   DateTime  @default(now()) @map("requested_at")
+  respondedAt   DateTime? @map("responded_at")
+  respondedBy   Int?      @map("responded_by")
+  deletedAt     DateTime? @map("deleted_at")
+
+  @@index([status])
+  @@map("member_applications")
+}
+
+/// 디스코드 서버 입장 기록 — 처음 들어온 사람을 가리려고 우리가 남긴다 (디스코드는 재입장 여부를 알려 주지 않음)
+model DiscordJoin {
+  guildId       String    @map("guild_id")
+  userId        String    @map("user_id")
+  username      String
+  firstJoinedAt DateTime  @map("first_joined_at")
+  lastJoinedAt  DateTime  @map("last_joined_at")
+  joinCount     Int       @default(1) @map("join_count")
+  baseline      Boolean   @default(false)         // 기록을 시작할 때 이미 서버에 있던 사람
+  leftAt        DateTime? @map("left_at")
+
+  @@id([guildId, userId])
+  @@map("discord_joins")
 }

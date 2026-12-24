@@ -6,6 +6,7 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminsModule } from './admins/admins.module';
 import { AccessRequestsModule } from './access-requests/access-requests.module';
+import { MemberApplicationsModule } from './member-applications/member-applications.module';
 import { LolbugiModule } from './lolbugi/lolbugi.module';
 import { LogsModule } from './logs/logs.module';
 import { SettingsModule } from './settings/settings.module';
@@ -35,6 +36,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     AuthModule,
     AdminsModule,
     AccessRequestsModule,
+    MemberApplicationsModule,
     FeedbackModule,
     TrashModule,
     LolbugiModule,

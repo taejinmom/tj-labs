@@ -1,0 +1,73 @@
+import { Body, Controller, Delete, Get, Headers, HttpException, HttpStatus, Ip, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { IsOptional, IsString, Length } from 'class-validator';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { Public } from '../auth/public.decorator';
+import { CurrentAdmin, AdminJwtPayload } from '../auth/current-admin.decorator';
+import { MemberApplicationsService } from './member-applications.service';
+
+class ApplyDto {
+  @IsString() @Length(1, 20) name!: string;
+  @IsString() @Length(3, 40) riotId!: string;
+  @IsOptional() @IsString() mainLane?: string | null;
+  @IsOptional() @IsString() subLane?: string | null;
+}
+
+// 공개 신청은 아무나 부를 수 있다 — 같은 곳에서 10분에 8번까지 (장난 신청·딥롤 과호출 막기)
+const hits = new Map<string, number[]>();
+function limit(ip: string) {
+  const now = Date.now();
+  const list = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 8) throw new HttpException('잠시 뒤 다시 시도해 주세요', HttpStatus.TOO_MANY_REQUESTS);
+  list.push(now);
+  hits.set(ip, list);
+  if (hits.size > 5000) hits.clear();
+}
+
+/** 로그인 없이 — 회원 등록 신청 (/join) */
+@Public()
+@Controller('member-applications/public')
+export class MemberApplicationsPublicController {
+  constructor(private readonly svc: MemberApplicationsService) {}
+
+  @Post()
+  apply(@Body() dto: ApplyDto, @Ip() ip: string, @Headers('x-forwarded-for') xff?: string) {
+    limit(xff?.split(',')[0]?.trim() || ip); // 웹 서버를 거쳐 오므로 원래 주소는 x-forwarded-for 첫 칸
+    return this.svc.apply(dto, 'WEB');
+  }
+}
+
+/** 승인·거절은 운영자 이상 — 사이트와 디스코드 운영진 채널 둘 다에서 (2026-12-24 박태진) */
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('SUPER', 'ADMIN')
+@Controller('member-applications')
+export class MemberApplicationsController {
+  constructor(private readonly svc: MemberApplicationsService) {}
+
+  @Get()
+  findAll(@Query('status') status?: string) {
+    return this.svc.findAll(status);
+  }
+
+  @Get('joins')
+  joins() {
+    return this.svc.recentJoins();
+  }
+
+  @Post(':id/approve')
+  approve(@Param('id', ParseIntPipe) id: number, @CurrentAdmin() me: AdminJwtPayload) {
+    return this.svc.approve(id, me.sub);
+  }
+
+  @Post(':id/reject')
+  reject(@Param('id', ParseIntPipe) id: number, @Body() body: { note?: string }, @CurrentAdmin() me: AdminJwtPayload) {
+    return this.svc.reject(id, me.sub, body?.note);
+  }
+
+  @Delete(':id')
+  @Roles('SUPER')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.svc.remove(id);
+  }
+}

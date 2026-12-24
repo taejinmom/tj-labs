@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 
 // 로그인 만료 감시 — 열어 둔 화면에서 토큰이 끝나면 오류만 나던 것을 로그인 화면으로 보낸다 (2026-12-23 박태진)
 // 1) 사이트의 /api 요청이 401 이면  2) 오래 비운 탭으로 돌아왔을 때 로그인이 풀렸으면
-const OPEN_PAGES = ['/login', '/signup'];
-const SKIP_API = /\/api\/auth\/(login|google)|\/api\/access-requests\/signup/;
+const OPEN_PAGES = ['/login', '/signup', '/join'];
+const SKIP_API = /\/api\/auth\/(login|google)|\/api\/access-requests\/signup|\/api\/member-applications\/public/;
 
 function toLogin() {
   const here = window.location.pathname + window.location.search;

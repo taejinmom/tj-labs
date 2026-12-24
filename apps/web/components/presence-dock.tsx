@@ -6,7 +6,7 @@ import { Users, X } from 'lucide-react';
 
 // 접속자 보기 — 디스코드 오른쪽 칸처럼. 지금은 최고관리자만 본다 (2026-12-23 박태진)
 // 열어 둔 화면은 1분마다 신호를 보내고(가드가 「마지막으로 본 때」를 적음), 3분 안이면 온라인으로 친다
-const OPEN_PAGES = ['/login', '/signup'];
+const OPEN_PAGES = ['/login', '/signup', '/join'];
 const ONLINE_MS = 3 * 60 * 1000;
 const ROLE_KR: Record<string, string> = { SUPER: '최고관리자', ADMIN: '운영자', USER: '일반' };
 type Row = { id: number; username: string; name: string | null; role: string; avatarUrl: string | null; memberName: string | null; lastSeenAt: string | null };

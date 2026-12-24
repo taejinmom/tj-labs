@@ -19,6 +19,7 @@ class UpdateDiscordConfigDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsString() @MaxLength(32) channelId?: string;
   @IsOptional() @IsString() @MaxLength(32) opsChannelId?: string;
+  @IsOptional() @IsString() @MaxLength(32) welcomeChannelId?: string;
 }
 
 @Controller('lolbugi/discord')

@@ -130,6 +130,21 @@ export class DeeplolClient {
     return { tier: solo.tier, division: solo.division ?? 4, lp: solo.league_points ?? 0 };
   }
 
+  /** 롤 아이디(이름#태그)로 계정 찾기 — 대소문자가 달라도 찾고, 딥롤에 적힌 원래 표기로 돌려준다. 없으면 null */
+  async findByRiotId(name: string, tag: string): Promise<{ puuid: string; riotName: string; riotTag: string } | null> {
+    const url = `${CDN}/summoner/summoner?riot_id_name=${encodeURIComponent(name)}&riot_id_tag_line=${encodeURIComponent(tag)}&platform_id=KR`;
+    let data: { summoner_basic_info_dict?: { puu_id?: string; riot_id_name?: string; riot_id_tag_line?: string } };
+    try {
+      data = await this.request(url, { method: 'GET' }, 'https://www.deeplol.gg/');
+    } catch (e) {
+      if (/deeplol 4\d\d/.test((e as Error).message)) return null;
+      throw e;
+    }
+    const d = data.summoner_basic_info_dict;
+    if (!d?.puu_id) return null;
+    return { puuid: d.puu_id, riotName: d.riot_id_name || name, riotTag: d.riot_id_tag_line || tag };
+  }
+
   /** 계정의 경기 ID 목록 (최신순, 20개씩) */
   async matchIds(puuid: string, offset: number): Promise<{ match_id: string; match_creation_time: number }[]> {
     const url =

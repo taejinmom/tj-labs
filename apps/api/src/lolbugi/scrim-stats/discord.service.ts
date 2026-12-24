@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import {
   ActionRowBuilder, ApplicationCommandOptionType, AutocompleteInteraction, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction,
-  Client, EmbedBuilder, Events, GatewayIntentBits, MessageFlags, ModalBuilder, type ModalSubmitInteraction,
+  Client, EmbedBuilder, Events, GatewayIntentBits, type GuildMember, type PartialGuildMember, MessageFlags, ModalBuilder, type ModalSubmitInteraction,
   type RESTPostAPIChatInputApplicationCommandsJSONBody, type SendableChannels, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { syncMemberProfile } from './member-profile';
@@ -24,6 +24,10 @@ const LINK_BUTTON = 'lolbugi-link', LINK_MODAL = 'lolbugi-link-modal';
 const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase();
 // 롤부기 서버 운영진 채널 — 설정에서 바꿀 수 있다 (2026-12-23 박태진)
 const DEFAULT_OPS_CHANNEL = '1585072175080284272';
+// 새로 들어온 사람에게 회원 등록 버튼을 띄울 환영 채널 — 설정에서 바꿀 수 있다 (2026-12-24 박태진, 우선 테스트 채널)
+const DEFAULT_WELCOME_CHANNEL = '1585518154170372195';
+const APPLY_BUTTON = 'apply', APPLY_MODAL = 'apply-modal';
+const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
 const SITE = 'tj-labs.dev';
 
 /** 승률 막대 ▰▰▰▱▱ (10칸) */
@@ -48,6 +52,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     ],
   },
   { name: '계정연결', description: '내 롤 계정을 롤부기 회원 정보에 연결' },
+  { name: '회원등록', description: '롤부기 회원 등록 신청 (이름 · 롤 아이디 · 라인)' },
   { name: '사용법', description: '롤부기 내전봇 명령어 안내' },
   {
     name: '최근', description: '최근 내전 결과',
@@ -88,13 +93,21 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       envChannelId: this.config.get<string>('DISCORD_CHANNEL_ID') ?? '',
       resolvedChannelId: this.resolveChannelId() ?? '',
       opsChannelId: await this.opsChannelId(),
+      welcomeChannelId: await this.welcomeChannelId(),
+      memberIntent: this.memberIntent,
       hasToken: !!this.config.get<string>('DISCORD_BOT_TOKEN'),
       botReady: !!this.client?.isReady(),
     };
   }
 
-  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string }) {
+  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string; welcomeChannelId?: string }) {
     if (opts.opsChannelId !== undefined) await this.setOpsChannelId(opts.opsChannelId);
+    if (opts.welcomeChannelId !== undefined) {
+      const id = (opts.welcomeChannelId || '').trim();
+      if (id) await this.prisma.appSetting.upsert({ where: { key: 'discord.welcomeChannelId' }, create: { key: 'discord.welcomeChannelId', value: id }, update: { value: id } });
+      else await this.prisma.appSetting.deleteMany({ where: { key: 'discord.welcomeChannelId' } });
+      void this.recordBaseline().catch(() => undefined);
+    }
     if (opts.enabled !== undefined) {
       this.enabledOverride = opts.enabled;
       await this.prisma.appSetting.upsert({
@@ -130,8 +143,19 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
 
     const token = this.config.get<string>('DISCORD_BOT_TOKEN');
     if (!token) { this.logger.log('디스코드 봇 꺼짐 — DISCORD_BOT_TOKEN 이 없습니다'); return; }
-    const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+    this.start(token, true);
+  }
+
+  /** 서버 입장을 알 수 있는지 — 디스코드 개발자 포털에서 「Server Members Intent」를 켜야 true */
+  memberIntent = false;
+
+  // 입장 알림(GuildMembers)은 포털에서 켜야 받을 수 있다. 안 켜져 있으면 로그인이 거절되므로 그때는 빼고 다시 켠다
+  private start(token: string, withMembers: boolean) {
+    const intents = withMembers ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] : [GatewayIntentBits.Guilds];
+    const client = new Client({ intents });
     client.once(Events.ClientReady, async (c) => {
+      this.memberIntent = withMembers;
+      if (withMembers) void this.recordBaseline().catch((e) => this.logger.warn(`입장 기록 시작 실패: ${(e as Error).message}`));
       this.logger.log(`디스코드 봇 켜짐 — ${c.user.tag}`);
       try {
         const guild = this.config.get<string>('DISCORD_GUILD_ID');
@@ -147,6 +171,10 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     client.on(Events.InteractionCreate, (i) => {
       if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
       else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch(() => undefined);
+      else if (i.isChatInputCommand() && i.commandName === '회원등록') void i.showModal(this.applyModal()).catch(() => undefined);
+      else if (i.isButton() && i.customId.startsWith(`${APPLY_BUTTON}:`)) void this.applyButton(i).catch(() => undefined);
+      else if (i.isButton() && i.customId.startsWith('app:')) void this.handleApplicationButton(i).catch(() => undefined);
+      else if (i.isModalSubmit() && i.customId === APPLY_MODAL) void this.applySubmit(i);
       // 사용법은 물어본 사람에게만 보인다 (채널을 어지럽히지 않게)
       else if (i.isChatInputCommand() && i.commandName === '사용법') void i.reply({ embeds: [this.help()], flags: MessageFlags.Ephemeral }).catch(() => undefined);
       else if (i.isChatInputCommand()) void this.command(i);
@@ -154,10 +182,22 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       else if (i.isButton() && i.customId.startsWith('req:')) void this.handleAccessReqButton(i).catch(() => undefined);
       else if (i.isModalSubmit() && i.customId === LINK_MODAL) void this.linkSubmit(i);
     });
+    client.on(Events.GuildMemberAdd, (m) => void this.onJoin(m).catch((e) => this.logger.warn(`입장 처리 실패: ${(e as Error).message}`)));
+    client.on(Events.GuildMemberRemove, (m) => void this.onLeave(m).catch(() => undefined));
     client.on(Events.Error, (e) => this.logger.warn(`디스코드 오류: ${e.message}`));
     this.client = client;
     // 로그인 실패(토큰 오류·네트워크)로 API 전체가 죽지 않게 기다리지 않는다
-    client.login(token).catch((e) => { this.logger.warn(`디스코드 로그인 실패: ${(e as Error).message}`); this.client = null; });
+    client.login(token).catch((e) => {
+      const msg = (e as Error).message;
+      this.client = null;
+      if (withMembers && /disallowed intents/i.test(msg)) {
+        this.logger.warn('서버 입장 알림이 꺼져 있습니다 — 디스코드 개발자 포털 → Bot → Server Members Intent 를 켜면 신규 입장을 알 수 있어요. 입장 알림 없이 켭니다');
+        void client.destroy().catch(() => undefined);
+        this.start(token, false);
+        return;
+      }
+      this.logger.warn(`디스코드 로그인 실패: ${msg}`);
+    });
   }
 
   async onModuleDestroy() {
@@ -642,6 +682,208 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       await i.editReply({ content: kind === 'approve' ? '승인했어요' : '거절했어요' });
     } catch (e) {
       await i.editReply({ content: `처리하지 못했어요 — ${(e as Error).message}` }).catch(() => undefined);
+    }
+  }
+
+  // ───────── 신규 입장 · 회원 등록 신청 (2026-12-24 박태진) ─────────
+  // 디스코드는 「들어왔다」만 알려 주고 재입장 여부는 모른다 → 들어온 사람을 우리가 기록해 처음인지 가린다.
+  // 환영 채널에 그 사람을 부르는 글 + 회원 등록 버튼. 버튼은 채널 글이라 모두에게 보이지만 본인만 누를 수 있다.
+
+  private appHandler: {
+    apply: (input: { name: string; riotId: string; mainLane?: string | null; subLane?: string | null }, who: { id: string; name: string }) => Promise<{ name: string; riotId: string; soloTier: string | null }>;
+    approve: (id: number, actorId: number) => Promise<unknown>;
+    reject: (id: number, actorId: number, note?: string) => Promise<unknown>;
+  } | null = null;
+  setApplicationHandler(h: NonNullable<DiscordService['appHandler']>) {
+    this.appHandler = h;
+  }
+
+  private async welcomeChannelId(): Promise<string> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: 'discord.welcomeChannelId' } }).catch(() => null);
+    return row?.value || DEFAULT_WELCOME_CHANNEL;
+  }
+
+  private async welcomeChannel() {
+    if (!this.client?.isReady()) return null;
+    const ch = await this.client.channels.fetch(await this.welcomeChannelId()).catch(() => null);
+    return ch && ch.isSendable() && 'guild' in ch ? ch : null;
+  }
+
+  /** 기록을 시작할 때 이미 서버에 있던 사람은 「기존 인원」으로 — 이후 들어오는 사람만 신규로 잡힌다 */
+  private async recordBaseline() {
+    if (!this.memberIntent) return;
+    const ch = await this.welcomeChannel();
+    if (!ch) { this.logger.warn('환영 채널을 볼 수 없어 입장 기록을 시작하지 못했어요 — 봇이 그 서버·채널에 들어가 있는지 확인'); return; }
+    const guild = ch.guild;
+    if (await this.prisma.discordJoin.count({ where: { guildId: guild.id } })) return;
+    const members = await guild.members.fetch();
+    const now = new Date();
+    for (const m of members.values()) {
+      if (m.user.bot) continue;
+      const at = m.joinedAt ?? now;
+      await this.prisma.discordJoin.create({
+        data: { guildId: guild.id, userId: m.id, username: m.displayName || m.user.username, firstJoinedAt: at, lastJoinedAt: at, baseline: true },
+      }).catch(() => undefined);
+    }
+    this.logger.log(`입장 기록 시작 — ${guild.name} 기존 인원 ${members.filter((m) => !m.user.bot).size}명`);
+  }
+
+  private async onJoin(m: GuildMember) {
+    if (m.user.bot) return;
+    const ch = await this.welcomeChannel();
+    if (!ch || ch.guild.id !== m.guild.id) return; // 환영 채널이 있는 서버만
+    const name = m.displayName || m.user.username;
+    const prev = await this.prisma.discordJoin.findUnique({ where: { guildId_userId: { guildId: m.guild.id, userId: m.id } } });
+    const now = new Date();
+    const row = prev
+      ? await this.prisma.discordJoin.update({ where: { guildId_userId: { guildId: m.guild.id, userId: m.id } }, data: { username: name, lastJoinedAt: now, joinCount: { increment: 1 }, leftAt: null } })
+      : await this.prisma.discordJoin.create({ data: { guildId: m.guild.id, userId: m.id, username: name, firstJoinedAt: now, lastJoinedAt: now } });
+    const member = await this.prisma.member.findFirst({ where: { discordUserId: m.id }, select: { name: true, status: true } });
+    const first = !prev;
+
+    if (member && member.status !== 'LEFT') {
+      await ch.send({ content: `<@${m.id}> 다시 오신 걸 환영해요! (롤부기 회원 **${member.name}**)`, allowedMentions: { users: [m.id] } }).catch(() => undefined);
+    } else {
+      const embed = brand(new EmbedBuilder(), `버튼은 ${name} 님만 누를 수 있어요 · ${SITE}`)
+        .setColor(BRAND)
+        .setTitle(first ? '👋 롤부기에 오신 걸 환영해요!' : '👋 다시 오신 걸 환영해요!')
+        .setDescription('아래 **[롤부기 회원 등록]** 을 눌러 이름 · 롤 아이디 · 라인을 넣어 주세요.\n운영진이 확인하면 회원으로 등록되고, 내전 전적이 자동으로 쌓여요.');
+      const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`${APPLY_BUTTON}:${m.id}`).setLabel('롤부기 회원 등록').setStyle(ButtonStyle.Primary).setEmoji('📝'),
+      );
+      await ch.send({ content: `<@${m.id}>`, embeds: [embed], components: [row2], allowedMentions: { users: [m.id] } })
+        .catch((e) => this.logger.warn(`환영 글 실패: ${(e as Error).message}`));
+    }
+    const ops = await this.opsChannel();
+    await ops?.send(first
+      ? `🚪 **${name}** 님이 서버에 처음 들어왔어요${member ? ` (회원 ${member.name})` : ''}`
+      : `🚪 **${name}** 님이 다시 들어왔어요 (${row.joinCount}번째)${member ? ` · 회원 ${member.name}` : ''}`).catch(() => undefined);
+  }
+
+  private async onLeave(m: GuildMember | PartialGuildMember) {
+    await this.prisma.discordJoin.updateMany({ where: { guildId: m.guild.id, userId: m.id }, data: { leftAt: new Date() } });
+  }
+
+  private applyModal() {
+    const name = new TextInputBuilder().setCustomId('name').setLabel('이름 (소모임에서 쓰는 이름)').setPlaceholder('예: 홍길동')
+      .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20);
+    const riot = new TextInputBuilder().setCustomId('riot').setLabel('롤 아이디 (이름#태그)').setPlaceholder('예: 홍길동#KR1')
+      .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(40);
+    const lanes = new TextInputBuilder().setCustomId('lanes').setLabel('주 라인 / 부 라인 (선택)').setPlaceholder('예: 미드 / 탑  (탑·정글·미드·원딜·서폿)')
+      .setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(20);
+    return new ModalBuilder().setCustomId(APPLY_MODAL).setTitle('롤부기 회원 등록').addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(name),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(riot),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(lanes),
+    );
+  }
+
+  private async applyButton(i: import('discord.js').ButtonInteraction) {
+    const owner = i.customId.split(':')[1];
+    if (owner && owner !== i.user.id) {
+      return void i.reply({ content: '이 버튼은 환영받은 본인만 누를 수 있어요. 회원 등록은 `/회원등록` 으로 할 수 있어요.', flags: MessageFlags.Ephemeral });
+    }
+    await i.showModal(this.applyModal());
+  }
+
+  private async applySubmit(i: ModalSubmitInteraction) {
+    await i.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => undefined);
+    const say = (content: string) => i.editReply({ content }).catch(() => undefined);
+    if (!this.appHandler) return void say('잠시 뒤 다시 시도해 주세요.');
+    const [mainLane, subLane] = (i.fields.getTextInputValue('lanes') || '').split(/[\/,\s]+/).filter(Boolean);
+    try {
+      const r = await this.appHandler.apply(
+        { name: i.fields.getTextInputValue('name'), riotId: i.fields.getTextInputValue('riot'), mainLane, subLane },
+        { id: i.user.id, name: (i.member && 'displayName' in i.member ? i.member.displayName : null) || i.user.username },
+      );
+      await say(`📝 신청했어요! **${r.name}** · ${r.riotId}${r.soloTier ? ` · 솔랭 ${r.soloTier}` : ''}\n운영진이 확인하면 회원으로 등록되고 디스코드로 알려 드려요.`);
+    } catch (e) {
+      const res = (e as { response?: { message?: string | string[] } }).response;
+      const msg = Array.isArray(res?.message) ? res!.message[0] : res?.message ?? (e as Error).message;
+      await say(`등록하지 못했어요 — ${msg}`);
+    }
+  }
+
+  /** 새 신청을 운영진 채널에 — 승인/거절 버튼. 돌려준 값(채널ID:메시지ID)을 신청에 저장해 결과를 그 글에 단다 */
+  async notifyApplication(a: {
+    id: number; name: string; riotName: string; riotTag: string; soloTier: string | null; soloLp: number | null;
+    mainLane: string | null; subLane: string | null; source: string; discordUserId: string | null; sameName: boolean;
+  }): Promise<string | null> {
+    const ch = await this.opsChannel();
+    if (!ch) return null;
+    const lanes = [a.mainLane, a.subLane].filter(Boolean).map((l) => LANE_KR[l!] ?? l).join(' / ');
+    const embed = new EmbedBuilder()
+      .setTitle('📝 회원 등록 신청')
+      .setColor(a.sameName ? 0xef4444 : 0x22c55e)
+      .setDescription([
+        `**${a.name}**`,
+        `롤 아이디: \`${a.riotName}#${a.riotTag}\``,
+        `솔랭: ${a.soloTier ? `${a.soloTier}${a.soloLp != null ? ` ${a.soloLp}LP` : ''}` : '기록 없음'}`,
+        lanes ? `라인: ${lanes}` : null,
+        a.discordUserId ? `디스코드: <@${a.discordUserId}>` : '사이트 링크로 신청',
+        a.sameName ? '⚠️ **같은 이름의 회원이 이미 있어요 — 같은 사람인지 확인해 주세요**' : null,
+      ].filter(Boolean).join('\n'))
+      .setFooter({ text: `신청 #${a.id} · 승인은 운영진 누구나 · ${SITE}/lolbugi/admin/access-requests` });
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`app:approve:${a.id}`).setLabel('회원으로 등록').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`app:reject:${a.id}`).setLabel('거절').setStyle(ButtonStyle.Danger),
+    );
+    try {
+      const msg = await ch.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } });
+      return `${msg.channelId}:${msg.id}`;
+    } catch (e) {
+      this.logger.warn(`회원 등록 신청 알림 실패: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** 처리 결과 — 신청 글의 버튼을 내리고 답글로. 디스코드로 신청한 사람에게는 DM 도 */
+  async notifyApplicationResult(a: { opsMessage: string | null; discordUserId: string | null; name: string }, text: string, approved: boolean) {
+    if (!this.client?.isReady()) return;
+    let done = false;
+    if (a.opsMessage) {
+      const [channelId, messageId] = a.opsMessage.split(':');
+      const ch = await this.client.channels.fetch(channelId).catch(() => null);
+      const msg = ch && 'messages' in ch ? await ch.messages.fetch(messageId).catch(() => null) : null;
+      if (msg) {
+        await msg.edit({ components: [] }).catch(() => undefined);
+        done = !!(await msg.reply({ content: text, allowedMentions: { parse: [] } }).catch(() => null));
+      }
+    }
+    if (!done) await (await this.opsChannel())?.send({ content: text, allowedMentions: { parse: [] } }).catch(() => undefined);
+    if (a.discordUserId) {
+      await this.dm(a.discordUserId, new EmbedBuilder().setColor(approved ? 0x22c55e : 0x94a3b8)
+        .setTitle(approved ? '🎉 롤부기 회원으로 등록됐어요' : '롤부기 회원 등록 신청 결과')
+        .setDescription(approved
+          ? `**${a.name}** 님, 환영해요! 이제 내전 전적이 자동으로 쌓여요.\n\`/전적\` 으로 내 기록을 볼 수 있어요.`
+          : '이번 신청은 등록되지 않았어요. 궁금한 점은 운영진에게 물어봐 주세요.')
+        .setFooter({ text: SITE }));
+    }
+  }
+
+  /** 버튼: app:approve:ID / app:reject:ID — 디스코드 ID 를 등록한 운영진만 */
+  private async handleApplicationButton(i: import('discord.js').ButtonInteraction) {
+    const [, kind, raw] = i.customId.split(':');
+    const id = Number(raw);
+    if (!Number.isFinite(id) || !this.appHandler) return void i.reply({ content: '처리할 수 없는 신청입니다', flags: MessageFlags.Ephemeral });
+    const actor = await this.prisma.admin.findFirst({ where: { discordUserId: i.user.id, role: { in: ['ADMIN', 'SUPER'] } }, select: { id: true, name: true, username: true } });
+    if (!actor) {
+      return void i.reply({ content: '운영진 계정에 디스코드 사용자 ID 가 등록돼 있어야 여기서 처리할 수 있어요. 사이트의 「가입 요청 → 회원 등록」에서 처리해 주세요.', flags: MessageFlags.Ephemeral });
+    }
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      if (kind === 'approve') await this.appHandler.approve(id, actor.id);
+      else await this.appHandler.reject(id, actor.id, '디스코드에서 거절');
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: actor.id, actorName: actor.name || actor.username, actorRole: 'DISCORD', method: 'POST', path: `/discord/member-applications/${id}/${kind}`,
+          resource: 'member-applications', action: kind === 'approve' ? 'APPROVE' : 'REJECT', summary: `회원 등록 신청 #${id} ${kind === 'approve' ? '승인' : '거절'} (디스코드)`, statusCode: 200,
+        },
+      }).catch(() => undefined);
+      await i.editReply({ content: kind === 'approve' ? '회원으로 등록했어요' : '거절했어요' });
+    } catch (e) {
+      const res = (e as { response?: { message?: string } }).response;
+      await i.editReply({ content: `처리하지 못했어요 — ${res?.message ?? (e as Error).message}` }).catch(() => undefined);
     }
   }
 }

@@ -28,6 +28,8 @@ export type DiscordConfig = {
   envChannelId: string;
   resolvedChannelId: string;
   opsChannelId?: string;
+  welcomeChannelId?: string;
+  memberIntent?: boolean;
   hasToken: boolean;
   botReady: boolean;
 };
@@ -66,6 +68,7 @@ export default function SettingsClient({
     discordEnabled: initialDiscord?.enabled ?? true,
     discordChannel: initialDiscord?.channelId ?? '',
     opsChannel: initialDiscord?.opsChannelId ?? '',
+    welcomeChannel: initialDiscord?.welcomeChannelId ?? '',
   });
   const [base, setBase] = useState(makeBase);
   const [draft, setDraft] = useState(makeBase);
@@ -78,7 +81,7 @@ export default function SettingsClient({
     layout: draft.layout !== base.layout,
     start: draft.start !== base.start,
     session: draft.sessionDays !== base.sessionDays,
-    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel,
+    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel || draft.welcomeChannel !== base.welcomeChannel,
   };
   const dirtyCount = Object.values(changed).filter(Boolean).length;
 
@@ -121,7 +124,7 @@ export default function SettingsClient({
       if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
       if (changed.discord) {
         const updated = (await patch('/api/lolbugi/discord/config', {
-          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel,
+          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel, welcomeChannelId: draft.welcomeChannel,
         })) as DiscordConfig | null;
         if (updated) setDiscord(updated);
       }
@@ -193,6 +196,15 @@ export default function SettingsClient({
               <span className="mb-1 block text-xs text-muted-foreground">운영진 채널 ID · 가입 신청과 처리 결과</span>
               <input type="text" inputMode="numeric" placeholder="숫자 ID" value={draft.opsChannel}
                 onChange={(e) => set('opsChannel', e.target.value.trim())}
+                className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted-foreground">
+                환영 채널 ID · 새로 들어온 사람에게 회원 등록 버튼
+                {discord.memberIntent === false && <span className="text-amber-500"> · 입장 알림 꺼짐 (포털에서 Server Members Intent 를 켜 주세요)</span>}
+              </span>
+              <input type="text" inputMode="numeric" placeholder="숫자 ID" value={draft.welcomeChannel}
+                onChange={(e) => set('welcomeChannel', e.target.value.trim())}
                 className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm" />
             </label>
           </div>
