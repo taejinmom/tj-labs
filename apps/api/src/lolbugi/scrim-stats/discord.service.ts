@@ -28,6 +28,11 @@ const DEFAULT_OPS_CHANNEL = '1585072175080284272';
 const DEFAULT_WELCOME_CHANNEL = '1585518154170372195';
 const APPLY_BUTTON = 'apply', APPLY_MODAL = 'apply-modal';
 const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
+const LANE_CHOICES = Object.entries(LANE_KR).map(([value, name]) => ({ name, value }));
+const MBTI_CHOICES = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'INTP', 'ESTP', 'ESFP', 'ENFP', 'ENTP', 'ESTJ', 'ESFJ', 'ENFJ', 'ENTJ'].map((v) => ({ name: v, value: v }));
+const PEAK_TIERS = ['챌린저', '그랜드마스터', '마스터', ...['다이아', '에메랄드', '플래티넘', '골드', '실버', '브론즈', '아이언'].flatMap((b) => [1, 2, 3, 4].map((d) => `${b}${d}`))];
+// 둘 다 설정 화면 스위치 — 기본은 꺼짐 (2026-12-24 박태진)
+const WELCOME_KEY = 'discord.welcomeEnabled', APPLY_KEY = 'memberApply.enabled';
 const SITE = 'tj-labs.dev';
 
 /** 승률 막대 ▰▰▰▱▱ (10칸) */
@@ -52,7 +57,34 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     ],
   },
   { name: '계정연결', description: '내 롤 계정을 롤부기 회원 정보에 연결' },
-  { name: '회원등록', description: '롤부기 회원 등록 신청 (이름 · 롤 아이디 · 라인)' },
+  {
+    // 간편 = 바로 쓰는 최소 항목 / 정식 = 회원 정보 전부 (이미 회원이면 내 정보 채우기) — 2026-12-24 박태진
+    name: '회원등록', description: '롤부기 회원 등록 신청',
+    options: [
+      {
+        type: ApplicationCommandOptionType.Subcommand, name: '간편', description: '이름 · 롤 아이디 · 라인만 (현재 티어는 자동)',
+        options: [
+          { type: ApplicationCommandOptionType.String, name: '이름', description: '소모임에서 쓰는 이름', required: true, max_length: 20 },
+          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 (예: 홍길동#KR1)', required: true, max_length: 40 },
+          { type: ApplicationCommandOptionType.String, name: '주라인', description: '주 라인', choices: LANE_CHOICES },
+          { type: ApplicationCommandOptionType.String, name: '부라인', description: '부 라인', choices: LANE_CHOICES },
+        ],
+      },
+      {
+        type: ApplicationCommandOptionType.Subcommand, name: '정식', description: '회원 정보 전부 — 이미 회원이면 내 정보를 채워요',
+        options: [
+          { type: ApplicationCommandOptionType.String, name: '이름', description: '처음 등록할 때 필요 (회원은 비워도 돼요)', max_length: 20 },
+          { type: ApplicationCommandOptionType.String, name: '롤아이디', description: '이름#태그 — 처음 등록할 때 필요', max_length: 40 },
+          { type: ApplicationCommandOptionType.String, name: '주라인', description: '주 라인', choices: LANE_CHOICES },
+          { type: ApplicationCommandOptionType.String, name: '부라인', description: '부 라인', choices: LANE_CHOICES },
+          { type: ApplicationCommandOptionType.Integer, name: '출생연도', description: '예: 1995', min_value: 1950, max_value: 2020 },
+          { type: ApplicationCommandOptionType.String, name: '최고티어', description: '가장 높았던 티어 (치면 목록이 나와요)', autocomplete: true, max_length: 20 },
+          { type: ApplicationCommandOptionType.String, name: '거주지', description: '예: 서울 강남', max_length: 30 },
+          { type: ApplicationCommandOptionType.String, name: 'mbti', description: 'MBTI', choices: MBTI_CHOICES },
+        ],
+      },
+    ],
+  },
   { name: '사용법', description: '롤부기 내전봇 명령어 안내' },
   {
     name: '최근', description: '최근 내전 결과',
@@ -94,13 +126,26 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       resolvedChannelId: this.resolveChannelId() ?? '',
       opsChannelId: await this.opsChannelId(),
       welcomeChannelId: await this.welcomeChannelId(),
+      welcomeEnabled: await this.flag(WELCOME_KEY),
+      applyEnabled: await this.flag(APPLY_KEY),
       memberIntent: this.memberIntent,
       hasToken: !!this.config.get<string>('DISCORD_BOT_TOKEN'),
       botReady: !!this.client?.isReady(),
     };
   }
 
-  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string; welcomeChannelId?: string }) {
+  private async flag(key: string) {
+    const row = await this.prisma.appSetting.findUnique({ where: { key } }).catch(() => null);
+    return row?.value === 'true';
+  }
+
+  private async setFlag(key: string, on: boolean) {
+    await this.prisma.appSetting.upsert({ where: { key }, create: { key, value: String(on) }, update: { value: String(on) } });
+  }
+
+  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string; welcomeChannelId?: string; welcomeEnabled?: boolean; applyEnabled?: boolean }) {
+    if (opts.welcomeEnabled !== undefined) await this.setFlag(WELCOME_KEY, opts.welcomeEnabled);
+    if (opts.applyEnabled !== undefined) await this.setFlag(APPLY_KEY, opts.applyEnabled);
     if (opts.opsChannelId !== undefined) await this.setOpsChannelId(opts.opsChannelId);
     if (opts.welcomeChannelId !== undefined) {
       const id = (opts.welcomeChannelId || '').trim();
@@ -169,9 +214,10 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       }
     });
     client.on(Events.InteractionCreate, (i) => {
-      if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
+      if (i.isAutocomplete() && i.commandName === '회원등록') void this.peakAutocomplete(i).catch(() => undefined);
+      else if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
       else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch(() => undefined);
-      else if (i.isChatInputCommand() && i.commandName === '회원등록') void i.showModal(this.applyModal()).catch(() => undefined);
+      else if (i.isChatInputCommand() && i.commandName === '회원등록') void this.registerCommand(i);
       else if (i.isButton() && i.customId.startsWith(`${APPLY_BUTTON}:`)) void this.applyButton(i).catch(() => undefined);
       else if (i.isButton() && i.customId.startsWith('app:')) void this.handleApplicationButton(i).catch(() => undefined);
       else if (i.isModalSubmit() && i.customId === APPLY_MODAL) void this.applySubmit(i);
@@ -690,6 +736,11 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   // 환영 채널에 그 사람을 부르는 글 + 회원 등록 버튼. 버튼은 채널 글이라 모두에게 보이지만 본인만 누를 수 있다.
 
   private appHandler: {
+    enabled: () => Promise<boolean>;
+    full: (input: Record<string, string | number | null | undefined>, who: { id: string; name: string }) => Promise<
+      | { mode: 'applied'; name: string; riotId: string; soloTier: string | null }
+      | { mode: 'updated'; name: string; changes: string[]; ignored: (string | null)[] }
+    >;
     apply: (input: { name: string; riotId: string; mainLane?: string | null; subLane?: string | null }, who: { id: string; name: string }) => Promise<{ name: string; riotId: string; soloTier: string | null }>;
     approve: (id: number, actorId: number) => Promise<unknown>;
     reject: (id: number, actorId: number, note?: string) => Promise<unknown>;
@@ -740,6 +791,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       : await this.prisma.discordJoin.create({ data: { guildId: m.guild.id, userId: m.id, username: name, firstJoinedAt: now, lastJoinedAt: now } });
     const member = await this.prisma.member.findFirst({ where: { discordUserId: m.id }, select: { name: true, status: true } });
     const first = !prev;
+    if (!(await this.flag(WELCOME_KEY))) return; // 환영 글 꺼짐 — 입장 기록만 남긴다
 
     if (member && member.status !== 'LEFT') {
       await ch.send({ content: `<@${m.id}> 다시 오신 걸 환영해요! (롤부기 회원 **${member.name}**)`, allowedMentions: { users: [m.id] } }).catch(() => undefined);
@@ -783,7 +835,48 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     if (owner && owner !== i.user.id) {
       return void i.reply({ content: '이 버튼은 환영받은 본인만 누를 수 있어요. 회원 등록은 `/회원등록` 으로 할 수 있어요.', flags: MessageFlags.Ephemeral });
     }
+    if (!(await this.flag(APPLY_KEY))) return void i.reply({ content: '지금은 회원 등록 신청을 받지 않아요. 운영진에게 문의해 주세요.', flags: MessageFlags.Ephemeral });
     await i.showModal(this.applyModal());
+  }
+
+  private async peakAutocomplete(i: AutocompleteInteraction) {
+    const q = i.options.getFocused().trim();
+    await i.respond(PEAK_TIERS.filter((t) => !q || t.includes(q)).slice(0, 25).map((t) => ({ name: t, value: t })));
+  }
+
+  /** /회원등록 간편 · 정식 — 대답은 본인에게만 */
+  private async registerCommand(i: ChatInputCommandInteraction) {
+    await i.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => undefined);
+    const say = (content: string) => i.editReply({ content }).catch(() => undefined);
+    if (!this.appHandler) return void say('잠시 뒤 다시 시도해 주세요.');
+    const sub = i.options.getSubcommand();
+    const who = { id: i.user.id, name: (i.member && 'displayName' in i.member ? i.member.displayName : null) || i.user.username };
+    const input = {
+      name: i.options.getString('이름'), riotId: i.options.getString('롤아이디'),
+      mainLane: i.options.getString('주라인'), subLane: i.options.getString('부라인'),
+    };
+    try {
+      if (sub === '간편') {
+        const r = await this.appHandler.apply(input as { name: string; riotId: string }, who);
+        return void say(`📝 신청했어요! **${r.name}** · ${r.riotId}${r.soloTier ? ` · 솔랭 ${r.soloTier}` : ''}\n운영진이 확인하면 회원으로 등록되고 디스코드로 알려 드려요.\n나중에 \`/회원등록 정식\` 으로 나머지 정보를 채울 수 있어요.`);
+      }
+      const r = await this.appHandler.full({
+        ...input, birthYear: i.options.getInteger('출생연도'), peakTier: i.options.getString('최고티어'),
+        address: i.options.getString('거주지'), mbti: i.options.getString('mbti'),
+      }, who);
+      if (r.mode === 'applied') {
+        return void say(`📝 정식 신청했어요! **${r.name}** · ${r.riotId}${r.soloTier ? ` · 솔랭 ${r.soloTier}` : ''}\n운영진이 확인하면 회원으로 등록되고 디스코드로 알려 드려요.`);
+      }
+      const ignored = r.ignored.filter(Boolean);
+      await say([
+        r.changes.length ? `✅ **${r.name}** 님 정보를 채웠어요 — ${r.changes.join(' · ')}` : `**${r.name}** 님 정보는 이미 그대로예요. 바꿀 항목을 넣어 주세요.`,
+        ignored.length ? `ℹ️ ${ignored.join(' · ')}는 여기서 바꿀 수 없어요. 운영진에게 말해 주세요.` : null,
+      ].filter(Boolean).join('\n'));
+    } catch (e) {
+      const res = (e as { response?: { message?: string | string[] } }).response;
+      const msg = Array.isArray(res?.message) ? res!.message[0] : res?.message ?? (e as Error).message;
+      await say(`등록하지 못했어요 — ${msg}`);
+    }
   }
 
   private async applySubmit(i: ModalSubmitInteraction) {
@@ -808,18 +901,21 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   async notifyApplication(a: {
     id: number; name: string; riotName: string; riotTag: string; soloTier: string | null; soloLp: number | null;
     mainLane: string | null; subLane: string | null; source: string; discordUserId: string | null; sameName: boolean;
+    kind?: string; birthYear?: number | null; peakTier?: string | null; address?: string | null; mbti?: string | null;
   }): Promise<string | null> {
     const ch = await this.opsChannel();
     if (!ch) return null;
     const lanes = [a.mainLane, a.subLane].filter(Boolean).map((l) => LANE_KR[l!] ?? l).join(' / ');
     const embed = new EmbedBuilder()
-      .setTitle('📝 회원 등록 신청')
+      .setTitle(a.kind === 'FULL' ? '📝 회원 등록 신청 (정식)' : '📝 회원 등록 신청 (간편)')
       .setColor(a.sameName ? 0xef4444 : 0x22c55e)
       .setDescription([
         `**${a.name}**`,
         `롤 아이디: \`${a.riotName}#${a.riotTag}\``,
         `솔랭: ${a.soloTier ? `${a.soloTier}${a.soloLp != null ? ` ${a.soloLp}LP` : ''}` : '기록 없음'}`,
         lanes ? `라인: ${lanes}` : null,
+        a.peakTier ? `최고 티어: ${a.peakTier}` : null,
+        [a.birthYear ? `${a.birthYear}년생` : null, a.address, a.mbti].filter(Boolean).join(' · ') || null,
         a.discordUserId ? `디스코드: <@${a.discordUserId}>` : '사이트 링크로 신청',
         a.sameName ? '⚠️ **같은 이름의 회원이 이미 있어요 — 같은 사람인지 확인해 주세요**' : null,
       ].filter(Boolean).join('\n'))

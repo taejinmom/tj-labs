@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, HttpException, HttpStatus, Ip, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { IsOptional, IsString, Length } from 'class-validator';
+import { Body, Controller, Delete, Get, Headers, Put, HttpException, HttpStatus, Ip, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsInt, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -12,6 +12,14 @@ class ApplyDto {
   @IsString() @Length(3, 40) riotId!: string;
   @IsOptional() @IsString() mainLane?: string | null;
   @IsOptional() @IsString() subLane?: string | null;
+  @IsOptional() @IsInt() birthYear?: number | null;
+  @IsOptional() @IsString() @MaxLength(20) peakTier?: string | null;
+  @IsOptional() @IsString() @MaxLength(30) address?: string | null;
+  @IsOptional() @IsString() @MaxLength(4) mbti?: string | null;
+}
+
+class EnabledDto {
+  @IsBoolean() enabled!: boolean;
 }
 
 // 공개 신청은 아무나 부를 수 있다 — 같은 곳에서 10분에 8번까지 (장난 신청·딥롤 과호출 막기)
@@ -31,6 +39,12 @@ function limit(ip: string) {
 export class MemberApplicationsPublicController {
   constructor(private readonly svc: MemberApplicationsService) {}
 
+  /** /join 화면이 신청을 받는지 먼저 묻는다 */
+  @Get('status')
+  async status() {
+    return { enabled: await this.svc.isEnabled() };
+  }
+
   @Post()
   apply(@Body() dto: ApplyDto, @Ip() ip: string, @Headers('x-forwarded-for') xff?: string) {
     limit(xff?.split(',')[0]?.trim() || ip); // 웹 서버를 거쳐 오므로 원래 주소는 x-forwarded-for 첫 칸
@@ -48,6 +62,13 @@ export class MemberApplicationsController {
   @Get()
   findAll(@Query('status') status?: string) {
     return this.svc.findAll(status);
+  }
+
+  /** 신청 받기 켜기·끄기 — 최고관리자 (설정 화면) */
+  @Put('enabled')
+  @Roles('SUPER')
+  setEnabled(@Body() body: EnabledDto) {
+    return this.svc.setEnabled(body.enabled);
   }
 
   @Get('joins')

@@ -467,6 +467,11 @@ model MemberApplication {
   soloLp        Int?      @map("solo_lp")
   mainLane      String?   @map("main_lane")
   subLane       String?   @map("sub_lane")
+  kind          String    @default("SIMPLE")      // SIMPLE(간편) | FULL(정식)
+  birthYear     Int?      @map("birth_year")      // 정식 가입 항목
+  peakTier      String?   @map("peak_tier")
+  address       String?
+  mbti          String?
   source        String    @default("WEB")         // WEB | DISCORD
   discordUserId String?   @map("discord_user_id")
   discordName   String?   @map("discord_name")

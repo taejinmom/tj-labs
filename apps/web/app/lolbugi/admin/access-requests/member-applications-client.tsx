@@ -11,6 +11,7 @@ import { useAsk } from '@/components/ui/ask-dialog';
 export type MemberApplication = {
   id: number; name: string; riotName: string; riotTag: string; soloTier: string | null; soloLp: number | null;
   mainLane: string | null; subLane: string | null; source: string; discordName: string | null;
+  kind: string; birthYear: number | null; peakTier: string | null; address: string | null; mbti: string | null;
   status: string; note: string | null; memberId: number | null; requestedAt: string; respondedAt: string | null;
   sameName: boolean; linkedTo: string | null; respondedByName: string | null;
 };
@@ -66,7 +67,7 @@ export function MemberApplicationsView({ rows, isSuper }: { rows: MemberApplicat
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium">{r.name}</span>
                   <Tag tone={r.status === 'APPROVED' ? 'good' : r.status === 'REJECTED' ? 'bad' : 'mute'}>{label(r.status)}</Tag>
-                  <Tag>{r.source === 'DISCORD' ? '디스코드' : '링크'}</Tag>
+                  <Tag>{r.source === 'DISCORD' ? '디스코드' : '링크'} · {r.kind === 'FULL' ? '정식' : '간편'}</Tag>
                   {r.sameName && <Tag tone="bad">같은 이름 회원 있음</Tag>}
                   {r.linkedTo && <Tag tone="bad">계정이 {r.linkedTo} 에 연결됨</Tag>}
                 </div>
@@ -75,6 +76,11 @@ export function MemberApplicationsView({ rows, isSuper }: { rows: MemberApplicat
                   <span className="text-muted-foreground"> · {r.soloTier ? `${r.soloTier}${r.soloLp != null ? ` ${r.soloLp}LP` : ''}` : '솔랭 기록 없음'}</span>
                   {r.mainLane && <span className="text-muted-foreground"> · {[r.mainLane, r.subLane].filter(Boolean).map((l) => LANE[l!] ?? l).join(' / ')}</span>}
                 </div>
+                {(r.peakTier || r.birthYear || r.address || r.mbti) && (
+                  <div className="text-xs text-muted-foreground">
+                    {[r.peakTier ? `최고 ${r.peakTier}` : null, r.birthYear ? `${r.birthYear}년생` : null, r.address, r.mbti].filter(Boolean).join(' · ')}
+                  </div>
+                )}
                 <div className="text-xs text-muted-foreground">
                   {fmtDateTime(r.requestedAt)}{r.discordName ? ` · 디스코드 ${r.discordName}` : ''}
                   {r.respondedByName && r.respondedAt ? ` · ${r.respondedByName} ${label(r.status)} ${fmtDateTime(r.respondedAt)}` : ''}

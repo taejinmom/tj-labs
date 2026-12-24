@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,10 @@ const LANES = [
   { value: 'TOP', label: '탑' }, { value: 'JUNGLE', label: '정글' }, { value: 'MID', label: '미드' },
   { value: 'BOT', label: '원딜' }, { value: 'SUPPORT', label: '서폿' },
 ];
+
+const PEAKS = ['챌린저', '그랜드마스터', '마스터', ...['다이아', '에메랄드', '플래티넘', '골드', '실버', '브론즈', '아이언'].flatMap((b) => [1, 2, 3, 4].map((d) => `${b}${d}`))];
+const MBTIS = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'INTP', 'ESTP', 'ESFP', 'ENFP', 'ENTP', 'ESTJ', 'ESFJ', 'ENFJ', 'ENTJ'];
+const selectCls = 'h-8 w-full rounded-md border border-input bg-background px-3 text-sm';
 
 function LanePick({ value, onChange, exclude, label }: { value: string; onChange: (v: string) => void; exclude?: string; label: string }) {
   return (
@@ -41,6 +45,15 @@ export default function JoinPage() {
   const [riotId, setRiotId] = useState('');
   const [mainLane, setMainLane] = useState('');
   const [subLane, setSubLane] = useState('');
+  const [more, setMore] = useState(false);
+  const [birthYear, setBirthYear] = useState('');
+  const [peakTier, setPeakTier] = useState('');
+  const [address, setAddress] = useState('');
+  const [mbti, setMbti] = useState('');
+  const [open, setOpen] = useState<boolean | null>(null);
+  useEffect(() => {
+    fetch('/api/member-applications/public/status').then((r) => (r.ok ? r.json() : { enabled: false })).then((x) => setOpen(!!x.enabled)).catch(() => setOpen(false));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ name: string; riotId: string; soloTier: string | null } | null>(null);
 
@@ -52,7 +65,10 @@ export default function JoinPage() {
       const res = await fetch('/api/member-applications/public', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), riotId: riotId.trim(), mainLane: mainLane || null, subLane: subLane || null }),
+        body: JSON.stringify({
+          name: name.trim(), riotId: riotId.trim(), mainLane: mainLane || null, subLane: subLane || null,
+          ...(more ? { birthYear: birthYear ? Number(birthYear) : null, peakTier: peakTier || null, address: address.trim() || null, mbti: mbti || null } : {}),
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -67,6 +83,19 @@ export default function JoinPage() {
       setBusy(false);
     }
   };
+
+  if (open === false) {
+    return (
+      <main className="mx-auto max-w-md px-4 py-10">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" /> 롤부기 회원 등록</CardTitle>
+            <CardDescription>지금은 회원 등록 신청을 받지 않아요. 운영진에게 문의해 주세요.</CardDescription>
+          </CardHeader>
+        </Card>
+      </main>
+    );
+  }
 
   if (done) {
     return (
@@ -104,9 +133,38 @@ export default function JoinPage() {
             </div>
             <LanePick label="주 라인 (선택)" value={mainLane} onChange={(v) => { setMainLane(v); if (v && v === subLane) setSubLane(''); }} />
             {mainLane && <LanePick label="부 라인 (선택)" value={subLane} onChange={setSubLane} exclude={mainLane} />}
+            <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} className="min-h-10 text-sm text-muted-foreground underline-offset-4 hover:underline">
+              {more ? '− 추가 정보 접기' : '+ 추가 정보 입력 (선택) — 출생연도 · 최고 티어 · 거주지 · MBTI'}
+            </button>
+            {more && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="birth">출생연도</Label>
+                  <Input id="birth" inputMode="numeric" placeholder="예: 1995" maxLength={4} value={birthYear} onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, ''))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="peak">최고 티어</Label>
+                  <select id="peak" value={peakTier} onChange={(e) => setPeakTier(e.target.value)} className={selectCls}>
+                    <option value="">선택 안 함</option>
+                    {PEAKS.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="addr">거주지</Label>
+                  <Input id="addr" placeholder="예: 서울 강남" maxLength={30} value={address} onChange={(e) => setAddress(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="mbti">MBTI</Label>
+                  <select id="mbti" value={mbti} onChange={(e) => setMbti(e.target.value)} className={selectCls}>
+                    <option value="">선택 안 함</option>
+                    {MBTIS.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
           </CardContent>
           <CardFooter className="justify-end">
-            <Button type="submit" disabled={busy} className="min-h-10">{busy ? '확인 중...' : '신청하기'}</Button>
+            <Button type="submit" disabled={busy || open !== true} className="min-h-10">{busy ? '확인 중...' : '신청하기'}</Button>
           </CardFooter>
         </form>
       </Card>

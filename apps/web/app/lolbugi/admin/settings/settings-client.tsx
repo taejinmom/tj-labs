@@ -30,6 +30,8 @@ export type DiscordConfig = {
   opsChannelId?: string;
   welcomeChannelId?: string;
   memberIntent?: boolean;
+  welcomeEnabled?: boolean;
+  applyEnabled?: boolean;
   hasToken: boolean;
   botReady: boolean;
 };
@@ -69,6 +71,8 @@ export default function SettingsClient({
     discordChannel: initialDiscord?.channelId ?? '',
     opsChannel: initialDiscord?.opsChannelId ?? '',
     welcomeChannel: initialDiscord?.welcomeChannelId ?? '',
+    welcomeEnabled: initialDiscord?.welcomeEnabled ?? false,
+    applyEnabled: initialDiscord?.applyEnabled ?? false,
   });
   const [base, setBase] = useState(makeBase);
   const [draft, setDraft] = useState(makeBase);
@@ -81,7 +85,7 @@ export default function SettingsClient({
     layout: draft.layout !== base.layout,
     start: draft.start !== base.start,
     session: draft.sessionDays !== base.sessionDays,
-    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel || draft.welcomeChannel !== base.welcomeChannel,
+    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel || draft.welcomeChannel !== base.welcomeChannel || draft.welcomeEnabled !== base.welcomeEnabled || draft.applyEnabled !== base.applyEnabled,
   };
   const dirtyCount = Object.values(changed).filter(Boolean).length;
 
@@ -124,7 +128,7 @@ export default function SettingsClient({
       if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
       if (changed.discord) {
         const updated = (await patch('/api/lolbugi/discord/config', {
-          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel, welcomeChannelId: draft.welcomeChannel,
+          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel, welcomeChannelId: draft.welcomeChannel, welcomeEnabled: draft.welcomeEnabled, applyEnabled: draft.applyEnabled,
         })) as DiscordConfig | null;
         if (updated) setDiscord(updated);
       }
@@ -185,6 +189,21 @@ export default function SettingsClient({
               <span className={`h-5 w-5 rounded-full bg-background shadow transition-transform ${draft.discordEnabled ? 'translate-x-8' : 'translate-x-1'}`} />
             </button>
           </div>
+          {([
+            ['applyEnabled', '회원 등록 신청 받기', '켜면 /join 링크와 디스코드 /회원등록 · 환영 버튼으로 신청을 받아요', false],
+            ['welcomeEnabled', '신규 입장 환영 글', '켜면 서버에 새로 들어온 사람에게 환영 채널에서 회원 등록 버튼을 띄워요 (입장 기록은 꺼도 남아요)', !discord.hasToken],
+          ] as const).map(([key, title, desc, off]) => (
+            <div key={key} className="mb-3 flex items-center justify-between gap-3 rounded border border-border p-3">
+              <div>
+                <div className="text-sm font-medium">{title}</div>
+                <div className="text-xs text-muted-foreground">{desc}</div>
+              </div>
+              <button type="button" disabled={off} onClick={() => set(key, !draft[key])} aria-pressed={draft[key]} aria-label={title}
+                className={`inline-flex h-7 w-14 shrink-0 items-center rounded-full transition-colors ${draft[key] ? 'bg-emerald-500' : 'bg-muted'} disabled:opacity-40`}>
+                <span className={`h-5 w-5 rounded-full bg-background shadow transition-transform ${draft[key] ? 'translate-x-8' : 'translate-x-1'}`} />
+              </button>
+            </div>
+          ))}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">내전 알림 채널 ID{discord.envChannelId && !draft.discordChannel ? ` · 비우면 ${discord.envChannelId}` : ''}</span>

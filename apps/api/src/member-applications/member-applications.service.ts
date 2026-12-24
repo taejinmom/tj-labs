@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DiscordService } from '../lolbugi/scrim-stats/discord.service';
 import { DeeplolClient } from '../lolbugi/scrim-stats/deeplol.client';
 import { syncMemberProfile } from '../lolbugi/scrim-stats/member-profile';
+import { tierScore } from '../lolbugi/scrim-stats/tier';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // 롤부기 회원 등록 신청 — 본인이 공개 링크(/join)나 디스코드 버튼으로 넣고, 운영진이 사이트·디스코드에서 승인한다 (2026-12-24 박태진)
@@ -20,9 +21,17 @@ export const parseLane = (s?: string | null) => {
   return LANE_WORDS[v] ?? (LANES as readonly string[]).find((l) => l.toLowerCase() === v);
 };
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
+export const MBTI = /^[EI][NS][TF][JP]$/;
+const LANE_KR: Record<string, string> = { TOP: '탑', JUNGLE: '정글', MID: '미드', BOT: '원딜', SUPPORT: '서폿' };
+const APPLY_KEY = 'memberApply.enabled';
 
-export type ApplyInput = { name: string; riotId: string; mainLane?: string | null; subLane?: string | null };
+// 간편 = 이름 · 롤 아이디 · 라인 / 정식 = 간편 + 출생연도 · 최고 티어 · 거주지 · MBTI (소개글·단톡방 여부는 받지 않음)
+export type ApplyInput = {
+  name?: string | null; riotId?: string | null; mainLane?: string | null; subLane?: string | null;
+  birthYear?: number | null; peakTier?: string | null; address?: string | null; mbti?: string | null;
+};
 type DiscordWho = { id: string; name: string };
+type Extras = { birthYear?: number; peakTier?: string; address?: string; mbti?: string };
 
 @Injectable()
 export class MemberApplicationsService implements OnModuleInit {
@@ -36,7 +45,9 @@ export class MemberApplicationsService implements OnModuleInit {
 
   onModuleInit() {
     this.discord.setApplicationHandler({
+      enabled: () => this.isEnabled(),
       apply: (input, who) => this.apply(input, 'DISCORD', who),
+      full: (input, who) => this.fullFromDiscord(input, who),
       approve: (id, actorId) => this.approve(id, actorId),
       reject: (id, actorId, note) => this.reject(id, actorId, note),
     });
@@ -45,6 +56,92 @@ export class MemberApplicationsService implements OnModuleInit {
   private async actorName(id: number) {
     const a = await this.prisma.admin.findFirst({ where: { id, deletedAt: undefined }, select: { name: true, username: true } });
     return a?.name || a?.username || '알 수 없음';
+  }
+
+  /** 회원 등록 신청을 받는지 — 설정 화면 스위치, 기본은 안 받음 (2026-12-24 박태진) */
+  async isEnabled() {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: APPLY_KEY } }).catch(() => null);
+    return row?.value === 'true';
+  }
+
+  async setEnabled(on: boolean) {
+    await this.prisma.appSetting.upsert({ where: { key: APPLY_KEY }, create: { key: APPLY_KEY, value: String(on) }, update: { value: String(on) } });
+    return { enabled: on };
+  }
+
+  /** 정식 항목 검사 — 넣은 것만 돌려준다 */
+  private extras(input: ApplyInput): Extras {
+    const out: Extras = {};
+    if (input.birthYear != null && String(input.birthYear) !== '') {
+      const y = Number(input.birthYear), max = new Date().getFullYear() - 10;
+      if (!Number.isInteger(y) || y < 1950 || y > max) throw new BadRequestException(`출생연도는 1950~${max} 사이 숫자로 넣어 주세요`);
+      out.birthYear = y;
+    }
+    const peak = input.peakTier?.trim();
+    if (peak) {
+      if (tierScore(peak) == null) throw new BadRequestException('최고 티어를 목록에서 골라 주세요 (예: 다이아2, 마스터)');
+      out.peakTier = peak;
+    }
+    const addr = input.address?.trim();
+    if (addr) {
+      if (addr.length > 30) throw new BadRequestException('거주지는 30자 안으로 넣어 주세요');
+      out.address = addr;
+    }
+    const mbti = input.mbti?.trim().toUpperCase();
+    if (mbti) {
+      if (!MBTI.test(mbti)) throw new BadRequestException('MBTI 는 ENFP 처럼 네 글자로 넣어 주세요');
+      out.mbti = mbti;
+    }
+    return out;
+  }
+
+  private lanes(input: ApplyInput) {
+    const mainLane = input.mainLane ? parseLane(input.mainLane) : undefined;
+    const subLane = input.subLane ? parseLane(input.subLane) : undefined;
+    if (input.mainLane && !mainLane) throw new BadRequestException('주 라인은 탑·정글·미드·원딜·서폿 중에서 골라 주세요');
+    if (input.subLane && !subLane) throw new BadRequestException('부 라인은 탑·정글·미드·원딜·서폿 중에서 골라 주세요');
+    return { mainLane, subLane: subLane && subLane !== mainLane ? subLane : undefined };
+  }
+
+  /**
+   * 디스코드 /회원등록 정식 — 이미 회원이면 승인 없이 내 정보를 채우고 운영진 채널에 알린다.
+   * 이름 · 롤 아이디는 여기서 바꾸지 않는다 (남의 계정으로 바꿔치기 방지 — 운영진에게 요청)
+   */
+  async fullFromDiscord(input: ApplyInput, who: DiscordWho) {
+    const member = await this.prisma.member.findFirst({
+      where: { discordUserId: who.id, status: { not: 'LEFT' } },
+      select: { id: true, name: true, mainLane: true, subLane: true, birthYear: true, peakTier: true, address: true, mbti: true },
+    });
+    if (!member) return { mode: 'applied' as const, ...(await this.apply(input, 'DISCORD', who, 'FULL')) };
+    if (!(await this.isEnabled())) throw new ForbiddenException('지금은 회원 정보를 받지 않아요');
+
+    const ex = this.extras(input);
+    const ln = this.lanes(input);
+    const data: Record<string, string | number> = {};
+    const changes: string[] = [];
+    const put = (key: keyof typeof member, label: string, v: string | number | undefined, show = (x: string | number) => String(x)) => {
+      if (v === undefined || member[key] === v) return;
+      data[key] = v;
+      changes.push(`${label} ${member[key] != null ? `${show(member[key] as string | number)} → ` : ''}${show(v)}`);
+    };
+    put('mainLane', '주 라인', ln.mainLane, (x) => LANE_KR[x as string] ?? String(x));
+    put('subLane', '부 라인', ln.subLane, (x) => LANE_KR[x as string] ?? String(x));
+    put('birthYear', '출생연도', ex.birthYear);
+    put('peakTier', '최고 티어', ex.peakTier);
+    put('address', '거주지', ex.address);
+    put('mbti', 'MBTI', ex.mbti);
+    if (changes.length) {
+      await this.prisma.member.update({ where: { id: member.id }, data });
+      await this.prisma.auditLog.create({
+        data: {
+          actorName: `디스코드 ${who.name}`, actorRole: 'DISCORD', method: 'PATCH', path: `/discord/members/${member.id}`,
+          resource: 'members', action: 'UPDATE', summary: `회원 · ${member.name} 본인이 정보 채움 — ${changes.join(', ')}`, statusCode: 200,
+        },
+      }).catch(() => undefined);
+      void this.discord.notifyOps(`📝 **${member.name}** 님이 디스코드에서 정보를 채웠어요 — ${changes.join(' · ')}`);
+    }
+    const ignored = [input.name?.trim() && input.name.trim() !== member.name ? '이름' : null, input.riotId?.trim() ? '롤 아이디' : null].filter(Boolean);
+    return { mode: 'updated' as const, name: member.name, changes, ignored };
   }
 
   /** 롤 아이디 확인 — 딥롤에서 찾고 솔랭 티어까지 */
@@ -63,13 +160,14 @@ export class MemberApplicationsService implements OnModuleInit {
     return { ...acc, soloTier: rank ? `${rank.tier} ${ROMAN[rank.division] ?? 'IV'}` : null, soloLp: rank?.lp ?? null };
   }
 
-  async apply(input: ApplyInput, source: 'WEB' | 'DISCORD', who?: DiscordWho) {
+  async apply(input: ApplyInput, source: 'WEB' | 'DISCORD', who?: DiscordWho, kind?: 'SIMPLE' | 'FULL') {
+    if (!(await this.isEnabled())) throw new ForbiddenException('지금은 회원 등록 신청을 받지 않아요. 운영진에게 문의해 주세요');
     const name = (input.name ?? '').trim();
     if (!name || name.length > 20) throw new BadRequestException('이름을 1~20자로 넣어 주세요');
-    const mainLane = input.mainLane ? parseLane(input.mainLane) : undefined;
-    const subLane = input.subLane ? parseLane(input.subLane) : undefined;
-    if (input.mainLane && !mainLane) throw new BadRequestException('주 라인은 탑·정글·미드·원딜·서폿 중에서 골라 주세요');
-    if (input.subLane && !subLane) throw new BadRequestException('부 라인은 탑·정글·미드·원딜·서폿 중에서 골라 주세요');
+    if (!input.riotId?.trim()) throw new BadRequestException('롤 아이디를 「이름#태그」 형식으로 넣어 주세요 (예: 홍길동#KR1)');
+    const { mainLane, subLane } = this.lanes(input);
+    const ex = this.extras(input);
+    const isFull = kind === 'FULL' || Object.keys(ex).length > 0;
 
     const acc = await this.lookup(input.riotId);
     const linked = await this.prisma.lolAccount.findUnique({ where: { puuid: acc.puuid }, select: { member: { select: { name: true, status: true, deletedAt: true } } } });
@@ -84,7 +182,7 @@ export class MemberApplicationsService implements OnModuleInit {
     const row = await this.prisma.memberApplication.create({
       data: {
         name, riotName: acc.riotName, riotTag: acc.riotTag, puuid: acc.puuid, soloTier: acc.soloTier, soloLp: acc.soloLp,
-        mainLane, subLane: subLane && subLane !== mainLane ? subLane : undefined, source, discordUserId: who?.id, discordName: who?.name,
+        mainLane, subLane, ...ex, kind: isFull ? 'FULL' : 'SIMPLE', source, discordUserId: who?.id, discordName: who?.name,
       },
     });
     const sameName = await this.prisma.member.findFirst({ where: { name, status: { not: 'LEFT' } }, select: { id: true } });
@@ -137,7 +235,10 @@ export class MemberApplicationsService implements OnModuleInit {
         throw new ConflictException(`이 롤 계정은 이미 ${acc.member.name} 회원에 연결돼 있어요`);
       }
       const m = await tx.member.create({
-        data: { name: app.name, lolId, mainLane: app.mainLane, subLane: app.subLane, discordUserId: app.discordUserId },
+        data: {
+          name: app.name, lolId, mainLane: app.mainLane, subLane: app.subLane, discordUserId: app.discordUserId,
+          birthYear: app.birthYear, peakTier: app.peakTier, address: app.address, mbti: app.mbti,
+        },
       });
       if (app.puuid) {
         await tx.lolAccount.upsert({
