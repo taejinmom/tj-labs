@@ -33,6 +33,8 @@ const MBTI_CHOICES = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'I
 const PEAK_TIERS = ['챌린저', '그랜드마스터', '마스터', ...['다이아', '에메랄드', '플래티넘', '골드', '실버', '브론즈', '아이언'].flatMap((b) => [1, 2, 3, 4].map((d) => `${b}${d}`))];
 // 둘 다 설정 화면 스위치 — 기본은 꺼짐 (2026-12-24 박태진)
 const WELCOME_KEY = 'discord.welcomeEnabled', APPLY_KEY = 'memberApply.enabled';
+// 서버에 들어오면 바로 「모임원」 역할 — 기본 켜짐 (2026-12-24 박태진)
+const JOIN_ROLE_KEY = 'discord.joinRoleEnabled';
 // 승인되면 주는 디스코드 역할 — 롤부기 서버 「모임원」. 설정 discord.memberRoleId 로 바꿀 수 있다 (2026-12-24 박태진)
 const DEFAULT_MEMBER_ROLE = '1543903552437616680';
 const SITE = 'tj-labs.dev';
@@ -130,22 +132,24 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       welcomeChannelId: await this.welcomeChannelId(),
       welcomeEnabled: await this.flag(WELCOME_KEY),
       applyEnabled: await this.flag(APPLY_KEY),
+      joinRoleEnabled: await this.flag(JOIN_ROLE_KEY, true),
       memberIntent: this.memberIntent,
       hasToken: !!this.config.get<string>('DISCORD_BOT_TOKEN'),
       botReady: !!this.client?.isReady(),
     };
   }
 
-  private async flag(key: string) {
+  private async flag(key: string, fallback = false) {
     const row = await this.prisma.appSetting.findUnique({ where: { key } }).catch(() => null);
-    return row?.value === 'true';
+    return row ? row.value === 'true' : fallback;
   }
 
   private async setFlag(key: string, on: boolean) {
     await this.prisma.appSetting.upsert({ where: { key }, create: { key, value: String(on) }, update: { value: String(on) } });
   }
 
-  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string; welcomeChannelId?: string; welcomeEnabled?: boolean; applyEnabled?: boolean }) {
+  async updateConfig(opts: { enabled?: boolean; channelId?: string; opsChannelId?: string; welcomeChannelId?: string; welcomeEnabled?: boolean; applyEnabled?: boolean; joinRoleEnabled?: boolean }) {
+    if (opts.joinRoleEnabled !== undefined) await this.setFlag(JOIN_ROLE_KEY, opts.joinRoleEnabled);
     if (opts.welcomeEnabled !== undefined) await this.setFlag(WELCOME_KEY, opts.welcomeEnabled);
     if (opts.applyEnabled !== undefined) await this.setFlag(APPLY_KEY, opts.applyEnabled);
     if (opts.opsChannelId !== undefined) await this.setOpsChannelId(opts.opsChannelId);
@@ -795,7 +799,13 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       : await this.prisma.discordJoin.create({ data: { guildId: m.guild.id, userId: m.id, username: name, firstJoinedAt: now, lastJoinedAt: now } });
     const member = await this.prisma.member.findFirst({ where: { discordUserId: m.id }, select: { name: true, status: true } });
     const first = !prev;
-    if (!(await this.flag(WELCOME_KEY))) return; // 환영 글 꺼짐 — 입장 기록만 남긴다
+    const roleNote = (await this.flag(JOIN_ROLE_KEY, true)) ? await this.grantMemberRole(m.id) : null;
+    if (roleNote?.startsWith('⚠️')) this.logger.warn(`입장 모임원 부여: ${roleNote}`);
+    if (!(await this.flag(WELCOME_KEY))) {
+      // 환영 글 꺼짐 — 입장 기록만. 역할을 못 줬으면 운영진은 알아야 한다
+      if (roleNote?.startsWith('⚠️')) await (await this.opsChannel())?.send(`${name} 님 입장 — ${roleNote}`).catch(() => undefined);
+      return;
+    }
 
     if (member && member.status !== 'LEFT') {
       await ch.send({ content: `<@${m.id}> 다시 오신 걸 환영해요! (롤부기 회원 **${member.name}**)`, allowedMentions: { users: [m.id] } }).catch(() => undefined);
@@ -812,8 +822,8 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     }
     const ops = await this.opsChannel();
     await ops?.send(first
-      ? `🚪 **${name}** 님이 서버에 처음 들어왔어요${member ? ` (회원 ${member.name})` : ''}`
-      : `🚪 **${name}** 님이 다시 들어왔어요 (${row.joinCount}번째)${member ? ` · 회원 ${member.name}` : ''}`).catch(() => undefined);
+      ? `🚪 **${name}** 님이 서버에 처음 들어왔어요${member ? ` (회원 ${member.name})` : ''}${roleNote ? `\n${roleNote}` : ''}`
+      : `🚪 **${name}** 님이 다시 들어왔어요 (${row.joinCount}번째)${member ? ` · 회원 ${member.name}` : ''}${roleNote ? `\n${roleNote}` : ''}`).catch(() => undefined);
   }
 
   private async onLeave(m: GuildMember | PartialGuildMember) {

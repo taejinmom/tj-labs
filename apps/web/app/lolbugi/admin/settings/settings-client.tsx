@@ -32,6 +32,7 @@ export type DiscordConfig = {
   memberIntent?: boolean;
   welcomeEnabled?: boolean;
   applyEnabled?: boolean;
+  joinRoleEnabled?: boolean;
   hasToken: boolean;
   botReady: boolean;
 };
@@ -73,6 +74,7 @@ export default function SettingsClient({
     welcomeChannel: initialDiscord?.welcomeChannelId ?? '',
     welcomeEnabled: initialDiscord?.welcomeEnabled ?? false,
     applyEnabled: initialDiscord?.applyEnabled ?? false,
+    joinRoleEnabled: initialDiscord?.joinRoleEnabled ?? true,
   });
   const [base, setBase] = useState(makeBase);
   const [draft, setDraft] = useState(makeBase);
@@ -85,7 +87,7 @@ export default function SettingsClient({
     layout: draft.layout !== base.layout,
     start: draft.start !== base.start,
     session: draft.sessionDays !== base.sessionDays,
-    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel || draft.welcomeChannel !== base.welcomeChannel || draft.welcomeEnabled !== base.welcomeEnabled || draft.applyEnabled !== base.applyEnabled,
+    discord: draft.discordEnabled !== base.discordEnabled || draft.discordChannel !== base.discordChannel || draft.opsChannel !== base.opsChannel || draft.welcomeChannel !== base.welcomeChannel || draft.welcomeEnabled !== base.welcomeEnabled || draft.applyEnabled !== base.applyEnabled || draft.joinRoleEnabled !== base.joinRoleEnabled,
   };
   const dirtyCount = Object.values(changed).filter(Boolean).length;
 
@@ -128,7 +130,7 @@ export default function SettingsClient({
       if (changed.session) await patch('/api/settings/session-days', { days: draft.sessionDays });
       if (changed.discord) {
         const updated = (await patch('/api/lolbugi/discord/config', {
-          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel, welcomeChannelId: draft.welcomeChannel, welcomeEnabled: draft.welcomeEnabled, applyEnabled: draft.applyEnabled,
+          enabled: draft.discordEnabled, channelId: draft.discordChannel, opsChannelId: draft.opsChannel, welcomeChannelId: draft.welcomeChannel, welcomeEnabled: draft.welcomeEnabled, applyEnabled: draft.applyEnabled, joinRoleEnabled: draft.joinRoleEnabled,
         })) as DiscordConfig | null;
         if (updated) setDiscord(updated);
       }
@@ -191,6 +193,7 @@ export default function SettingsClient({
           </div>
           {([
             ['applyEnabled', '회원 등록 신청 받기', '켜면 /join 링크와 디스코드 /회원등록 · 환영 버튼으로 신청을 받아요', false],
+            ['joinRoleEnabled', '입장하면 모임원 역할 주기', '서버에 들어오는 순간 「모임원」 역할을 줘요 (봇 역할이 모임원보다 위에 있어야 해요)', !discord.hasToken],
             ['welcomeEnabled', '신규 입장 환영 글', '켜면 서버에 새로 들어온 사람에게 환영 채널에서 회원 등록 버튼을 띄워요 (입장 기록은 꺼도 남아요)', !discord.hasToken],
           ] as const).map(([key, title, desc, off]) => (
             <div key={key} className="mb-3 flex items-center justify-between gap-3 rounded border border-border p-3">
