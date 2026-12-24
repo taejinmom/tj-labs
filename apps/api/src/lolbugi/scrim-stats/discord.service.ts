@@ -216,10 +216,10 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     client.on(Events.InteractionCreate, (i) => {
       if (i.isAutocomplete() && i.commandName === '회원등록') void this.peakAutocomplete(i).catch(() => undefined);
       else if (i.isAutocomplete()) void this.autocomplete(i).catch(() => undefined);
-      else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch(() => undefined);
+      else if (i.isChatInputCommand() && i.commandName === '계정연결') void i.showModal(this.linkModal()).catch((e) => this.logger.warn(`계정연결 입력창 실패: ${(e as Error).message}`));
       else if (i.isChatInputCommand() && i.commandName === '회원등록') void this.registerCommand(i);
-      else if (i.isButton() && i.customId.startsWith(`${APPLY_BUTTON}:`)) void this.applyButton(i).catch(() => undefined);
-      else if (i.isButton() && i.customId.startsWith('app:')) void this.handleApplicationButton(i).catch(() => undefined);
+      else if (i.isButton() && i.customId.startsWith(`${APPLY_BUTTON}:`)) void this.applyButton(i).catch((e) => this.logger.warn(`회원 등록 버튼 실패: ${(e as Error).message}`));
+      else if (i.isButton() && i.customId.startsWith('app:')) void this.handleApplicationButton(i).catch((e) => this.logger.warn(`신청 승인 버튼 실패: ${(e as Error).message}`));
       else if (i.isModalSubmit() && i.customId === APPLY_MODAL) void this.applySubmit(i);
       // 사용법은 물어본 사람에게만 보인다 (채널을 어지럽히지 않게)
       else if (i.isChatInputCommand() && i.commandName === '사용법') void i.reply({ embeds: [this.help()], flags: MessageFlags.Ephemeral }).catch(() => undefined);
@@ -835,7 +835,7 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     if (owner && owner !== i.user.id) {
       return void i.reply({ content: '이 버튼은 환영받은 본인만 누를 수 있어요. 회원 등록은 `/회원등록` 으로 할 수 있어요.', flags: MessageFlags.Ephemeral });
     }
-    if (!(await this.flag(APPLY_KEY))) return void i.reply({ content: '지금은 회원 등록 신청을 받지 않아요. 운영진에게 문의해 주세요.', flags: MessageFlags.Ephemeral });
+    // 버튼은 3초 안에 응답해야 한다 — DB 를 보기 전에 입력창부터 띄우고, 신청 받기 꺼짐은 제출할 때 막는다
     await i.showModal(this.applyModal());
   }
 
