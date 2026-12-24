@@ -153,7 +153,7 @@ export class AccessRequestsService implements OnModuleInit {
 
     const mapped = admin.memberId ? (await this.prisma.member.findUnique({ where: { id: admin.memberId }, select: { name: true } }))?.name : null;
     void this.discord
-      .notifyAccessResult(id, `✅ **${req.name ?? admin.username}** 님 가입 완료 — ${ROLE_KR[role] ?? role}${mapped ? ` · 회원 ${mapped} 연결` : ''} · 승인: ${await this.actorName(approverId)}`)
+      .notifyAccessResult(id, `✅ **${req.name ?? admin.username}** 님 가입 완료 — ${ROLE_KR[role] ?? role}${mapped ? ` · 회원 ${mapped} 연결` : ''}`)
       .catch(() => undefined);
 
     // passwordHash 등 민감 정보 제외하고 반환
@@ -188,7 +188,7 @@ export class AccessRequestsService implements OnModuleInit {
       },
     });
     void this.discord
-      .notifyAccessResult(id, `🚫 **${req.name ?? req.username ?? req.email}** 님 가입 거절 — 처리: ${await this.actorName(approverId)}${note ? ` · 사유: ${note}` : ''}`)
+      .notifyAccessResult(id, `🚫 **${req.name ?? req.username ?? req.email}** 님 가입 거절${note ? ` — 사유: ${note}` : ''}`)
       .catch(() => undefined);
     return updated;
   }

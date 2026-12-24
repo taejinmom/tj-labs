@@ -280,8 +280,7 @@ export class MemberApplicationsService implements OnModuleInit {
     });
     await syncMemberProfile(this.prisma, member.id).catch(() => undefined);
 
-    const by = await this.actorName(actorId);
-    void this.discord.notifyApplicationResult(app, `✅ **${by}** 님이 승인 — **${app.name}** 회원으로 등록했어요 (${lolId})`, true).catch(() => undefined);
+    void this.discord.notifyApplicationResult(app, `✅ 승인 — **${app.name}** 회원으로 등록했어요 (${lolId})`, true).catch(() => undefined);
     return { ok: true, memberId: member.id };
   }
 
@@ -292,8 +291,7 @@ export class MemberApplicationsService implements OnModuleInit {
       where: { id, status: 'PENDING' }, data: { status: 'REJECTED', respondedAt: new Date(), respondedBy: actorId, note: note?.trim() || null },
     });
     if (!took.count) throw new ConflictException('이미 처리된 신청이에요');
-    const by = await this.actorName(actorId);
-    void this.discord.notifyApplicationResult(app, `❌ **${by}** 님이 거절 — ${app.name} (${app.riotName}#${app.riotTag})${note?.trim() ? `\n사유: ${note.trim()}` : ''}`, false).catch(() => undefined);
+    void this.discord.notifyApplicationResult(app, `❌ 거절 — ${app.name} (${app.riotName}#${app.riotTag})${note?.trim() ? `\n사유: ${note.trim()}` : ''}`, false).catch(() => undefined);
     return { ok: true };
   }
 

@@ -717,18 +717,16 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     const parts = i.customId.split(':');
     const kind = parts[1];
     const reqId = Number(kind === 'approve' ? parts[3] : parts[2]);
-    if (!Number.isFinite(reqId) || !this.reqHandler) return void i.reply({ content: '처리할 수 없는 요청입니다', flags: MessageFlags.Ephemeral });
+    // 3초 안에 답해야 한다 — DB 를 보기 전에 「처리 중」으로 먼저 받는다
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!Number.isFinite(reqId) || !this.reqHandler) return void i.editReply({ content: '처리할 수 없는 요청입니다' });
     const actor = await this.prisma.admin.findFirst({
       where: { discordUserId: i.user.id, role: { in: ['ADMIN', 'SUPER'] } },
       select: { id: true },
     });
     if (!actor) {
-      return void i.reply({
-        content: '운영진 계정에 디스코드 사용자 ID 가 등록돼 있어야 여기서 처리할 수 있어요. 사이트의 「가입 요청」에서 처리해 주세요.',
-        flags: MessageFlags.Ephemeral,
-      });
+      return void i.editReply({ content: '운영진 계정에 디스코드 사용자 ID 가 등록돼 있어야 여기서 처리할 수 있어요. 사이트의 「가입 요청」에서 처리해 주세요.' });
     }
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       if (kind === 'approve') await this.reqHandler.approve(reqId, actor.id);
       else await this.reqHandler.reject(reqId, actor.id, '디스코드에서 거절');
@@ -1042,12 +1040,12 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   private async handleApplicationButton(i: import('discord.js').ButtonInteraction) {
     const [, kind, raw] = i.customId.split(':');
     const id = Number(raw);
-    if (!Number.isFinite(id) || !this.appHandler) return void i.reply({ content: '처리할 수 없는 신청입니다', flags: MessageFlags.Ephemeral });
+    await i.deferReply({ flags: MessageFlags.Ephemeral }); // 3초 안에 — DB 보기 전에 먼저 받는다
+    if (!Number.isFinite(id) || !this.appHandler) return void i.editReply({ content: '처리할 수 없는 신청입니다' });
     const actor = await this.prisma.admin.findFirst({ where: { discordUserId: i.user.id, role: { in: ['ADMIN', 'SUPER'] } }, select: { id: true, name: true, username: true } });
     if (!actor) {
-      return void i.reply({ content: '운영진 계정에 디스코드 사용자 ID 가 등록돼 있어야 여기서 처리할 수 있어요. 사이트의 「가입 요청 → 회원 등록」에서 처리해 주세요.', flags: MessageFlags.Ephemeral });
+      return void i.editReply({ content: '운영진 계정에 디스코드 사용자 ID 가 등록돼 있어야 여기서 처리할 수 있어요. 사이트의 「가입 요청 → 회원 등록」에서 처리해 주세요.' });
     }
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       if (kind === 'approve') await this.appHandler.approve(id, actor.id);
       else await this.appHandler.reject(id, actor.id, '디스코드에서 거절');
