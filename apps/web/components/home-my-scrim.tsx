@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Flame, Snowflake, Swords, TrendingUp } from 'lucide-react';
+import { Flame, Snowflake, Swords } from 'lucide-react';
 
 export type MyScrim =
   | { linked: false; weekGames: number; lastPlayedAt: string | null }
@@ -9,11 +9,6 @@ export type MyScrim =
       internalTier: string | null; suggestedTier: string | null; soloTier: string | null;
       lastTierChange: { before: string | null; after: string | null; at: string } | null;
     };
-
-const day = (iso: string) => {
-  const d = new Date(new Date(iso).getTime() + 9 * 3600_000);
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
-};
 
 /**
  * 첫 화면 「내 내전」 — 들어올 이유가 되도록 내 최근 전적·티어 변화를 먼저 보여 준다 (2026-12-23 박태진)
@@ -53,15 +48,8 @@ export function HomeMyScrim({ data, statsHref }: { data: MyScrim; statsHref: str
       <div className={box}>
         <p className="text-xs text-white/50">내 티어</p>
         <p className="mt-1 text-lg font-bold text-white">
-          {data.internalTier ?? '내부 티어 없음'}
-          {data.soloTier && <span className="ml-2 text-xs font-normal text-white/50">솔랭 {data.soloTier}</span>}
+          {data.soloTier ? `솔랭 ${data.soloTier}` : <span className="text-sm font-normal text-white/50">솔랭 기록이 없어요</span>}
         </p>
-        {data.suggestedTier && data.suggestedTier !== data.internalTier && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-emerald-300"><TrendingUp className="h-3 w-3" />내전 기준 {data.suggestedTier}</p>
-        )}
-        {data.lastTierChange && (
-          <p className="mt-1 text-xs text-white/50">{day(data.lastTierChange.at)} {data.lastTierChange.before ?? '없음'} → {data.lastTierChange.after ?? '없음'}</p>
-        )}
         {statsHref && <Link href={statsHref} className="mt-2 inline-block text-xs text-sky-300 hover:underline">내 통계 보기 →</Link>}
       </div>
     </section>
